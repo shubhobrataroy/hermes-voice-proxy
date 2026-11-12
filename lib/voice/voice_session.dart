@@ -11,7 +11,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import '../chat/agent_activity.dart';
-import 'sentence_splitter.dart';
+import 'reply_voicer.dart';
 import 'speech_engines.dart';
 import 'thinking_narrator.dart';
 
@@ -122,14 +122,25 @@ class VoiceSession {
     String Function(Object error)? describeError,
     Stream<AgentActivity>? activity,
     NarrationConfig narration = const NarrationConfig(),
+    ReplyVoicer? voicer,
   }) : _stt = stt,
        _tts = tts,
        _send = send,
        _cancelSend = cancelSend,
        _options = options ?? (() => const VoiceSessionOptions()),
-       _describeError = describeError ?? ((e) => e.toString()) {
+       _describeError = describeError ?? ((e) => e.toString()),
+       _voicer = voicer ?? ReplyVoicer() {
     _narrator = ThinkingNarrator(
       config: narration,
+      compose: (snapshot) => _voicer.progressLine(
+        ProgressContext(
+          userText: _state.lastUserText,
+          steps: snapshot.steps,
+          reasoning: snapshot.reasoning,
+          elapsed: snapshot.elapsed,
+          previousLine: snapshot.previousLine,
+        ),
+      ),
       onLine: _speakHoldingLine,
       onView: (view) {
         if (_state.phase == VoicePhase.thinking || view.isEmpty) {
@@ -155,6 +166,12 @@ class VoiceSession {
   final VoiceSessionOptions Function() _options;
   final String Function(Object error) _describeError;
 
+  /// Turns Hermes's written reply into what is said.
+  final ReplyVoicer _voicer;
+
+  /// The on-device model writing the spoken script for a finished reply.
+  StreamSubscription<String>? _scriptSub;
+
   final _states = StreamController<VoiceSessionState>.broadcast(sync: true);
   VoiceSessionState _state = const VoiceSessionState();
 
@@ -165,7 +182,6 @@ class VoiceSession {
   StreamSubscription<SttEvent>? _sttSub;
   StreamSubscription<String>? _replySub;
   final Queue<String> _speakQueue = Queue<String>();
-  final SentenceSplitter _splitter = SentenceSplitter();
   bool _speakLoopRunning = false;
   bool _replyDone = false;
   int _silentRetries = 0;
@@ -253,8 +269,8 @@ class VoiceSession {
     if (_disposed) return;
     await _interruptWork();
     final epoch = _epoch;
-    final splitter = SentenceSplitter();
-    final chunks = [...splitter.add(text), ...splitter.flush()];
+    final script = _voicer.newScript();
+    final chunks = [...script.add(text), ...script.flush(), ?script.notice()];
     if (chunks.isEmpty) return;
     _set(
       _state.copyWith(phase: VoicePhase.speaking, level: 0, clearError: true),
@@ -287,6 +303,9 @@ class VoiceSession {
       return;
     }
     final epoch = ++_epoch;
+    // Load the on-device model while the user is still talking, so it is
+    // ready by the time Hermes has answered.
+    _voicer.warmUp();
     _set(
       _state.copyWith(
         phase: VoicePhase.listening,
@@ -371,8 +390,12 @@ class VoiceSession {
   void _beginThinking(String userText) {
     final epoch = ++_epoch;
     _speakQueue.clear();
-    _splitter.reset();
     _replyDone = false;
+    // With an on-device model the reply is held until Hermes has finished
+    // and then rewritten for the ear; without one it is spoken as it arrives.
+    final rewrite = _voicer.rewrites;
+    final script = _voicer.newScript();
+    if (rewrite) _voicer.warmUp();
     _set(
       _state.copyWith(
         phase: VoicePhase.thinking,
@@ -394,9 +417,9 @@ class VoiceSession {
     _replySub = reply.listen(
       (delta) {
         if (epoch != _epoch) return;
-        if (delta.trim().isNotEmpty) _stopHolding();
+        if (!rewrite && delta.trim().isNotEmpty) _stopHolding();
         _set(_state.copyWith(lastReplyText: _state.lastReplyText + delta));
-        _enqueue(_splitter.add(delta), epoch);
+        if (!rewrite) _enqueue(script.add(delta), epoch);
       },
       onError: (Object e) {
         if (epoch != _epoch) return;
@@ -409,13 +432,45 @@ class VoiceSession {
       onDone: () {
         if (epoch != _epoch) return;
         _replySub = null;
+        if (rewrite && _state.lastReplyText.trim().isNotEmpty) {
+          _voiceFinishedReply(userText, epoch);
+          return;
+        }
         _replyDone = true;
         _stopHolding();
-        _enqueue(_splitter.flush(), epoch);
+        _enqueue([...script.flush(), ?script.notice()], epoch);
         if (!_speakLoopRunning && _speakQueue.isEmpty) _finishTurn(epoch);
       },
       cancelOnError: true,
     );
+  }
+
+  /// Hermes has finished: have the on-device model write what to say, and
+  /// speak it sentence by sentence as it is written.
+  void _voiceFinishedReply(String userText, int epoch) {
+    _narrator.finishing('Putting it into words');
+    void done() {
+      if (epoch != _epoch) return;
+      _scriptSub = null;
+      _replyDone = true;
+      _stopHolding();
+      if (!_speakLoopRunning && _speakQueue.isEmpty) _finishTurn(epoch);
+    }
+
+    _scriptSub = _voicer
+        .script(userText: userText, reply: _state.lastReplyText)
+        .listen(
+          (sentence) {
+            if (epoch != _epoch) return;
+            _stopHolding();
+            _enqueue([sentence], epoch);
+          },
+          // The voicer falls back by itself; an error here only means there
+          // is nothing more to say.
+          onError: (Object _) => done(),
+          onDone: done,
+          cancelOnError: true,
+        );
   }
 
   void _enqueue(List<String> sentences, int epoch) {
@@ -540,7 +595,7 @@ class VoiceSession {
     if (_state.holdingLine.isNotEmpty) _set(_state.copyWith(holdingLine: ''));
     final replyInFlight = _replySub != null;
     _speakQueue.clear();
-    _splitter.reset();
+    _stopScript();
     // Silence first: a tap must stop the voice before anything slower.
     try {
       await _tts.stop();
@@ -551,9 +606,19 @@ class VoiceSession {
     if (replyInFlight) await _cancelReply();
   }
 
+  /// Stops the on-device model: the script being written, or a progress
+  /// update still being worded.
+  void _stopScript() {
+    final sub = _scriptSub;
+    _scriptSub = null;
+    if (sub != null) unawaited(sub.cancel());
+    unawaited(_voicer.cancel());
+  }
+
   void _fail(Object error) {
     _epoch++;
     _narrator.stop();
+    _stopScript();
     if (_holdingSpeaking) {
       _holdingSpeaking = false;
       unawaited(_tts.stop().catchError((Object _) {}));

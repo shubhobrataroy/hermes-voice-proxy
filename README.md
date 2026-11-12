@@ -11,6 +11,8 @@ Android first. iOS project files exist but are untested.
 - **Voice** – listen → think → speak loop, spoken sentence by sentence, tap-to-interrupt, hands-free re-listen.
 - **Listening** – a Dart port of the Transcription SDK's `PhraseSegmenter` (`lib/voice/audio/phrase_segmenter.dart`) tells speech from noise with an adaptive noise floor, and closes a phrase after 700 ms of quiet. A turn rule in `lib/voice/engines/pcm_speech_to_text.dart` ends a turn only after 1.4 s of quiet following real words, so clicks, coughs and hum never become a turn. This applies to downloaded recognisers; the phone's built-in recogniser still does its own end-of-speech detection.
 - **While Hermes works** – short spoken holding lines, and a live view of the agent's tool activity on the Voice screen. These are driven by real `hermes.tool.progress` stream events, with timed fallback lines (`lib/voice/thinking_narrator.dart`). Switch them off in Settings.
+- **Voice companion** – when Gemma 4 E2B is installed, the same on-device model that listens also words the spoken updates from what the agent is really doing, and, once Hermes has finished, rewrites the written reply into a short script for the voice (`lib/voice/reply_voicer.dart`). Without it, replies are read as they arrive with code and tables reduced to a one-line mention. Switch it off with "Rewrite replies for listening" in Settings. Not yet tried on a phone: it compiles and is unit-tested with a fake model, but speed and wording on a real device are unmeasured.
+- **Languages the voice cannot read** – every voice says which languages it reads. A reply in another language is translated by the companion model into one the voice speaks; failing that, the sentence is handed to the phone's own voice in the right language; failing that, the app says the reply is on the screen instead of reading noise (`lib/voice/spoken_text.dart`, `lib/voice/engines/language_routing_tts.dart`).
 - **Models** – the Models screen is real. Downloads resume, files are checked against SHA-256, archives are unpacked, and a download can be paused or deleted. You choose the active voice and recogniser there. Model state survives a restart (`lib/models/`).
 - **Settings** – voice route (Automatic / Always on-device / Always Hermes), hands-free, keep-awake, spoken language, and the thinking narration switch.
 
@@ -21,7 +23,7 @@ Android first. iOS project files exist but are untested.
 | Piper · Lessac | Voice | 21 MB | `sherpa_onnx` |
 | Kokoro | Voice | 132 MB | `sherpa_onnx` |
 | Moonshine Tiny (English) | Recogniser | 124 MB | `sherpa_onnx` |
-| Gemma 4 E2B (multilingual, including Bangla) | Recogniser | 2.6 GB | Transcription SDK LiteRT-LM engine (prebuilt AAR in `android/app/libs/`) |
+| Gemma 4 E2B (multilingual, including Bangla) | Recogniser and voice companion | 2.6 GB | LiteRT-LM, one engine shared by both jobs (`GemmaChannel.kt`); the transcription prompt comes from the Transcription SDK AAR in `android/app/libs/` |
 | LFM3 Omni 2B | Speech in and out | – | Listed, but marked not available on the phone |
 
 The phone's built-in voice and recogniser remain as no-download fallbacks. The app now needs Android 12 or newer (`minSdk` 31).
@@ -45,7 +47,9 @@ lib/
   chat/           messages, conversation controller + store
   models/         model catalogue, download / verify / unpack manager
   voice/          SpeechToText / TextToSpeech interfaces, voice router,
-                  session state machine, sentence splitter, thinking narrator
+                  session state machine, sentence splitter, thinking narrator,
+                  reply voicer (spoken script, language checks)
+    companion/    the on-device language model contract
     audio/        mic PCM stream, phrase segmenter
     engines/      system STT and TTS, sherpa-onnx voices and recogniser,
                   Gemma (LiteRT-LM), PCM adapter for transcribers
@@ -53,6 +57,8 @@ lib/
 design/           the approved design (HTML boards)
 tool/             hermes_smoke.dart – command-line check against a server
 ```
+
+Adding a companion model later (LFM, say): implement `CompanionModel` (text in, streamed text out), mark its catalogue entry `writesText: true`, and return it from `companionModelProvider`.
 
 Adding a speech model later: implement `Transcriber` (PCM in, text out) and wrap it in `PcmSpeechToText`, or implement `SpeechToText` / `TextToSpeech` directly, then override `speechToTextProvider` / `textToSpeechProvider`.
 

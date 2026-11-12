@@ -14,8 +14,12 @@ import '../hermes/hermes_models.dart';
 import '../models/model_types.dart';
 import '../settings/settings_controller.dart';
 import 'audio/mic_source.dart';
+import 'companion/companion_model.dart';
+import 'engines/gemma_runtime.dart';
+import 'engines/language_routing_tts.dart';
 import 'engines/model_engines.dart';
 import 'engines/pcm_speech_to_text.dart';
+import 'reply_voicer.dart';
 import 'speech_engines.dart';
 import 'voice_route.dart';
 import 'voice_session.dart';
@@ -130,9 +134,59 @@ final textToSpeechProvider = Provider<TextToSpeech>((ref) {
         label: spec.name,
         synthesizer: SherpaSynthesizer(spec: spec, dir: dir),
         player: ref.watch(pcmPlayerProvider),
+        languages: spec.languageCodes,
       );
     default:
       return system;
+  }
+});
+
+/// What actually speaks: the chosen voice, with the phone's own voice
+/// standing in for sentences in a language the chosen one cannot read.
+final voiceOutputProvider = Provider<TextToSpeech>(
+  (ref) => LanguageRoutingTextToSpeech(
+    primary: ref.watch(textToSpeechProvider),
+    fallback: ref.watch(systemTextToSpeechProvider),
+  ),
+);
+
+/// The installed model that can act as the voice companion (word spoken
+/// updates, rewrite replies for listening), or null when none is installed.
+final companionSpecProvider = Provider<ModelSpec?>((ref) {
+  final manager = ref.watch(modelManagerProvider);
+  ref.watch(modelStatusesProvider);
+  for (final spec in manager.catalog) {
+    if (spec.writesText &&
+        spec.available &&
+        manager.installedPath(spec.id) != null) {
+      return spec;
+    }
+  }
+  return null;
+});
+
+/// The voice companion in use: the installed model, unless the user has
+/// switched rewriting off in Settings. Override in tests.
+final companionModelProvider = Provider<CompanionModel?>((ref) {
+  final enabled = ref.watch(
+    settingsControllerProvider.select((s) => s.rewriteReplies),
+  );
+  if (!enabled) return null;
+  final spec = ref.watch(companionSpecProvider);
+  if (spec == null) return null;
+  final dir = ref.watch(modelManagerProvider).installedPath(spec.id);
+  if (dir == null) return null;
+  switch (spec.runtime) {
+    case ModelRuntime.litertGemma:
+      final model = GemmaCompanion(
+        id: spec.id,
+        label: spec.name,
+        modelPath: GemmaTranscriber.modelPath(spec, dir),
+      );
+      ref.onDispose(() => unawaited(model.dispose()));
+      return model;
+    default:
+      return null;
   }
 });
 
@@ -163,8 +217,17 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
   @override
   VoiceSessionState build() {
     final stt = ref.watch(speechToTextProvider);
-    final tts = ref.watch(textToSpeechProvider);
+    final tts = ref.watch(voiceOutputProvider);
     final session = VoiceSession(
+      voicer: ReplyVoicer(
+        companion: () => ref.read(companionModelProvider),
+        profile: () => VoiceProfile(
+          languages: tts is VoiceLanguages
+              ? (tts as VoiceLanguages).languages
+              : const {},
+          preferred: ref.read(settingsControllerProvider).spokenLanguage,
+        ),
+      ),
       stt: stt,
       tts: tts,
       send: (text) => ref
