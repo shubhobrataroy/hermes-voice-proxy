@@ -104,3 +104,11 @@ final modelStatusesProvider = StreamProvider<Map<String, ModelStatus>>((ref) {
   });
   return controller.stream;
 });
+
+/// Free bytes on the phone's storage, or null when unknown (the Models
+/// screen then hides the line). Override in main:
+/// `freeSpaceProvider.overrideWithValue(() => freeSpaceOf(dir))`.
+final freeSpaceProvider = Provider<int? Function()>(
+  (ref) =>
+      () => null,
+);

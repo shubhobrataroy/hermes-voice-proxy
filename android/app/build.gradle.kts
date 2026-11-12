@@ -30,6 +30,13 @@ android {
         versionName = flutter.versionName
     }
 
+    packaging {
+        jniLibs {
+            // LiteRT opens its GPU accelerator by path from the extracted native library folder.
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
@@ -54,4 +61,9 @@ dependencies {
     implementation(files("libs/sbr-transcriber-litert-lm-release.aar"))
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    // LFM3 Omni runs on LiteRT graphs (lfm3/), as in Google's photo_voice_chat sample.
+    // LiteRT-LM stays at 0.17.1: the Transcription SDK library was compiled against it and
+    // 0.18.x changed the EngineConfig / ConversationConfig constructors it calls.
+    implementation("com.google.ai.edge.litert:litert:2.3.0")
+    implementation("com.google.ai.edge.litert:litert-gpu:2.3.0")
 }

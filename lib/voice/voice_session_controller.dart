@@ -11,9 +11,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../chat/chat_message.dart';
 import '../hermes/hermes_models.dart';
+import '../models/model_catalog.dart';
 import '../models/model_types.dart';
 import '../settings/settings_controller.dart';
 import 'audio/mic_source.dart';
+import 'engines/lfm3_engines.dart';
 import 'engines/model_engines.dart';
 import 'engines/pcm_speech_to_text.dart';
 import 'speech_engines.dart';
@@ -47,6 +49,8 @@ Transcriber? transcriberFor(ModelSpec spec, String dir) {
       return SherpaTranscriber(spec: spec, dir: dir);
     case ModelRuntime.litertGemma:
       return GemmaTranscriber(spec: spec, dir: dir);
+    case ModelRuntime.litertLfm3:
+      return Lfm3Transcriber(spec: spec, paths: Lfm3Paths.of(spec, dir));
     default:
       return null;
   }
@@ -131,10 +135,26 @@ final textToSpeechProvider = Provider<TextToSpeech>((ref) {
         synthesizer: SherpaSynthesizer(spec: spec, dir: dir),
         player: ref.watch(pcmPlayerProvider),
       );
+    case ModelRuntime.litertLfm3Voice:
+      // The voice reads the recognition entry's model file as well.
+      final paths = lfm3VoicePaths(manager);
+      if (paths == null) return system;
+      final engine = Lfm3TextToSpeech(spec: spec, paths: paths);
+      ref.onDispose(() => unawaited(engine.dispose()));
+      return engine;
     default:
       return system;
   }
 });
+
+/// Where LFM3 Omni's files are when both of its parts are installed.
+Lfm3Paths? lfm3VoicePaths(ModelManager manager) {
+  final base = manager.spec(ModelIds.lfm3Omni);
+  final baseDir = manager.installedPath(ModelIds.lfm3Omni);
+  final voiceDir = manager.installedPath(ModelIds.lfm3OmniVoice);
+  if (base == null || baseDir == null || voiceDir == null) return null;
+  return Lfm3Paths.of(base, baseDir, voiceDir: voiceDir);
+}
 
 /// Turns the screen wakelock on/off. Override in main; no-op by default.
 final wakelockProvider = Provider<Future<void> Function(bool enable)>(
