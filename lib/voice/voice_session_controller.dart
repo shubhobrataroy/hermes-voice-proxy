@@ -4,6 +4,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -241,6 +243,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     final tts = ref.watch(voiceOutputProvider);
     final session = VoiceSession(
       voicer: ReplyVoicer(
+        log: debugPrint,
         companion: () => ref.read(companionModelProvider),
         profile: () => VoiceProfile(
           languages: tts is VoiceLanguages
