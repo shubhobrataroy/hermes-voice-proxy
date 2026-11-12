@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "dev.hermesvoice.hermes_voice_proxy"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {

@@ -43,11 +43,7 @@ class ChatMessage {
   /// Human-readable failure reason when [status] is failed.
   final String? error;
 
-  ChatMessage copyWith({
-    String? text,
-    MessageStatus? status,
-    String? error,
-  }) {
+  ChatMessage copyWith({String? text, MessageStatus? status, String? error}) {
     return ChatMessage(
       id: id,
       role: role,
@@ -61,15 +57,15 @@ class ChatMessage {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'role': role.name,
-        'text': text,
-        'createdAt': createdAt.toIso8601String(),
-        'origin': origin.name,
-        'status': status.name,
-        'toolName': toolName,
-        'error': error,
-      };
+    'id': id,
+    'role': role.name,
+    'text': text,
+    'createdAt': createdAt.toIso8601String(),
+    'origin': origin.name,
+    'status': status.name,
+    'toolName': toolName,
+    'error': error,
+  };
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     T byName<T extends Enum>(List<T> values, Object? name, T fallback) =>
@@ -78,11 +74,15 @@ class ChatMessage {
       id: json['id'] as String,
       role: byName(MessageRole.values, json['role'], MessageRole.user),
       text: json['text'] as String? ?? '',
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       origin: byName(MessageOrigin.values, json['origin'], MessageOrigin.typed),
-      status:
-          byName(MessageStatus.values, json['status'], MessageStatus.complete),
+      status: byName(
+        MessageStatus.values,
+        json['status'],
+        MessageStatus.complete,
+      ),
       toolName: json['toolName'] as String?,
       error: json['error'] as String?,
     );

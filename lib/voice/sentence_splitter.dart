@@ -16,7 +16,7 @@ class SentenceSplitter {
   final StringBuffer _buf = StringBuffer();
 
   static final RegExp _boundary = RegExp(
-    r'''([.!?…]+["')\]]*|[。！？]+)(\s+)|(\n\s*\n|\n)''',
+    r'''([.!?…]+["')\]*_`]*|[。！？]+)(\s+)|(\n\s*\n|\n)''',
   );
 
   // Dots that do not end a sentence.

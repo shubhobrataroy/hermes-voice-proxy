@@ -61,7 +61,8 @@ class HermesCapabilities {
     return HermesCapabilities(
       audioApi: flag('audio_api'),
       realtimeVoice: flag('realtime_voice'),
-      chatStreaming: flag('session_chat_streaming') ||
+      chatStreaming:
+          flag('session_chat_streaming') ||
           flag('chat_completions_streaming') ||
           flag('streaming'),
       runStop: flag('run_stop'),
@@ -132,7 +133,9 @@ sealed class HermesException implements Exception {
 
 /// HTTP 401/403 — key missing or wrong.
 class HermesUnauthorized extends HermesException {
-  const HermesUnauthorized([super.message = 'The server rejected the API key.']);
+  const HermesUnauthorized([
+    super.message = 'The server rejected the API key.',
+  ]);
 }
 
 /// DNS failure, refused connection, TLS failure, connect timeout.
@@ -148,11 +151,13 @@ class HermesTimeout extends HermesException {
 /// Any other non-2xx status.
 class HermesHttpError extends HermesException {
   const HermesHttpError(this.statusCode, [String? message])
-      : super(message ?? 'Server returned HTTP $statusCode.');
+    : super(message ?? 'Server returned HTTP $statusCode.');
   final int statusCode;
 }
 
 /// The server answered but the body was not what the API promises.
 class HermesProtocolError extends HermesException {
-  const HermesProtocolError([super.message = 'Unexpected response from server.']);
+  const HermesProtocolError([
+    super.message = 'Unexpected response from server.',
+  ]);
 }

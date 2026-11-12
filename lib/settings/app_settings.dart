@@ -59,19 +59,20 @@ class AppSettings {
       handsFree: handsFree ?? this.handsFree,
       interruptBySpeaking: interruptBySpeaking ?? this.interruptBySpeaking,
       keepScreenAwake: keepScreenAwake ?? this.keepScreenAwake,
-      spokenLanguage:
-          clearSpokenLanguage ? null : (spokenLanguage ?? this.spokenLanguage),
+      spokenLanguage: clearSpokenLanguage
+          ? null
+          : (spokenLanguage ?? this.spokenLanguage),
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'serverUrl': serverUrl,
-        'voiceRoute': voiceRoute.name,
-        'handsFree': handsFree,
-        'interruptBySpeaking': interruptBySpeaking,
-        'keepScreenAwake': keepScreenAwake,
-        'spokenLanguage': spokenLanguage,
-      };
+    'serverUrl': serverUrl,
+    'voiceRoute': voiceRoute.name,
+    'handsFree': handsFree,
+    'interruptBySpeaking': interruptBySpeaking,
+    'keepScreenAwake': keepScreenAwake,
+    'spokenLanguage': spokenLanguage,
+  };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
     return AppSettings(
