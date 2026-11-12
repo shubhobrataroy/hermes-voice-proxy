@@ -48,15 +48,15 @@ final hermesApiFactoryProvider = Provider<HermesApiFactory>(
 /// Written only by the connection controller.
 final activeEndpointProvider =
     NotifierProvider<ValueCell<HermesEndpoint?>, HermesEndpoint?>(
-  () => ValueCell<HermesEndpoint?>(null),
-);
+      () => ValueCell<HermesEndpoint?>(null),
+    );
 
 /// Capabilities probed from the active endpoint, or null.
 /// Written only by the connection controller.
 final activeCapabilitiesProvider =
     NotifierProvider<ValueCell<HermesCapabilities?>, HermesCapabilities?>(
-  () => ValueCell<HermesCapabilities?>(null),
-);
+      () => ValueCell<HermesCapabilities?>(null),
+    );
 
 /// API client for the active endpoint; null while not connected.
 final hermesApiProvider = Provider<HermesApi?>((ref) {
@@ -66,6 +66,12 @@ final hermesApiProvider = Provider<HermesApi?>((ref) {
   ref.onDispose(api.close);
   return api;
 });
+
+/// What the voice loop uses to talk to Hermes. Override in main with the
+/// conversation controller's notifier.
+final conversationActionsProvider = Provider<ConversationActions>(
+  (ref) => _mustOverride('conversationActionsProvider'),
+);
 
 /// A trivial settable notifier.
 class ValueCell<T> extends Notifier<T> {
