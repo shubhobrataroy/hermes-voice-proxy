@@ -91,6 +91,15 @@ abstract class TextToSpeech {
   Future<void> dispose();
 }
 
+/// Optional capability of a [TextToSpeech]: saying which languages it can
+/// pronounce, so text in any other language is rewritten, routed to another
+/// voice, or reported instead of being read as noise.
+abstract class VoiceLanguages {
+  /// Two-letter language codes (`en`, `bn`). Empty means "not known yet",
+  /// which callers treat as "anything".
+  Set<String> get languages;
+}
+
 /// Optional capability of a [TextToSpeech]: start preparing a chunk that
 /// will be spoken next, so there is no gap between sentences.
 abstract class PrefetchingTextToSpeech {

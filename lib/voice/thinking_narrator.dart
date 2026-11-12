@@ -30,6 +30,7 @@ class NarrationConfig {
     this.holdingGap = const Duration(seconds: 12),
     this.holdingGapGrowth = const Duration(seconds: 4),
     this.maxHoldingGap = const Duration(seconds: 30),
+    this.composeTimeout = const Duration(seconds: 6),
   });
 
   /// Quiet time before the first line.
@@ -44,6 +45,29 @@ class NarrationConfig {
   /// Added to the holding gap after every holding line.
   final Duration holdingGapGrowth;
   final Duration maxHoldingGap;
+
+  /// Longest wait for a composed update before the stock line is used.
+  final Duration composeTimeout;
+}
+
+/// Words an update from what the agent is doing (the on-device model).
+/// Returns null when it has nothing better than the stock line.
+typedef LineComposer = Future<String?> Function(NarrationSnapshot snapshot);
+
+/// What the narrator knows when it asks for a composed update.
+class NarrationSnapshot {
+  const NarrationSnapshot({
+    required this.steps,
+    required this.reasoning,
+    required this.elapsed,
+    required this.previousLine,
+  });
+
+  /// Every tool step of this turn, oldest first.
+  final List<String> steps;
+  final String reasoning;
+  final Duration elapsed;
+  final String previousLine;
 }
 
 /// One step shown on the Voice screen.
@@ -78,8 +102,14 @@ class ThinkingNarrator {
     required this.onLine,
     required this.onView,
     this.config = const NarrationConfig(),
+    this.compose,
     Random? random,
   }) : _random = random ?? Random();
+
+  /// When set, updates after the first are worded by this from the agent's
+  /// real activity. The stock line is used when it returns null, fails or is
+  /// slow.
+  final LineComposer? compose;
 
   /// Called with a line that should be spoken now.
   final void Function(String line) onLine;
@@ -118,6 +148,13 @@ class ThinkingNarrator {
   String _lastSpokenToolLine = '';
   bool _saidAnything = false;
   final List<ActivityStep> _steps = [];
+  final List<String> _allSteps = [];
+  DateTime _startedAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  /// Bumped by [start], [finishing] and [stop]; a composed line for an older
+  /// turn is dropped.
+  int _turn = 0;
+  bool _finishing = false;
   String _headline = '';
   String _reasoning = '';
 
@@ -134,6 +171,10 @@ class ThinkingNarrator {
     _lastSpokenToolLine = '';
     _holdingGap = config.holdingGap;
     _steps.clear();
+    _allSteps.clear();
+    _startedAt = clock.now();
+    _turn++;
+    _finishing = false;
     _headline = 'Thinking';
     _reasoning = '';
     _emitView();
@@ -148,13 +189,14 @@ class ThinkingNarrator {
         final phrase = describeTool(tool);
         _headline = phrase;
         final detail = (label ?? '').trim();
-        _steps.add(
-          ActivityStep(
-            text: detail.isEmpty || detail == tool
-                ? phrase
-                : '$phrase: ${_shorten(detail, 60)}',
-          ),
-        );
+        final step = detail.isEmpty || detail == tool
+            ? phrase
+            : '$phrase: ${_shorten(detail, 60)}';
+        _steps.add(ActivityStep(text: step));
+        _allSteps.add(step);
+        while (_allSteps.length > 12) {
+          _allSteps.removeAt(0);
+        }
         while (_steps.length > 4) {
           _steps.removeAt(0);
         }
@@ -184,14 +226,29 @@ class ThinkingNarrator {
   void lineFinished() {
     if (!_active) return;
     _speaking = false;
+    if (_finishing) return;
     _lastLineEnded = clock.now();
     _schedule(_pendingToolLine != null ? config.minGap : _holdingGap);
+  }
+
+  /// Hermes has answered and the spoken reply is being prepared: no new
+  /// lines, but the screen keeps showing that something is happening.
+  void finishing(String headline) {
+    if (!_active) return;
+    _timer?.cancel();
+    _timer = null;
+    _turn++;
+    _finishing = true;
+    _pendingToolLine = null;
+    _headline = headline;
+    _emitView();
   }
 
   /// The answer started, the turn failed, or the user took over.
   void stop() {
     _timer?.cancel();
     _timer = null;
+    _turn++;
     if (!_active) return;
     _active = false;
     _speaking = false;
@@ -228,9 +285,49 @@ class ThinkingNarrator {
       final grown = _holdingGap + config.holdingGapGrowth;
       _holdingGap = grown > config.maxHoldingGap ? config.maxHoldingGap : grown;
     }
+    if (_finishing) return;
     if (tool != null && line == tool) _lastSpokenToolLine = tool;
     _pendingToolLine = null;
+    final first = !_saidAnything;
     _saidAnything = true;
+    final composer = compose;
+    // The first line must be instant, and an update nobody hears is not
+    // worth the model's time.
+    if (composer == null || first || !_speakLines || _allSteps.isEmpty) {
+      _say(line);
+      return;
+    }
+    _speaking = true;
+    final turn = _turn;
+    final stock = line;
+    _composed(
+      composer,
+      NarrationSnapshot(
+        steps: List.unmodifiable(_allSteps),
+        reasoning: _reasoning,
+        elapsed: clock.now().difference(_startedAt),
+        previousLine: _lastLine,
+      ),
+    ).then((written) {
+      if (!_active || turn != _turn) return;
+      final text = written?.trim() ?? '';
+      _say(text.isEmpty || text == _lastLine ? stock : text);
+    });
+  }
+
+  /// The composer's line, or null when it failed or took too long.
+  Future<String?> _composed(
+    LineComposer composer,
+    NarrationSnapshot snapshot,
+  ) async {
+    try {
+      return await composer(snapshot).timeout(config.composeTimeout);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _say(String line) {
     _lastLine = line;
     if (_speakLines) {
       _speaking = true;
