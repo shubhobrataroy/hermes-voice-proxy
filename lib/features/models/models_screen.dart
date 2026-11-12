@@ -101,9 +101,10 @@ class ModelsScreen extends ConsumerWidget {
         if (manager.spec(id) != null) manager.spec(id)!,
     ];
     final hasOmni = omniSpecs.length == _omniIds.length;
-    List<ModelSpec> of(ModelKind k) => manager.catalog
-        .where((m) => m.kind == k && !(hasOmni && _omniIds.contains(m.id)))
-        .toList();
+    // LFM3 Omni's two parts are listed with the other voices and recognisers,
+    // so its voice can be picked on its own; the card above picks both.
+    List<ModelSpec> of(ModelKind k) =>
+        manager.catalog.where((m) => m.kind == k).toList();
     ModelStatus st(String id) => statuses[id] ?? const ModelStatus();
     bool installed(String? id) =>
         id != null && st(id).phase == ModelPhase.installed;
@@ -230,15 +231,6 @@ class ModelsScreen extends ConsumerWidget {
                 ),
                 manager: manager,
               ),
-              for (final m in omniSpecs) ...[
-                const SizedBox(height: 8),
-                card(
-                  m,
-                  m.kind == ModelKind.tts
-                      ? settings.ttsModelId
-                      : settings.sttModelId,
-                ),
-              ],
             ],
             const SizedBox(height: 18),
             const SectionLabel('Voice · how Hermes sounds'),
