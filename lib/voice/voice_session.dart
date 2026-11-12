@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import '../chat/agent_activity.dart';
+import 'local_answers.dart';
 import 'reply_voicer.dart';
 import 'speech_engines.dart';
 import 'thinking_narrator.dart';
@@ -123,7 +124,9 @@ class VoiceSession {
     Stream<AgentActivity>? activity,
     NarrationConfig narration = const NarrationConfig(),
     ReplyVoicer? voicer,
-  }) : _stt = stt,
+    LocalAnswerFor? localAnswer,
+  }) : _localAnswer = localAnswer,
+       _stt = stt,
        _tts = tts,
        _send = send,
        _cancelSend = cancelSend,
@@ -158,6 +161,9 @@ class VoiceSession {
   /// the first sentence of the answer is not swallowed by a late stop.
   Future<void>? _holdingStopped;
   bool _holdingSpeaking = false;
+
+  /// Quick questions answered on the phone instead of by Hermes.
+  final LocalAnswerFor? _localAnswer;
 
   final SpeechToText _stt;
   final TextToSpeech _tts;
@@ -406,6 +412,11 @@ class VoiceSession {
         clearError: true,
       ),
     );
+    final local = _localAnswer?.call(userText);
+    if (local != null) {
+      unawaited(_answerLocally(local, epoch));
+      return;
+    }
     final Stream<String> reply;
     try {
       reply = _send(userText);
@@ -443,6 +454,20 @@ class VoiceSession {
       },
       cancelOnError: true,
     );
+  }
+
+  /// Speaks an answer worked out on the phone; Hermes is not involved.
+  Future<void> _answerLocally(LocalAnswer answer, int epoch) async {
+    String text;
+    try {
+      text = await answer();
+    } catch (_) {
+      return _fail(StateError('Could not answer that on the phone.'));
+    }
+    if (epoch != _epoch || _disposed) return;
+    _replyDone = true;
+    _set(_state.copyWith(lastReplyText: text));
+    _enqueue([text], epoch);
   }
 
   /// Hermes has finished: have the on-device model write what to say, and
