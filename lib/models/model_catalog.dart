@@ -32,6 +32,7 @@ const List<ModelSpec> defaultModelCatalog = [
     runtime: ModelRuntime.sherpaPiper,
     summary: 'Natural neural voice. Small and fast on any recent phone.',
     languages: 'English (US)',
+    languageCodes: {'en'},
     files: [
       ModelFile(
         url: '$_sherpaTts/vits-piper-en_US-lessac-medium-int8.tar.bz2',
@@ -57,7 +58,10 @@ const List<ModelSpec> defaultModelCatalog = [
     summary:
         'The most natural voice here. Larger, and slower to start each '
         'sentence on mid-range phones.',
-    languages: 'English (US, UK) and others',
+    languages: 'English (US, UK)',
+    // Only the US English lexicon is loaded (see `params`), so English is
+    // all it reads here.
+    languageCodes: {'en'},
     files: [
       ModelFile(
         url: '$_sherpaTts/kokoro-int8-multi-lang-v1_0.tar.bz2',
@@ -140,8 +144,11 @@ const List<ModelSpec> defaultModelCatalog = [
     summary:
         'Multilingual transcription (Bangla, English and more) with the '
         'Transcription SDK engine. Accurate but slow: about three times '
-        'the length of what you say on a OnePlus 11-class phone.',
+        'the length of what you say on a OnePlus 11-class phone. Once '
+        'installed it also words the spoken updates while Hermes works and '
+        'rewrites replies for listening.',
     languages: 'Multilingual',
+    writesText: true,
     files: [
       ModelFile(
         url: 'https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/b3ca0d2f076785a8f4b2219ddbd2bdb99954eae1/gemma-4-E2B-it.litertlm',

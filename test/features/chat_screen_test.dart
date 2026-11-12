@@ -53,6 +53,8 @@ class _Harness {
           settingsStoreProvider.overrideWithValue(InMemorySettingsStore()),
           speechToTextProvider.overrideWithValue(FakeSpeechToText()),
           textToSpeechProvider.overrideWithValue(tts),
+          systemTextToSpeechProvider.overrideWithValue(tts),
+          companionModelProvider.overrideWithValue(null),
           conversationActionsProvider.overrideWith(
             (ref) => ref.watch(conversationControllerProvider.notifier),
           ),
