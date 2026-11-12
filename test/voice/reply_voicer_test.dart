@@ -206,13 +206,19 @@ void main() {
       expect(out.single, contains('on the screen'));
     });
 
-    test('a short plain reply does not wake the model', () async {
-      final model = FakeCompanion();
-      final out = await _voicer(model: model)
-          .script(userText: 'time?', reply: 'It is ten past four.')
-          .toList();
-      expect(out, ['It is ten past four.']);
-      expect(model.requests, isEmpty);
+    test('a short plain reply also goes through the model, for tone', () async {
+      final model = FakeCompanion(
+        (_) => Stream.fromIterable(['Sure, ', "it's ten past four."]),
+      );
+      final logs = <String>[];
+      final out = await ReplyVoicer(
+        companion: () => model,
+        log: logs.add,
+      ).script(userText: 'time?', reply: 'It is ten past four.').toList();
+      expect(out, ["Sure, it's ten past four."]);
+      expect(model.requests, hasLength(1));
+      expect(model.requests.single.system, contains('warm, caring friend'));
+      expect(logs.single, contains("script: Sure, it's ten past four."));
     });
 
     test('a reply written for the screen is rewritten by the model', () async {
@@ -236,7 +242,7 @@ void main() {
       ]);
       final request = model.requests.single;
       expect(request.system, contains('Write the script in English.'));
-      expect(request.system, contains('warm, attentive person'));
+      expect(request.system, contains('warm, caring friend'));
       expect(request.prompt, contains('why did the build fail?'));
       expect(request.prompt, contains('login_test.dart'));
     });

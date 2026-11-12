@@ -53,6 +53,44 @@ void main() {
     );
   });
 
+  test(
+    'Bengali and Hindi questions are answered in the same language',
+    () async {
+      final l = answers(api());
+      for (final q in [
+        'তোমার কথা কি শোনা যাচ্ছে না',
+        'আমার কথা শোনা যাচ্ছে?',
+        'আমাকে শুনতে পাচ্ছ?',
+        'আওয়াজ আসছে?',
+      ]) {
+        final a = l.match(q);
+        expect(a, isNotNull, reason: q);
+        expect(await a!(), contains('শ'), reason: q);
+      }
+      for (final q in [
+        'क्या आप मुझे सुन पा रहे हैं?',
+        'मेरी आवाज़ आ रही है?',
+      ]) {
+        final a = l.match(q);
+        expect(a, isNotNull, reason: q);
+        expect(await a!(), matches(RegExp('सुन|आवाज़')), reason: q);
+      }
+      expect(await l.match('হার্মিস কি অনলাইন আছে?')!(), contains('হার্মিস'));
+      expect(await l.match('सर्वर चल रहा है?')!(), contains('हर्मीस'));
+      expect(
+        await answers(api(error: const HermesUnreachable()))
+            .match('সার্ভার চালু আছে?')!(),
+        contains('পারছি না'),
+      );
+    },
+  );
+
+  test('Bengali requests that are not quick questions go to Hermes', () {
+    final l = answers(api());
+    expect(l.match('আজকের আবহাওয়া কেমন'), isNull);
+    expect(l.match('একটা গান শোনাও'), isNull);
+  });
+
   test('real requests that mention the words go to Hermes', () {
     final l = answers(api());
     expect(

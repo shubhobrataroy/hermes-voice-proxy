@@ -194,10 +194,16 @@ class ReplyVoicer {
     this.tokenGap = const Duration(seconds: 20),
     this.updateTimeout = const Duration(seconds: 6),
     this.maxReplyChars = 6000,
-  }) : _companion = companion ?? (() => null),
+    void Function(String message)? log,
+  }) : _log = log ?? ((_) {}),
+       _companion = companion ?? (() => null),
        _profile = profile ?? (() => const VoiceProfile());
 
   final CompanionModel? Function() _companion;
+
+  /// Diagnostics: what happened to each reply (rewritten, read as written
+  /// and why). Wired to the debug log in the app.
+  final void Function(String message) _log;
   final VoiceProfile Function() _profile;
 
   /// Longest wait for the model's next piece of script before giving up and
@@ -258,9 +264,10 @@ class ReplyVoicer {
           replyLanguage == null ||
           voiceCanRead(replyLanguage, profile.languages);
       final model = _companion();
-      // A short plain reply the voice can read is best left alone:
-      // rewriting it only adds a wait.
-      if (model == null || (readable && !looksWrittenForReading(reply))) {
+      // With a model every reply goes through it, short plain ones too:
+      // besides tidying for the ear it gives the reply a human tone.
+      if (model == null) {
+        _log('voicer: no companion model, reply read as written');
         return asWritten();
       }
       bool ready;
@@ -270,7 +277,11 @@ class ReplyVoicer {
         ready = false;
       }
       if (cancelled) return;
-      if (!ready) return asWritten();
+      if (!ready) {
+        _log('voicer: ${model.id} did not load, reply read as written');
+        return asWritten();
+      }
+      final written = StringBuffer();
 
       final builder = newScript();
       var any = false;
@@ -290,8 +301,13 @@ class ReplyVoicer {
         if (sub != null) unawaited(sub.cancel());
         if (cancelled) return;
         if (failed) {
+          _log(
+            'voicer: ${model.id} failed after "${written.toString().trim()}"'
+            '${any ? '' : ', reply read as written'}',
+          );
           unawaited(model.cancel().then((_) {}, onError: (_) {}));
         } else {
+          _log('voicer: ${model.id} script: ${written.toString().trim()}');
           emit(builder.flush());
         }
         any ? unawaited(out.close()) : asWritten();
@@ -310,7 +326,10 @@ class ReplyVoicer {
           )
           .timeout(tokenGap)
           .listen(
-            (delta) => emit(builder.add(delta)),
+            (delta) {
+              written.write(delta);
+              emit(builder.add(delta));
+            },
             onError: (Object _) => finish(failed: true),
             onDone: () => finish(failed: false),
           );
@@ -405,6 +424,14 @@ class ReplyVoicer {
             : '- Write the script in ${target.name}.',
       )
       ..writeln(
+        '- Speak like a warm, caring friend, not a report. Feel the moment '
+        'and let it show: glad for good news ("Oh nice, ..."), gentle and '
+        'sorry for bad news or a failure ("Ah, sorry, ..."), relieved when '
+        'something got fixed, curious or encouraging when it fits. Open '
+        'with a short natural reaction such as "Okay!", "Sure,", "Hmm,", '
+        '"Good news," or "Oh no," when it suits, and use contractions.',
+      )
+      ..writeln(
         '- Lead with the answer. Keep every fact, number, name and decision '
         'the user needs. Drop greetings, repetition and filler.',
       )
@@ -417,14 +444,6 @@ class ReplyVoicer {
         'what they are for and that they are on the screen.',
       )
       ..writeln(
-        '- Sound like a warm, attentive person, not a report. Match the '
-        'feeling of the moment: glad for good news ("Good news,"), gentle '
-        'and sorry for a failure or bad news, upbeat when something worked. '
-        'Use natural spoken touches such as "Okay," "Right," or "Hmm," '
-        'sparingly. Never exaggerate, never invent feelings the reply does '
-        'not support, and never change a fact to sound nicer.',
-      )
-      ..writeln(
         '- Write numbers, units, symbols and abbreviations the way a person '
         'would say them.',
       )
@@ -432,7 +451,10 @@ class ReplyVoicer {
         '- Be brief: five sentences at most, unless the user asked for '
         'steps or detail.',
       )
-      ..writeln('- Add nothing that is not in the reply.')
+      ..writeln(
+        '- Add no facts that are not in the reply and change none. A short '
+        'reaction or a kind word is welcome; inventing details is not.',
+      )
       ..write('- Output the script and nothing else.');
     return CompanionRequest(
       system: system.toString(),
@@ -441,7 +463,7 @@ class ReplyVoicer {
           'The assistant\'s written reply:\n${_clip(reply, maxReplyChars)}\n\n'
           'Spoken script:',
       maxTokens: 384,
-      temperature: 0.3,
+      temperature: 0.6,
     );
   }
 
