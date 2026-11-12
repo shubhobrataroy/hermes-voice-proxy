@@ -15,7 +15,9 @@ enum ModelKind {
   /// Text to speech.
   tts,
 
-  /// One model doing both (listed for honesty; none runs on-device yet).
+  /// Unused by catalogue entries: a model that does both jobs is listed as
+  /// two entries (its recognition part and its voice part, see
+  /// [ModelSpec.requires]) so each can be downloaded on its own.
   omni,
 }
 
@@ -35,6 +37,13 @@ enum ModelRuntime {
 
   /// Gemma on LiteRT-LM through the Transcription SDK (Android only).
   litertGemma,
+
+  /// LFM3 Omni recognition on LiteRT graphs (Android only).
+  litertLfm3,
+
+  /// LFM3 Omni speech output on LiteRT graphs (Android only). Needs the
+  /// recognition entry's model file too: both share the language model.
+  litertLfm3Voice,
 
   /// No runtime in this build.
   none,
@@ -81,6 +90,9 @@ class ModelSpec {
     this.files = const [],
     this.unavailableReason,
     this.params = const {},
+    this.requires = const [],
+    this.workingBytes = 0,
+    this.note,
   });
 
   /// Stable id, also the folder name: `[a-z0-9._-]+`.
@@ -103,6 +115,17 @@ class ModelSpec {
   /// Runtime-specific settings (file names inside the folder, sample rate,
   /// speaker id...). Read by the engine for [runtime].
   final Map<String, Object> params;
+
+  /// Ids of other models that must be installed before this one can be
+  /// used (it reads their files). The Models screen offers to fetch them.
+  final List<String> requires;
+
+  /// Extra storage the runtime writes next to the model on first use
+  /// (unpacked parts, caches), on top of the download.
+  final int workingBytes;
+
+  /// An honest caveat shown on the Models screen (speed, language limits).
+  final String? note;
 
   bool get available => unavailableReason == null;
 
