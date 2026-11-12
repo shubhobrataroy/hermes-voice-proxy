@@ -12,6 +12,7 @@ import '../../routing/app_router.dart';
 import '../../voice/voice_session.dart';
 import '../../voice/voice_session_controller.dart';
 import 'widgets/route_card.dart';
+import 'widgets/thinking_activity.dart';
 import 'widgets/voice_orb.dart';
 
 /// The Voice session screen (content only; the shell provides nav/safe area).
@@ -154,12 +155,16 @@ class _Middle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final phase = session.phase;
+    final thinkingView = session.thinking;
     final (label, hint) = switch (phase) {
       VoicePhase.listening => (
         'Listening',
         'Speak naturally. Pause when you are done.',
       ),
-      VoicePhase.thinking => ('Thinking', 'Hermes is working on it.'),
+      VoicePhase.thinking => (
+        thinkingView.headline.isEmpty ? 'Thinking' : thinkingView.headline,
+        'Hermes is working on it.',
+      ),
       VoicePhase.speaking => ('Speaking', 'Tap the mic to interrupt.'),
       VoicePhase.idle =>
         session.muted
@@ -188,6 +193,8 @@ class _Middle extends StatelessWidget {
               Text(
                 label,
                 textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: AppText.h1.copyWith(letterSpacing: -0.3),
               ),
               const SizedBox(height: 4),
@@ -199,6 +206,15 @@ class _Middle extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 18),
+        if (phase == VoicePhase.thinking)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: ThinkingActivity(
+              key: const Key('thinking-activity'),
+              view: thinkingView,
+              holdingLine: session.holdingLine,
+            ),
+          ),
         if (userText.isNotEmpty)
           _TranscriptLine(
             name: 'You',

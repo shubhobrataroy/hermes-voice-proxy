@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/providers.dart';
 import '../../connection/connection_controller.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/app_icons.dart';
@@ -99,6 +100,14 @@ class SettingsScreen extends ConsumerWidget {
                         onChanged: (v) =>
                             change((s) => s.copyWith(keepScreenAwake: v)),
                       ),
+                      _SwitchRow(
+                        title: 'Keep me company while Hermes works',
+                        caption:
+                            'Short spoken updates and what the agent is doing',
+                        value: settings.narrateThinking,
+                        onChanged: (v) =>
+                            change((s) => s.copyWith(narrateThinking: v)),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 18),
@@ -116,7 +125,7 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                       _NavRow(
                         title: 'On-device model',
-                        value: 'Android speech',
+                        value: _speechSummary(ref, settings),
                         onTap: () => context.go(AppRoutes.models),
                       ),
                       _NavRow(
@@ -141,6 +150,22 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  /// "Voice name · recogniser name", using the phone's built-ins when unset.
+  String _speechSummary(WidgetRef ref, AppSettings settings) {
+    String name(String? id, String fallback) {
+      if (id == null) return fallback;
+      try {
+        return ref.watch(modelManagerProvider).spec(id)?.name ?? fallback;
+      } catch (_) {
+        return fallback;
+      }
+    }
+
+    final voice = name(settings.ttsModelId, 'Phone voice');
+    final listen = name(settings.sttModelId, 'Phone recogniser');
+    return '$voice · $listen';
   }
 
   Future<void> _pickLanguage(

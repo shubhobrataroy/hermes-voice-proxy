@@ -111,6 +111,21 @@ class ChatToolProgress extends ChatStreamEvent {
   final String? preview;
 }
 
+/// A piece of the model's reasoning (`delta.reasoning_content`). Not part of
+/// the answer; only sent by models and servers that expose it.
+class ChatReasoningDelta extends ChatStreamEvent {
+  const ChatReasoningDelta(this.text);
+  final String text;
+}
+
+/// The server explains why the stream is quiet (`hermes.status` frames):
+/// waiting for a provider, retrying, switching model.
+class ChatStatus extends ChatStreamEvent {
+  const ChatStatus({required this.kind, required this.text});
+  final String kind;
+  final String text;
+}
+
 /// A `: keepalive` comment line arrived — the server is alive and working.
 class ChatKeepAlive extends ChatStreamEvent {
   const ChatKeepAlive();

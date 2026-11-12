@@ -1,6 +1,8 @@
 /// CONTRACT FILE — owned by the orchestrator.
 library;
 
+import 'agent_activity.dart';
+
 enum MessageRole { user, assistant, tool }
 
 /// How a user message was entered.
@@ -148,6 +150,10 @@ abstract class ConversationActions {
   /// whether anyone listens. If a turn is already in flight it is cancelled
   /// first.
   Stream<String> send(String text, {MessageOrigin origin});
+
+  /// What the agent is doing during the in-flight turn (tools, reasoning,
+  /// status notes). Broadcast; nothing is replayed to late listeners.
+  Stream<AgentActivity> get activity;
 
   /// Aborts the in-flight turn, marking the assistant message cancelled.
   Future<void> cancel();

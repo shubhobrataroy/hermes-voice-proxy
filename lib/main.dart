@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -12,6 +14,8 @@ import 'chat/conversation_controller.dart';
 import 'chat/conversation_store.dart';
 import 'connection/connection_controller.dart';
 import 'hermes/hermes_http_client.dart';
+import 'models/free_space.dart';
+import 'models/model_manager_impl.dart';
 import 'routing/app_router.dart';
 import 'settings/settings_store.dart';
 import 'voice/engines/system_speech_to_text.dart';
@@ -28,6 +32,13 @@ Future<void> main() async {
   final conversation =
       await conversationStore.load() ?? const ConversationState();
 
+  final support = await getApplicationSupportDirectory();
+  final modelManager = FileModelManager(
+    root: Directory('${support.path}/models'),
+    freeSpace: freeSpaceOf,
+  );
+  await modelManager.init();
+
   final container = ProviderContainer(
     overrides: [
       settingsStoreProvider.overrideWithValue(settingsStore),
@@ -39,8 +50,9 @@ Future<void> main() async {
       conversationActionsProvider.overrideWith(
         (ref) => ref.read(conversationControllerProvider.notifier),
       ),
-      speechToTextProvider.overrideWithValue(SystemSpeechToText()),
-      textToSpeechProvider.overrideWithValue(SystemTextToSpeech()),
+      modelManagerProvider.overrideWithValue(modelManager),
+      systemSpeechToTextProvider.overrideWithValue(SystemSpeechToText()),
+      systemTextToSpeechProvider.overrideWithValue(SystemTextToSpeech()),
       wakelockProvider.overrideWithValue(
         (enable) => WakelockPlus.toggle(enable: enable),
       ),

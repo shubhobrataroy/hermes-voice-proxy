@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_voice_proxy/connection/connection_controller.dart';
 import 'package:hermes_voice_proxy/features/voice/voice_screen.dart';
+import 'package:hermes_voice_proxy/voice/thinking_narrator.dart';
 import 'package:hermes_voice_proxy/voice/voice_route.dart';
 import 'package:hermes_voice_proxy/voice/voice_session.dart';
 import 'package:hermes_voice_proxy/voice/voice_session_controller.dart';
@@ -195,5 +196,81 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     expect(tester.takeException(), isNull);
     await unmount(tester);
+  });
+
+  group('thinking activity', () {
+    testWidgets('shows headline, steps, reasoning and holding line', (
+      tester,
+    ) async {
+      await pumpScreen(
+        tester,
+        const VoiceSessionState(
+          phase: VoicePhase.thinking,
+          holdingLine: 'Still working on it.',
+          thinking: ThinkingView(
+            headline: 'Running a command',
+            steps: [
+              ActivityStep(text: 'Searched the web', done: true),
+              ActivityStep(text: 'ls -la /tmp'),
+            ],
+            reasoning: 'I should list the files first.',
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('thinking-activity')), findsOneWidget);
+      expect(find.text('Running a command'), findsOneWidget);
+      expect(find.text('Searched the web'), findsOneWidget);
+      expect(find.text('ls -la /tmp'), findsOneWidget);
+      expect(find.text('I should list the files first.'), findsOneWidget);
+      expect(find.text('“Still working on it.”'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
+
+    testWidgets('empty view shows plain Thinking and no steps', (tester) async {
+      await pumpScreen(
+        tester,
+        const VoiceSessionState(phase: VoicePhase.thinking),
+      );
+      expect(find.text('Thinking'), findsOneWidget);
+      expect(find.byIcon(Icons.check), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      await unmount(tester);
+    });
+
+    testWidgets('absent while listening', (tester) async {
+      await pumpScreen(
+        tester,
+        const VoiceSessionState(
+          phase: VoicePhase.listening,
+          thinking: ThinkingView(headline: 'Running a command'),
+        ),
+      );
+      expect(find.byKey(const Key('thinking-activity')), findsNothing);
+      expect(find.text('Running a command'), findsNothing);
+    });
+
+    testWidgets('no overflow at 360x640 with long content', (tester) async {
+      final long = 'a very long step description ' * 6;
+      await pumpScreen(
+        tester,
+        VoiceSessionState(
+          phase: VoicePhase.thinking,
+          lastUserText: 'word ' * 80,
+          holdingLine: long,
+          thinking: ThinkingView(
+            headline: 'Running a rather long command headline ' * 3,
+            steps: [
+              for (var i = 0; i < 4; i++)
+                ActivityStep(text: '$i $long', done: i < 3),
+            ],
+            reasoning: 'thinking about things ' * 40,
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
+      await unmount(tester);
+    });
   });
 }

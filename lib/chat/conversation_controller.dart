@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../hermes/hermes_api.dart';
 import '../hermes/hermes_models.dart';
+import 'agent_activity.dart';
 import 'chat_message.dart';
 
 final conversationControllerProvider =
@@ -37,6 +38,10 @@ class ConversationController extends Notifier<ConversationState>
 
   StreamSubscription<ChatStreamEvent>? _sub;
   StreamController<String>? _out;
+  final _activity = StreamController<AgentActivity>.broadcast();
+
+  @override
+  Stream<AgentActivity> get activity => _activity.stream;
 
   /// Id of the pending assistant message; non-null exactly while a turn runs.
   String? _assistantId;
@@ -192,8 +197,22 @@ class ConversationController extends Notifier<ConversationState>
         if (text.isEmpty) return;
         _updateAssistant((m) => m.copyWith(text: m.text + text));
         _out?.add(text);
-      case ChatToolProgress(:final toolName, :final status):
+      case ChatToolProgress(:final toolName, :final status, :final preview):
         _onTool(toolName, status);
+        if (toolName.isNotEmpty && !toolName.startsWith('_')) {
+          final finished = _finishedStatuses.contains(
+            (status ?? '').toLowerCase(),
+          );
+          _activity.add(
+            finished
+                ? AgentToolFinished(tool: toolName)
+                : AgentToolStarted(tool: toolName, label: preview),
+          );
+        }
+      case ChatReasoningDelta(:final text):
+        _activity.add(AgentReasoning(text));
+      case ChatStatus(:final text):
+        _activity.add(AgentStatusNote(text));
       case ChatKeepAlive():
         break;
       case ChatStreamDone():

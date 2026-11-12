@@ -54,9 +54,15 @@ class RecordMicSource implements MicSource {
               encoder: AudioEncoder.pcm16bits,
               sampleRate: sampleRate,
               numChannels: 1,
-              echoCancel: true,
-              noiseSuppress: true,
-              autoGain: true,
+              // Same capture path as the Transcription SDK: the phone's
+              // voice-recognition source, with no gain riding that would lift
+              // room noise up to speech level between words.
+              echoCancel: false,
+              noiseSuppress: false,
+              autoGain: false,
+              androidConfig: const AndroidRecordConfig(
+                audioSource: AndroidAudioSource.voiceRecognition,
+              ),
             ),
           );
           sub = stream.listen(

@@ -4,11 +4,14 @@
 /// overrides the ones marked "override in main".
 library;
 
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../chat/chat_message.dart';
 import '../hermes/hermes_api.dart';
 import '../hermes/hermes_models.dart';
+import '../models/model_types.dart';
 import '../settings/app_settings.dart';
 
 Never _mustOverride(String name) =>
@@ -83,3 +86,21 @@ class ValueCell<T> extends Notifier<T> {
 
   void set(T value) => state = value;
 }
+
+/// The on-device model manager. Overridden in `main.dart` (and in tests).
+final modelManagerProvider = Provider<ModelManager>(
+  (ref) => throw UnimplementedError('modelManagerProvider must be overridden'),
+);
+
+/// Live status of every catalogue model, keyed by id.
+final modelStatusesProvider = StreamProvider<Map<String, ModelStatus>>((ref) {
+  final manager = ref.watch(modelManagerProvider);
+  final controller = StreamController<Map<String, ModelStatus>>();
+  controller.add(manager.statuses);
+  final sub = manager.changes.listen(controller.add);
+  ref.onDispose(() {
+    sub.cancel();
+    controller.close();
+  });
+  return controller.stream;
+});

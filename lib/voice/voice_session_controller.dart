@@ -4,25 +4,137 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/services.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../chat/chat_message.dart';
 import '../hermes/hermes_models.dart';
+import '../models/model_types.dart';
 import '../settings/settings_controller.dart';
+import 'audio/mic_source.dart';
+import 'engines/model_engines.dart';
+import 'engines/pcm_speech_to_text.dart';
 import 'speech_engines.dart';
 import 'voice_route.dart';
 import 'voice_session.dart';
 
-/// The speech-to-text engine in use. Override in main.
-final speechToTextProvider = Provider<SpeechToText>(
-  (ref) => throw UnimplementedError('speechToTextProvider must be overridden'),
+/// The phone's built-in recogniser. Override in main.
+final systemSpeechToTextProvider = Provider<SpeechToText>(
+  (ref) =>
+      throw UnimplementedError('systemSpeechToTextProvider must be overridden'),
 );
 
-/// The text-to-speech engine in use. Override in main.
-final textToSpeechProvider = Provider<TextToSpeech>(
-  (ref) => throw UnimplementedError('textToSpeechProvider must be overridden'),
+/// The phone's built-in voice. Override in main.
+final systemTextToSpeechProvider = Provider<TextToSpeech>(
+  (ref) =>
+      throw UnimplementedError('systemTextToSpeechProvider must be overridden'),
 );
+
+/// Microphone for model-based recognisers. Override in tests.
+final micSourceProvider = Provider<MicSource>((ref) => RecordMicSource());
+
+/// Audio output for neural voices. Override in tests.
+final pcmPlayerProvider = Provider<PcmPlayer>((ref) => ChannelPcmPlayer());
+
+/// The transcriber for an installed recognition model, or null when this
+/// build has no runtime for it.
+Transcriber? transcriberFor(ModelSpec spec, String dir) {
+  switch (spec.runtime) {
+    case ModelRuntime.sherpaMoonshine:
+    case ModelRuntime.sherpaWhisper:
+      return SherpaTranscriber(spec: spec, dir: dir);
+    case ModelRuntime.litertGemma:
+      return GemmaTranscriber(spec: spec, dir: dir);
+    default:
+      return null;
+  }
+}
+
+/// Runs an installed recogniser on a short bundled recording (no
+/// microphone) and reports what it heard and how long it took.
+typedef RecogniserTest = Future<String> Function(ModelSpec spec, String dir);
+
+final recogniserTestProvider = Provider<RecogniserTest>((ref) {
+  return (spec, dir) async {
+    final transcriber = transcriberFor(spec, dir);
+    if (transcriber == null) return 'This model cannot run in this build.';
+    final data = await rootBundle.load('assets/audio/sample_en.wav');
+    final bytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
+    // Skip the WAV header: audio starts after the "data" chunk header.
+    var start = 44;
+    for (var i = 12; i + 8 <= bytes.length && i < 4096; i++) {
+      if (bytes[i] == 0x64 &&
+          bytes[i + 1] == 0x61 &&
+          bytes[i + 2] == 0x74 &&
+          bytes[i + 3] == 0x61) {
+        start = i + 8;
+        break;
+      }
+    }
+    final pcm = Uint8List.fromList(bytes.sublist(start));
+    final load = Stopwatch()..start();
+    await transcriber.load();
+    load.stop();
+    final run = Stopwatch()..start();
+    final text = await transcriber.transcribe(pcm, sampleRate: 16000);
+    run.stop();
+    String secs(Stopwatch w) =>
+        (w.elapsedMilliseconds / 1000).toStringAsFixed(1);
+    final seconds = (pcm.length / 32000).toStringAsFixed(1);
+    return 'Heard: "${text.trim()}"\n\n'
+        'Loaded in ${secs(load)} s. Transcribed $seconds s of speech in '
+        '${secs(run)} s.';
+  };
+});
+
+/// The speech-to-text engine in use: the model chosen on the Models screen
+/// when it is installed, otherwise the phone's recogniser.
+final speechToTextProvider = Provider<SpeechToText>((ref) {
+  final id = ref.watch(settingsControllerProvider.select((s) => s.sttModelId));
+  final system = ref.watch(systemSpeechToTextProvider);
+  if (id == null) return system;
+  final manager = ref.watch(modelManagerProvider);
+  final spec = manager.spec(id);
+  final dir = manager.installedPath(id);
+  if (spec == null || dir == null) return system;
+  final transcriber = transcriberFor(spec, dir);
+  if (transcriber == null) return system;
+  final engine = PcmSpeechToText(
+    mic: ref.watch(micSourceProvider),
+    transcriber: transcriber,
+  );
+  ref.onDispose(() => unawaited(engine.dispose()));
+  return engine;
+});
+
+/// The voice in use: the downloaded one chosen on the Models screen when it
+/// is installed, otherwise the phone's text-to-speech.
+final textToSpeechProvider = Provider<TextToSpeech>((ref) {
+  final id = ref.watch(settingsControllerProvider.select((s) => s.ttsModelId));
+  final system = ref.watch(systemTextToSpeechProvider);
+  if (id == null) return system;
+  final manager = ref.watch(modelManagerProvider);
+  final spec = manager.spec(id);
+  final dir = manager.installedPath(id);
+  if (spec == null || dir == null) return system;
+  switch (spec.runtime) {
+    case ModelRuntime.sherpaPiper:
+    case ModelRuntime.sherpaKokoro:
+      return NeuralTextToSpeech(
+        id: spec.id,
+        label: spec.name,
+        synthesizer: SherpaSynthesizer(spec: spec, dir: dir),
+        player: ref.watch(pcmPlayerProvider),
+      );
+    default:
+      return system;
+  }
+});
 
 /// Turns the screen wakelock on/off. Override in main; no-op by default.
 final wakelockProvider = Provider<Future<void> Function(bool enable)>(
@@ -64,9 +176,14 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
         return VoiceSessionOptions(
           handsFree: s.handsFree,
           locale: s.spokenLanguage,
+          narrate: s.narrateThinking,
+          // A model-based recogniser waits 8 s for speech by itself; the
+          // phone's recogniser gives up after 2 s, so it gets retries.
+          maxSilentRetries: stt is PcmSpeechToText ? 0 : 2,
         );
       },
       describeError: describeVoiceError,
+      activity: ref.read(conversationActionsProvider).activity,
     );
     _session = session;
     _sub = session.states.listen((s) {
