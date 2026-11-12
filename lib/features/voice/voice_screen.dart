@@ -118,7 +118,8 @@ class _Header extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Flexible(
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 110),
                         child: Text(
                           word,
                           maxLines: 1,

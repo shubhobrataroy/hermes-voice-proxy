@@ -84,15 +84,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 36, 20, 24),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minHeight: constraints.maxHeight - 36 - 24,
-              ),
-              child: IntrinsicHeight(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(20, 36, 20, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -125,20 +124,20 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                     ),
                     const SizedBox(height: 22),
                     _ServerCheckCard(conn: conn, keyEntered: _testedWithKey),
-                    const Spacer(),
-                    const SizedBox(height: 22),
-                    PrimaryButton(
-                      label: 'Start voice session',
-                      trailingIcon: AppIcon.arrowRight,
-                      onPressed: canStart
-                          ? () => context.go(AppRoutes.voice)
-                          : null,
-                    ),
                   ],
                 ),
               ),
             ),
-          ),
+            // Pinned: always reachable without scrolling.
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 24),
+              child: PrimaryButton(
+                label: 'Start voice session',
+                trailingIcon: AppIcon.arrowRight,
+                onPressed: canStart ? () => context.go(AppRoutes.voice) : null,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -201,7 +200,10 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
                   hintStyle: AppText.mono(14, color: AppColors.muted),
                   filled: true,
                   fillColor: AppColors.surface,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 14,
+                  ),
                   enabledBorder: _border(AppColors.line),
                   focusedBorder: _border(AppColors.amber),
                   border: _border(AppColors.line),

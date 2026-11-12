@@ -49,7 +49,7 @@ ThemeData buildAppTheme() {
       filled: true,
       fillColor: AppColors.surface,
       constraints: const BoxConstraints(minHeight: 48),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       hintStyle: const TextStyle(
         fontFamily: AppFonts.inter,
         fontSize: 15,
