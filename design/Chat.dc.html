@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chat transcript</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#9BA4B5}a:hover{color:#EEF1F6}
+button{font-family:inherit;cursor:pointer}
+input::placeholder{color:#9BA4B5}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0B0D12; color: #EEF1F6; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+
+<header style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 24px 20px 14px; border-bottom: 1px solid #2A3140">
+<div style="display: flex; flex-direction: column; gap: 2px">
+<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 22px; font-weight: 600">Release checklist</h1>
+<span style="font-size: 12px; color: #9BA4B5">Today · voice and text</span>
+</div>
+<button aria-label="New conversation" style="width: 44px; height: 44px; border-radius: 22px; border: 1px solid #2A3140; background: #141821; color: #EEF1F6; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+</button>
+</header>
+
+<main style="flex-grow: 1; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px; overflow: hidden">
+
+<div style="align-self: flex-end; max-width: 280px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+<div style="padding: 11px 14px; border-radius: 16px 16px 4px 16px; background: #1C212C; font-size: 15px; line-height: 1.45">What's still open on the release checklist?</div>
+<span style="display: flex; align-items: center; gap: 5px; font-size: 11px; color: #5CC8D6">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+Spoken · transcribed on device</span>
+</div>
+
+<div style="align-self: flex-start; display: flex; align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid #2A3140; border-radius: 10px; font-size: 12px; color: #9BA4B5">
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#F5B83D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>
+<span>Hermes used a tool</span>
+<span style="font-family: 'JetBrains Mono', monospace; color: #EEF1F6">read_file</span>
+</div>
+
+<div style="align-self: flex-start; max-width: 300px; display: flex; flex-direction: column; gap: 4px">
+<span style="font-size: 12px; font-weight: 600; color: #F5B83D">Hermes</span>
+<div style="font-size: 15px; line-height: 1.5">Two items are open. The first is the changelog draft, and the second is tagging the build. Everything else is ticked off.</div>
+<button style="align-self: flex-start; min-height: 44px; padding: 0 2px; border: none; background: transparent; color: #9BA4B5; font-size: 12px; display: flex; align-items: center; gap: 6px">
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5l11 7-11 7z"/></svg>
+Play again</button>
+</div>
+
+<div style="align-self: flex-end; max-width: 280px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
+<div style="padding: 11px 14px; border-radius: 16px 16px 4px 16px; background: #1C212C; font-size: 15px; line-height: 1.45">Draft the changelog from this week's commits.</div>
+<span style="font-size: 11px; color: #9BA4B5">Typed</span>
+</div>
+
+<div style="align-self: flex-start; display: flex; flex-direction: column; gap: 6px">
+<span style="font-size: 12px; font-weight: 600; color: #F5B83D">Hermes</span>
+<div style="display: flex; align-items: center; gap: 5px; height: 24px">
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #F5B83D"></span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #9BA4B5"></span>
+<span style="width: 6px; height: 6px; border-radius: 3px; background: #2A3140"></span>
+<span style="margin-left: 6px; font-size: 13px; color: #9BA4B5">Working…</span>
+</div>
+</div>
+
+</main>
+
+<form style="display: flex; align-items: center; gap: 10px; padding: 10px 20px 14px">
+<label for="msg" style="position: absolute; width: 1px; height: 1px; overflow: hidden">Message</label>
+<input id="msg" type="text" placeholder="Message Hermes" style="flex-grow: 1; min-width: 0; height: 48px; box-sizing: border-box; padding: 0 16px; border: 1px solid #2A3140; border-radius: 24px; background: #141821; color: #EEF1F6; font-family: inherit; font-size: 15px">
+<a href="Main.dc.html" aria-label="Switch to voice" style="flex-shrink: 0; width: 48px; height: 48px; border-radius: 24px; background: #F5B83D; color: #1A1300; display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+</a>
+</form>
+
+<nav style="display: flex; border-top: 1px solid #2A3140; padding: 8px 12px 14px">
+<a href="Main.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</a>
+<a href="Chat.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none; color: #F5B83D">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</a>
+<a href="Models.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>Models</a>
+<a href="Settings.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a>
+</nav>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
