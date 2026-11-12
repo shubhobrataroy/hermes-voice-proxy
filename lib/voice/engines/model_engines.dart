@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import '../../models/model_types.dart';
 import '../audio/phrase_segmenter.dart';
 import '../speech_engines.dart';
+import 'gemma_runtime.dart';
 import 'pcm_speech_to_text.dart';
 import 'sherpa_worker.dart';
 
@@ -63,14 +64,21 @@ class SherpaSynthesizer implements Synthesizer {
 }
 
 /// A downloaded neural voice: synthesize a sentence, then play it.
-class NeuralTextToSpeech implements TextToSpeech, PrefetchingTextToSpeech {
+class NeuralTextToSpeech
+    implements TextToSpeech, PrefetchingTextToSpeech, VoiceLanguages {
   NeuralTextToSpeech({
     required this.id,
     required this.label,
     required Synthesizer synthesizer,
     required PcmPlayer player,
+    this.languages = const {},
   }) : _synth = synthesizer,
        _player = player;
+
+  /// What the voice was trained on; text in anything else comes out as
+  /// silence or noise, so it is never sent here.
+  @override
+  final Set<String> languages;
 
   final Synthesizer _synth;
   final PcmPlayer _player;
@@ -188,18 +196,19 @@ class SherpaTranscriber implements Transcriber {
 
 /// Gemma on LiteRT-LM through the Transcription SDK (Android).
 class GemmaTranscriber implements Transcriber {
-  GemmaTranscriber({required this.spec, required this.dir});
+  GemmaTranscriber({
+    required this.spec,
+    required this.dir,
+    GemmaRuntime? runtime,
+  }) : _runtime = runtime ?? GemmaRuntime.instance;
   final ModelSpec spec;
   final String dir;
-
-  static const _channel = MethodChannel('hermes_voice/gemma');
+  final GemmaRuntime _runtime;
 
   /// Languages the SDK's prompt understands.
   static const supported = {
     'bn', 'en', 'hi', 'ur', 'ar', 'es', 'fr', 'de', 'ja', 'ko', 'zh', //
   };
-
-  String? _loadedFor;
 
   @override
   String get id => spec.id;
@@ -214,26 +223,13 @@ class GemmaTranscriber implements Transcriber {
     return code == 'en' ? const ['en'] : [code, 'en'];
   }
 
-  Future<void> _ensure(String? locale) async {
-    final languages = languagesFor(locale);
-    final key = languages.join(',');
-    if (_loadedFor == key) return;
-    try {
-      await _channel.invokeMethod<String>('load', {
-        'modelPath': '$dir/${spec.params['model']}',
-        'languages': languages,
-      });
-      _loadedFor = key;
-    } on PlatformException catch (e) {
-      throw SpeechEngineException(e.message ?? 'Could not load ${spec.name}.');
-    } on MissingPluginException {
-      throw SpeechEngineException('${spec.name} only runs on Android.');
-    }
-  }
+  /// The model file inside an installed Gemma folder.
+  static String modelPath(ModelSpec spec, String dir) =>
+      '$dir/${spec.params['model']}';
 
   @override
   Future<bool> load() async {
-    await _ensure(null);
+    await _runtime.acquire(this, modelPath(spec, dir));
     return true;
   }
 
@@ -243,25 +239,15 @@ class GemmaTranscriber implements Transcriber {
     required int sampleRate,
     String? locale,
   }) async {
-    if (locale != null) await _ensure(locale);
+    await load();
     final samples = Int16List.sublistView(pcm16);
-    try {
-      final text = await _channel.invokeMethod<String>('transcribe', {
-        'wav': wav(samples, sampleRate: sampleRate),
-      });
-      return text ?? '';
-    } on PlatformException catch (e) {
-      throw SpeechEngineException(e.message ?? 'Transcription failed.');
-    }
+    return _runtime.transcribe(
+      wav(samples, sampleRate: sampleRate),
+      languagesFor(locale),
+    );
   }
 
+  /// The model stays loaded while the voice companion still uses it.
   @override
-  Future<void> unload() async {
-    _loadedFor = null;
-    try {
-      await _channel.invokeMethod<void>('unload');
-    } catch (_) {
-      // Not loaded.
-    }
-  }
+  Future<void> unload() => _runtime.release(this);
 }

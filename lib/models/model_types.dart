@@ -93,7 +93,18 @@ class ModelSpec {
     this.requires = const [],
     this.workingBytes = 0,
     this.note,
+    this.languageCodes = const {},
+    this.writesText = false,
   });
+
+  /// For a voice: the two-letter codes of the languages it can pronounce.
+  /// Empty means unknown.
+  final Set<String> languageCodes;
+
+  /// True for a language model that can also write text, and so can act as
+  /// the voice companion: word progress updates and turn Hermes's reply
+  /// into a spoken script.
+  final bool writesText;
 
   /// Stable id, also the folder name: `[a-z0-9._-]+`.
   final String id;

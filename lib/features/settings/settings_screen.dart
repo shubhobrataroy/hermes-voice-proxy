@@ -10,6 +10,7 @@ import '../../core/widgets/app_widgets.dart';
 import '../../routing/app_router.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/settings_controller.dart';
+import '../../voice/voice_session_controller.dart';
 
 /// Spoken-language choices: tag (null = auto-detect) and display name.
 const List<(String?, String)> _languages = [
@@ -39,6 +40,7 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsControllerProvider);
     final conn = ref.watch(connectionControllerProvider);
+    final companion = ref.watch(companionSpecProvider);
     final notifier = ref.read(settingsControllerProvider.notifier);
 
     void change(AppSettings Function(AppSettings) f) => notifier.update(f);
@@ -107,6 +109,17 @@ class SettingsScreen extends ConsumerWidget {
                         value: settings.narrateThinking,
                         onChanged: (v) =>
                             change((s) => s.copyWith(narrateThinking: v)),
+                      ),
+                      _SwitchRow(
+                        title: 'Rewrite replies for listening',
+                        caption: companion == null
+                            ? 'Needs Gemma 4 E2B from the Models screen'
+                            : 'On-device, by ${companion.name}',
+                        value: settings.rewriteReplies && companion != null,
+                        onChanged: companion == null
+                            ? null
+                            : (v) =>
+                                  change((s) => s.copyWith(rewriteReplies: v)),
                       ),
                     ],
                   ),
