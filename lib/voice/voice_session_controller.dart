@@ -21,6 +21,7 @@ import 'engines/gemma_runtime.dart';
 import 'engines/language_routing_tts.dart';
 import 'engines/model_engines.dart';
 import 'engines/pcm_speech_to_text.dart';
+import 'local_answers.dart';
 import 'reply_voicer.dart';
 import 'speech_engines.dart';
 import 'voice_route.dart';
@@ -248,6 +249,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           preferred: ref.read(settingsControllerProvider).spokenLanguage,
         ),
       ),
+      localAnswer: LocalAnswers(api: () => ref.read(hermesApiProvider)).match,
       stt: stt,
       tts: tts,
       send: (text) => ref

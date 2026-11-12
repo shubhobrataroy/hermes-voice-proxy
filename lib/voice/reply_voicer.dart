@@ -417,6 +417,14 @@ class ReplyVoicer {
         'what they are for and that they are on the screen.',
       )
       ..writeln(
+        '- Sound like a warm, attentive person, not a report. Match the '
+        'feeling of the moment: glad for good news ("Good news,"), gentle '
+        'and sorry for a failure or bad news, upbeat when something worked. '
+        'Use natural spoken touches such as "Okay," "Right," or "Hmm," '
+        'sparingly. Never exaggerate, never invent feelings the reply does '
+        'not support, and never change a fact to sound nicer.',
+      )
+      ..writeln(
         '- Write numbers, units, symbols and abbreviations the way a person '
         'would say them.',
       )

@@ -236,6 +236,7 @@ void main() {
       ]);
       final request = model.requests.single;
       expect(request.system, contains('Write the script in English.'));
+      expect(request.system, contains('warm, attentive person'));
       expect(request.prompt, contains('why did the build fail?'));
       expect(request.prompt, contains('login_test.dart'));
     });
