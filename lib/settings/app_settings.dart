@@ -26,7 +26,13 @@ class AppSettings {
     this.sttModelId,
     this.ttsModelId,
     this.narrateThinking = true,
+    this.rewriteReplies = true,
   });
+
+  /// Let the on-device language model (when one is installed) word the
+  /// spoken updates and rewrite Hermes's replies for listening. Off: replies
+  /// are read as written and the updates are stock lines.
+  final bool rewriteReplies;
 
   /// Normalised base URL such as `http://192.168.20.166:8642`, or null when
   /// the user has never connected.
@@ -71,6 +77,7 @@ class AppSettings {
     String? ttsModelId,
     bool clearTtsModelId = false,
     bool? narrateThinking,
+    bool? rewriteReplies,
   }) {
     return AppSettings(
       serverUrl: clearServerUrl ? null : (serverUrl ?? this.serverUrl),
@@ -84,6 +91,7 @@ class AppSettings {
       sttModelId: clearSttModelId ? null : (sttModelId ?? this.sttModelId),
       ttsModelId: clearTtsModelId ? null : (ttsModelId ?? this.ttsModelId),
       narrateThinking: narrateThinking ?? this.narrateThinking,
+      rewriteReplies: rewriteReplies ?? this.rewriteReplies,
     );
   }
 
@@ -97,6 +105,7 @@ class AppSettings {
     'sttModelId': sttModelId,
     'ttsModelId': ttsModelId,
     'narrateThinking': narrateThinking,
+    'rewriteReplies': rewriteReplies,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -113,6 +122,7 @@ class AppSettings {
       sttModelId: json['sttModelId'] as String?,
       ttsModelId: json['ttsModelId'] as String?,
       narrateThinking: json['narrateThinking'] as bool? ?? true,
+      rewriteReplies: json['rewriteReplies'] as bool? ?? true,
     );
   }
 }
