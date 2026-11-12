@@ -6,12 +6,30 @@ import 'dart:async';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import '../speech_engines.dart';
+import '../spoken_text.dart';
 
-class SystemTextToSpeech implements TextToSpeech {
+class SystemTextToSpeech implements TextToSpeech, VoiceLanguages {
   SystemTextToSpeech({FlutterTts? plugin}) : _plugin = plugin ?? FlutterTts();
 
   final FlutterTts _plugin;
   bool _ready = false;
+  Set<String> _languages = const {};
+
+  /// The languages the phone has a voice for. Empty until the engine has
+  /// answered (and when it does not say).
+  @override
+  Set<String> get languages => _languages;
+
+  Future<void> _loadLanguages() async {
+    try {
+      final listed = await _plugin.getLanguages;
+      if (listed is! List) return;
+      _languages = {for (final tag in listed) ?languageCodeOf('$tag')};
+    } catch (_) {
+      // Unknown stays "anything".
+    }
+  }
+
   String? _language;
   Completer<void>? _speaking;
 
@@ -36,6 +54,7 @@ class SystemTextToSpeech implements TextToSpeech {
         );
       });
       _ready = true;
+      unawaited(_loadLanguages());
     } catch (e) {
       throw SpeechEngineException('Could not start text-to-speech: $e');
     }
