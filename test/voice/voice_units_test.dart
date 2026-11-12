@@ -6,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_voice_proxy/hermes/hermes_models.dart';
 import 'package:hermes_voice_proxy/settings/app_settings.dart';
 import 'package:hermes_voice_proxy/voice/audio/mic_source.dart';
-import 'package:hermes_voice_proxy/voice/audio/vad.dart';
 import 'package:hermes_voice_proxy/voice/engines/pcm_speech_to_text.dart';
 import 'package:hermes_voice_proxy/voice/sentence_splitter.dart';
 import 'package:hermes_voice_proxy/voice/speech_engines.dart';
@@ -39,7 +38,12 @@ class FakeMic implements MicSource {
 
 class FakeTranscriber implements Transcriber {
   Uint8List? received;
-  String result = 'hello world';
+  int calls = 0;
+  Object? failure;
+
+  /// Returned in order; [fallback] once exhausted.
+  final List<String> results = [];
+  String fallback = 'hello world';
 
   @override
   String get id => 'fake';
@@ -57,7 +61,9 @@ class FakeTranscriber implements Transcriber {
     String? locale,
   }) async {
     received = pcm16;
-    return result;
+    calls++;
+    if (failure != null) throw failure!;
+    return results.isEmpty ? fallback : results.removeAt(0);
   }
 }
 
@@ -114,90 +120,129 @@ void main() {
     });
   });
 
-  group('EnergyVad', () {
-    test('silence produces no events', () {
-      final vad = EnergyVad();
-      expect(vad.addPcm(tone(2000, 20)), isEmpty);
-      expect(vad.inSpeech, isFalse);
-    });
-
-    test('detects speech start and end after trailing silence', () {
-      final vad = EnergyVad();
-      final events = <VadEventType>[];
-      void feed(Uint8List pcm) =>
-          events.addAll(vad.addPcm(pcm).map((e) => e.type));
-      feed(tone(500, 40));
-      feed(tone(600, 6000));
-      expect(events, [VadEventType.speechStart]);
-      expect(vad.level, greaterThan(0.5));
-      feed(tone(500, 40));
-      expect(events, [VadEventType.speechStart]); // pause too short
-      feed(tone(600, 40));
-      expect(events, [VadEventType.speechStart, VadEventType.speechEnd]);
-    });
-
-    test('a short click is not speech', () {
-      final vad = EnergyVad();
-      final events = [
-        ...vad.addPcm(tone(500, 40)),
-        ...vad.addPcm(tone(60, 8000)),
-        ...vad.addPcm(tone(500, 40)),
-      ];
-      expect(events, isEmpty);
-    });
-
-    test('a brief pause inside speech does not end it', () {
-      final vad = EnergyVad();
-      final events = [
-        ...vad.addPcm(tone(300, 40)),
-        ...vad.addPcm(tone(500, 6000)),
-        ...vad.addPcm(tone(400, 40)),
-        ...vad.addPcm(tone(500, 6000)),
-      ];
-      expect(events.map((e) => e.type), [VadEventType.speechStart]);
-    });
-
-    test('handles odd chunk sizes', () {
-      final vad = EnergyVad();
-      final all = Uint8List.fromList([
-        ...tone(300, 40),
-        ...tone(600, 6000),
-        ...tone(1200, 40),
-      ]);
-      final events = <VadEventType>[];
-      for (var i = 0; i < all.length; i += 1002) {
-        final end = math.min(i + 1002, all.length);
-        events.addAll(
-          vad.addPcm(Uint8List.sublistView(all, i, end)).map((e) => e.type),
-        );
-      }
-      expect(events, [VadEventType.speechStart, VadEventType.speechEnd]);
-    });
-  });
-
   group('PcmSpeechToText', () {
-    test(
-      'captures an utterance, transcribes it and releases the mic',
-      () async {
-        final mic = FakeMic();
-        final tr = FakeTranscriber();
-        final engine = PcmSpeechToText(mic: mic, transcriber: tr);
-        final events = <SttEvent>[];
-        final done = engine.listen().forEach(events.add);
-        await pumpEventQueue();
-        mic.controller
-          ..add(tone(400, 40))
-          ..add(tone(700, 6000))
-          ..add(tone(1100, 40));
-        await done;
-        expect(events.last, isA<SttFinal>());
-        expect((events.last as SttFinal).text, 'hello world');
-        expect(events.whereType<SttLevel>(), isNotEmpty);
-        expect(mic.cancelled, isTrue);
-        // Speech plus pre-roll and the trailing silence, but not everything.
-        expect(tr.received!.length, greaterThan(700 * 32));
-      },
-    );
+    const quiet = 40.0;
+    const loud = 6000.0;
+
+    test('captures a turn, transcribes it and releases the mic', () async {
+      final mic = FakeMic();
+      final tr = FakeTranscriber();
+      final engine = PcmSpeechToText(mic: mic, transcriber: tr);
+      final events = <SttEvent>[];
+      final done = engine.listen().forEach(events.add);
+      await pumpEventQueue();
+      mic.controller
+        ..add(tone(400, quiet))
+        ..add(tone(700, loud))
+        ..add(tone(1600, quiet));
+      await done;
+      expect((events.last as SttFinal).text, 'hello world');
+      expect(events.whereType<SttFinal>().length, 1);
+      expect(events.whereType<SttLevel>(), isNotEmpty);
+      expect(mic.cancelled, isTrue);
+      // Speech plus pre-roll and the trailing silence, but not everything.
+      expect(tr.received!.length, greaterThan(700 * 32));
+    });
+
+    test('a natural pause does not cut the speaker off', () async {
+      final mic = FakeMic();
+      final tr = FakeTranscriber()..results.addAll(['book a table', 'for two']);
+      final engine = PcmSpeechToText(mic: mic, transcriber: tr);
+      final events = <SttEvent>[];
+      final done = engine.listen().forEach(events.add);
+      await pumpEventQueue();
+      mic.controller
+        ..add(tone(300, quiet))
+        ..add(tone(600, loud))
+        // Long enough to close the phrase, too short to end the turn.
+        ..add(tone(1000, quiet));
+      await pumpEventQueue();
+      expect(events.whereType<SttFinal>(), isEmpty);
+      expect(events.whereType<SttPartial>().last.text, 'book a table');
+      mic.controller
+        ..add(tone(600, loud))
+        ..add(tone(1600, quiet));
+      await done;
+      expect(tr.calls, 2);
+      expect((events.last as SttFinal).text, 'book a table for two');
+      expect(events.whereType<SttFinal>().length, 1);
+    });
+
+    test('a click or knock never becomes a turn', () async {
+      final mic = FakeMic();
+      final tr = FakeTranscriber();
+      final engine = PcmSpeechToText(mic: mic, transcriber: tr);
+      final events = <SttEvent>[];
+      final done = engine.listen().forEach(events.add);
+      await pumpEventQueue();
+      mic.controller
+        ..add(tone(500, quiet))
+        ..add(tone(100, loud)) // blip
+        ..add(tone(3000, quiet))
+        ..add(tone(120, loud)) // another
+        ..add(tone(3000, quiet));
+      await pumpEventQueue();
+      expect(tr.calls, 0);
+      expect(events.whereType<SttFinal>(), isEmpty);
+      expect(mic.cancelled, isFalse);
+      // The microphone is still open, and real speech still works.
+      mic.controller
+        ..add(tone(700, loud))
+        ..add(tone(1600, quiet));
+      await done;
+      expect((events.last as SttFinal).text, 'hello world');
+    });
+
+    test('a noise the model hears no words in is not a turn', () async {
+      final mic = FakeMic();
+      final tr = FakeTranscriber()
+        ..results.addAll(['[BLANK_AUDIO]', '(coughing)', 'what time is it']);
+      final engine = PcmSpeechToText(mic: mic, transcriber: tr);
+      final events = <SttEvent>[];
+      final done = engine.listen().forEach(events.add);
+      await pumpEventQueue();
+      mic.controller
+        ..add(tone(400, loud)) // a cough: loud and long enough to transcribe
+        ..add(tone(2500, quiet));
+      await pumpEventQueue();
+      mic.controller
+        ..add(tone(400, loud))
+        ..add(tone(2500, quiet));
+      await pumpEventQueue();
+      expect(tr.calls, 2);
+      expect(events.whereType<SttFinal>(), isEmpty);
+      expect(events.whereType<SttPartial>(), isEmpty);
+      mic.controller
+        ..add(tone(800, loud))
+        ..add(tone(1600, quiet));
+      await done;
+      expect((events.last as SttFinal).text, 'what time is it');
+    });
+
+    test('steady background hum does not hold the turn open', () async {
+      final mic = FakeMic();
+      final tr = FakeTranscriber()..fallback = '[noise]';
+      final engine = PcmSpeechToText(
+        mic: mic,
+        transcriber: tr,
+        turn: const TurnConfig(noSpeechTimeout: Duration(minutes: 5)),
+      );
+      final events = <SttEvent>[];
+      final done = engine.listen().forEach(events.add);
+      await pumpEventQueue();
+      const hum = 900.0; // Louder than the fixed threshold.
+      for (var i = 0; i < 60; i++) {
+        mic.controller.add(tone(1000, hum));
+      }
+      await pumpEventQueue();
+      expect(events.whereType<SttFinal>(), isEmpty);
+      tr.fallback = 'hello world';
+      mic.controller
+        ..add(tone(800, loud))
+        ..add(tone(1600, hum));
+      await done;
+      expect((events.last as SttFinal).text, 'hello world');
+    });
 
     test('nobody speaking yields an empty final after the timeout', () async {
       final mic = FakeMic();
@@ -205,9 +250,12 @@ void main() {
       final engine = PcmSpeechToText(
         mic: mic,
         transcriber: tr,
-        noSpeechTimeout: const Duration(milliseconds: 40),
+        turn: const TurnConfig(noSpeechTimeout: Duration(seconds: 1)),
       );
-      final events = await engine.listen().toList();
+      final future = engine.listen().toList();
+      await pumpEventQueue();
+      mic.controller.add(tone(1200, quiet));
+      final events = await future;
       expect((events.last as SttFinal).text, '');
       expect(tr.received, isNull);
       expect(mic.cancelled, isTrue);
@@ -220,8 +268,8 @@ void main() {
       final future = engine.listen().toList();
       await pumpEventQueue();
       mic.controller
-        ..add(tone(300, 40))
-        ..add(tone(600, 6000));
+        ..add(tone(300, quiet))
+        ..add(tone(600, loud));
       await pumpEventQueue();
       await engine.stop();
       final events = await future;
@@ -237,6 +285,27 @@ void main() {
       final events = await future;
       expect(events.whereType<SttFinal>(), isEmpty);
       expect(mic.cancelled, isTrue);
+    });
+
+    test('a transcriber failure is reported as a stream error', () async {
+      final mic = FakeMic();
+      final tr = FakeTranscriber()..failure = StateError('boom');
+      final engine = PcmSpeechToText(mic: mic, transcriber: tr);
+      final future = engine.listen().toList();
+      await pumpEventQueue();
+      mic.controller
+        ..add(tone(700, loud))
+        ..add(tone(900, quiet));
+      await expectLater(future, throwsA(isA<SpeechEngineException>()));
+      expect(mic.cancelled, isTrue);
+    });
+
+    test('cleanTranscript drops annotations and wordless output', () {
+      expect(cleanTranscript(' [BLANK_AUDIO] '), '');
+      expect(cleanTranscript('(door closes)'), '');
+      expect(cleanTranscript('...'), '');
+      expect(cleanTranscript('Hello [laughs]  there.'), 'Hello there.');
+      expect(cleanTranscript('আজ আবহাওয়া কেমন'), 'আজ আবহাওয়া কেমন');
     });
   });
 

@@ -90,3 +90,10 @@ abstract class TextToSpeech {
 
   Future<void> dispose();
 }
+
+/// Optional capability of a [TextToSpeech]: start preparing a chunk that
+/// will be spoken next, so there is no gap between sentences.
+abstract class PrefetchingTextToSpeech {
+  /// Hint only; must never throw.
+  void prefetch(String text);
+}

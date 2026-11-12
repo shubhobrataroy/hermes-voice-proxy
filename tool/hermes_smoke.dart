@@ -43,6 +43,10 @@ Future<void> main(List<String> args) async {
           print('${t()} ChatTextDelta ${text.length} chars: ${_q(text)}');
         case ChatToolProgress(:final toolName, :final status, :final preview):
           print('${t()} ChatToolProgress $toolName $status ${preview ?? ""}');
+        case ChatReasoningDelta(:final text):
+          print('${t()} ChatReasoningDelta ${text.length} chars');
+        case ChatStatus(:final kind, :final text):
+          print('${t()} ChatStatus $kind ${_q(text)}');
         case ChatKeepAlive():
           print('${t()} ChatKeepAlive');
         case ChatStreamDone(:final finishReason):

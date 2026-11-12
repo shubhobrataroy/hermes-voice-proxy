@@ -10,8 +10,10 @@ library;
 import 'dart:async';
 import 'dart:collection';
 
+import '../chat/agent_activity.dart';
 import 'sentence_splitter.dart';
 import 'speech_engines.dart';
+import 'thinking_narrator.dart';
 
 enum VoicePhase { idle, listening, thinking, speaking }
 
@@ -23,6 +25,8 @@ class VoiceSessionState {
     this.partialTranscript = '',
     this.lastUserText = '',
     this.lastReplyText = '',
+    this.thinking = const ThinkingView(),
+    this.holdingLine = '',
     this.error,
   });
 
@@ -43,6 +47,12 @@ class VoiceSessionState {
   /// Hermes's reply to it, as received so far.
   final String lastReplyText;
 
+  /// What the agent is doing while [phase] is thinking.
+  final ThinkingView thinking;
+
+  /// The holding line being spoken right now ('' when none).
+  final String holdingLine;
+
   /// Human-readable problem with the last turn; cleared on the next one.
   final String? error;
 
@@ -55,6 +65,8 @@ class VoiceSessionState {
     String? partialTranscript,
     String? lastUserText,
     String? lastReplyText,
+    ThinkingView? thinking,
+    String? holdingLine,
     String? error,
     bool clearError = false,
   }) {
@@ -65,6 +77,8 @@ class VoiceSessionState {
       partialTranscript: partialTranscript ?? this.partialTranscript,
       lastUserText: lastUserText ?? this.lastUserText,
       lastReplyText: lastReplyText ?? this.lastReplyText,
+      thinking: thinking ?? this.thinking,
+      holdingLine: holdingLine ?? this.holdingLine,
       error: clearError ? null : (error ?? this.error),
     );
   }
@@ -77,7 +91,12 @@ class VoiceSessionOptions {
     this.handsFree = true,
     this.locale,
     this.maxSilentRetries = 2,
+    this.narrate = true,
   });
+
+  /// Speak short holding lines while Hermes works. The on-screen activity
+  /// is shown either way.
+  final bool narrate;
 
   /// Listen again automatically after Hermes finishes speaking.
   final bool handsFree;
@@ -101,12 +120,33 @@ class VoiceSession {
     required Future<void> Function() cancelSend,
     VoiceSessionOptions Function()? options,
     String Function(Object error)? describeError,
+    Stream<AgentActivity>? activity,
+    NarrationConfig narration = const NarrationConfig(),
   }) : _stt = stt,
        _tts = tts,
        _send = send,
        _cancelSend = cancelSend,
        _options = options ?? (() => const VoiceSessionOptions()),
-       _describeError = describeError ?? ((e) => e.toString());
+       _describeError = describeError ?? ((e) => e.toString()) {
+    _narrator = ThinkingNarrator(
+      config: narration,
+      onLine: _speakHoldingLine,
+      onView: (view) {
+        if (_state.phase == VoicePhase.thinking || view.isEmpty) {
+          _set(_state.copyWith(thinking: view));
+        }
+      },
+    );
+    _activitySub = activity?.listen(_narrator.onActivity);
+  }
+
+  late final ThinkingNarrator _narrator;
+  StreamSubscription<AgentActivity>? _activitySub;
+
+  /// Completes when a holding line that was cut off has really stopped, so
+  /// the first sentence of the answer is not swallowed by a late stop.
+  Future<void>? _holdingStopped;
+  bool _holdingSpeaking = false;
 
   final SpeechToText _stt;
   final TextToSpeech _tts;
@@ -234,6 +274,7 @@ class VoiceSession {
   Future<void> dispose() async {
     if (_disposed) return;
     await _interruptWork();
+    await _activitySub?.cancel();
     _disposed = true;
     await _states.close();
   }
@@ -349,9 +390,11 @@ class VoiceSession {
       _fail(e);
       return;
     }
+    _narrator.start(speak: _options().narrate);
     _replySub = reply.listen(
       (delta) {
         if (epoch != _epoch) return;
+        if (delta.trim().isNotEmpty) _stopHolding();
         _set(_state.copyWith(lastReplyText: _state.lastReplyText + delta));
         _enqueue(_splitter.add(delta), epoch);
       },
@@ -367,6 +410,7 @@ class VoiceSession {
         if (epoch != _epoch) return;
         _replySub = null;
         _replyDone = true;
+        _stopHolding();
         _enqueue(_splitter.flush(), epoch);
         if (!_speakLoopRunning && _speakQueue.isEmpty) _finishTurn(epoch);
       },
@@ -383,12 +427,22 @@ class VoiceSession {
   Future<void> _speakLoop(int epoch) async {
     _speakLoopRunning = true;
     try {
+      final stopped = _holdingStopped;
+      if (stopped != null) {
+        await stopped;
+        if (epoch != _epoch) return;
+      }
       if (_state.phase != VoicePhase.speaking) {
         _set(_state.copyWith(phase: VoicePhase.speaking));
       }
       while (epoch == _epoch && _speakQueue.isNotEmpty) {
         final sentence = _speakQueue.removeFirst();
-        await _tts.speak(sentence, locale: _options().locale);
+        final speaking = _tts.speak(sentence, locale: _options().locale);
+        final tts = _tts;
+        if (tts is PrefetchingTextToSpeech && _speakQueue.isNotEmpty) {
+          (tts as PrefetchingTextToSpeech).prefetch(_speakQueue.first);
+        }
+        await speaking;
       }
     } catch (e) {
       if (epoch == _epoch) {
@@ -418,6 +472,52 @@ class VoiceSession {
     }
   }
 
+  // --------------------------------------------------------------- narration
+
+  /// Speaks one holding line while thinking. Never fails the turn.
+  void _speakHoldingLine(String line) {
+    if (_disposed || _state.phase != VoicePhase.thinking) {
+      _narrator.lineFinished();
+      return;
+    }
+    final epoch = _epoch;
+    _holdingSpeaking = true;
+    _set(_state.copyWith(holdingLine: line));
+    unawaited(() async {
+      try {
+        await _tts.speak(line, locale: _options().locale);
+      } catch (_) {
+        // A holding line that cannot be spoken is simply skipped.
+      }
+      _holdingSpeaking = false;
+      if (epoch != _epoch || _disposed) return;
+      if (_state.holdingLine.isNotEmpty) {
+        _set(_state.copyWith(holdingLine: ''));
+      }
+      _narrator.lineFinished();
+    }());
+  }
+
+  /// The answer started (or the turn ended): no more holding lines, and cut
+  /// off the one being spoken.
+  void _stopHolding() {
+    if (!_narrator.active && !_holdingSpeaking) return;
+    _narrator.stop();
+    if (_state.holdingLine.isNotEmpty) {
+      _set(_state.copyWith(holdingLine: ''));
+    }
+    if (_holdingSpeaking) {
+      _holdingSpeaking = false;
+      final done = _tts.stop().catchError((Object _) {});
+      _holdingStopped = done;
+      unawaited(
+        done.whenComplete(() {
+          if (identical(_holdingStopped, done)) _holdingStopped = null;
+        }),
+      );
+    }
+  }
+
   // ------------------------------------------------------------------ shared
 
   Future<void> _cancelReply() async {
@@ -434,24 +534,35 @@ class VoiceSession {
   /// Invalidate and stop everything in flight (listen, reply, speech).
   Future<void> _interruptWork() async {
     _epoch++;
+    _narrator.stop();
+    _holdingSpeaking = false;
+    _holdingStopped = null;
+    if (_state.holdingLine.isNotEmpty) _set(_state.copyWith(holdingLine: ''));
     final replyInFlight = _replySub != null;
     _speakQueue.clear();
     _splitter.reset();
-    await _stopListening();
-    if (replyInFlight) await _cancelReply();
+    // Silence first: a tap must stop the voice before anything slower.
     try {
       await _tts.stop();
     } catch (_) {
       // Best effort.
     }
+    await _stopListening();
+    if (replyInFlight) await _cancelReply();
   }
 
   void _fail(Object error) {
     _epoch++;
+    _narrator.stop();
+    if (_holdingSpeaking) {
+      _holdingSpeaking = false;
+      unawaited(_tts.stop().catchError((Object _) {}));
+    }
     _speakQueue.clear();
     _set(
       _state.copyWith(
         phase: VoicePhase.idle,
+        holdingLine: '',
         level: 0,
         partialTranscript: '',
         error: _describeError(error),

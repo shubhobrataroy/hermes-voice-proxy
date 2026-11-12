@@ -1,9 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hermes_voice_proxy/app/app.dart';
+import 'package:hermes_voice_proxy/app/providers.dart';
+import 'package:hermes_voice_proxy/models/model_catalog.dart';
 import 'package:hermes_voice_proxy/core/widgets/app_widgets.dart';
 import 'package:hermes_voice_proxy/routing/app_router.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../support/fakes_models.dart';
 
 void _usePhoneViewport(WidgetTester tester) {
   tester.view.physicalSize = const Size(390 * 3, 844 * 3);
@@ -12,23 +16,31 @@ void _usePhoneViewport(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets('models route shows the four tabs and the downloads notice', (
-    tester,
-  ) async {
-    _usePhoneViewport(tester);
-    await tester.pumpWidget(
-      ProviderScope(
-        child: HermesVoiceApp(router: buildRouter(initialLocation: '/models')),
-      ),
-    );
-    await tester.pumpAndSettle();
+  testWidgets(
+    'models route shows the four tabs and the on-device voice title',
+    (tester) async {
+      _usePhoneViewport(tester);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            modelManagerProvider.overrideWithValue(
+              FakeModelManager(defaultModelCatalog),
+            ),
+          ],
+          child: HermesVoiceApp(
+            router: buildRouter(initialLocation: '/models'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    for (final label in ['Voice', 'Chat', 'Models', 'Settings']) {
-      expect(find.text(label), findsOneWidget);
-    }
-    expect(find.text('Model downloads are not available yet'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+      for (final label in ['Voice', 'Chat', 'Models', 'Settings']) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text('On-device voice'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('tapping Settings in the nav shows the settings screen', (
     tester,
@@ -36,6 +48,11 @@ void main() {
     _usePhoneViewport(tester);
     await tester.pumpWidget(
       ProviderScope(
+        overrides: [
+          modelManagerProvider.overrideWithValue(
+            FakeModelManager(defaultModelCatalog),
+          ),
+        ],
         child: HermesVoiceApp(router: buildRouter(initialLocation: '/models')),
       ),
     );

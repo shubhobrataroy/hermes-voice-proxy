@@ -23,6 +23,9 @@ class AppSettings {
     this.interruptBySpeaking = true,
     this.keepScreenAwake = false,
     this.spokenLanguage,
+    this.sttModelId,
+    this.ttsModelId,
+    this.narrateThinking = true,
   });
 
   /// Normalised base URL such as `http://192.168.20.166:8642`, or null when
@@ -43,6 +46,17 @@ class AppSettings {
   /// BCP-47 tag such as `en-US`, or null for "Auto-detect" (system default).
   final String? spokenLanguage;
 
+  /// Catalogue id of the downloaded model used for speech recognition, or
+  /// null for the phone's built-in recogniser.
+  final String? sttModelId;
+
+  /// Catalogue id of the downloaded voice, or null for the phone's built-in
+  /// text-to-speech.
+  final String? ttsModelId;
+
+  /// While Hermes is working, say short holding lines and what it is doing.
+  final bool narrateThinking;
+
   AppSettings copyWith({
     String? serverUrl,
     bool clearServerUrl = false,
@@ -52,6 +66,11 @@ class AppSettings {
     bool? keepScreenAwake,
     String? spokenLanguage,
     bool clearSpokenLanguage = false,
+    String? sttModelId,
+    bool clearSttModelId = false,
+    String? ttsModelId,
+    bool clearTtsModelId = false,
+    bool? narrateThinking,
   }) {
     return AppSettings(
       serverUrl: clearServerUrl ? null : (serverUrl ?? this.serverUrl),
@@ -62,6 +81,9 @@ class AppSettings {
       spokenLanguage: clearSpokenLanguage
           ? null
           : (spokenLanguage ?? this.spokenLanguage),
+      sttModelId: clearSttModelId ? null : (sttModelId ?? this.sttModelId),
+      ttsModelId: clearTtsModelId ? null : (ttsModelId ?? this.ttsModelId),
+      narrateThinking: narrateThinking ?? this.narrateThinking,
     );
   }
 
@@ -72,6 +94,9 @@ class AppSettings {
     'interruptBySpeaking': interruptBySpeaking,
     'keepScreenAwake': keepScreenAwake,
     'spokenLanguage': spokenLanguage,
+    'sttModelId': sttModelId,
+    'ttsModelId': ttsModelId,
+    'narrateThinking': narrateThinking,
   };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) {
@@ -85,6 +110,9 @@ class AppSettings {
       interruptBySpeaking: json['interruptBySpeaking'] as bool? ?? true,
       keepScreenAwake: json['keepScreenAwake'] as bool? ?? false,
       spokenLanguage: json['spokenLanguage'] as String?,
+      sttModelId: json['sttModelId'] as String?,
+      ttsModelId: json['ttsModelId'] as String?,
+      narrateThinking: json['narrateThinking'] as bool? ?? true,
     );
   }
 }

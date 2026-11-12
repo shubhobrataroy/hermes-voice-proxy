@@ -19,7 +19,8 @@ android {
         applicationId = "dev.hermesvoice.hermes_voice_proxy"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // The Transcription SDK library (Gemma on LiteRT-LM) needs Android 12.
+        minSdk = 31
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
@@ -46,4 +47,11 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    // Transcription SDK (see libs/README.md) and what its Gemma engine needs.
+    implementation(files("libs/sbr-transcriber-litert-lm-release.aar"))
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.17.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 }

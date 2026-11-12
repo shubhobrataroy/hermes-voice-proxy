@@ -200,6 +200,18 @@ class HermesHttpClient implements HermesApi {
         );
         return;
       }
+      if (f.event == 'hermes.status') {
+        final text = json['text'];
+        if (text is String && text.trim().isNotEmpty) {
+          emit(
+            ChatStatus(
+              kind: json['kind'] is String ? json['kind'] as String : '',
+              text: text.trim(),
+            ),
+          );
+        }
+        return;
+      }
       if (f.event != null && f.event!.isNotEmpty) return; // other named events
       final choices = json['choices'];
       if (choices is List && choices.isNotEmpty && choices.first is Map) {
@@ -207,6 +219,10 @@ class HermesHttpClient implements HermesApi {
         final delta = choice['delta'];
         if (delta is Map) {
           final content = delta['content'];
+          final reasoning = delta['reasoning_content'];
+          if (reasoning is String && reasoning.isNotEmpty) {
+            emit(ChatReasoningDelta(reasoning));
+          }
           if (content is String && content.isNotEmpty) {
             emit(ChatTextDelta(content));
           }
