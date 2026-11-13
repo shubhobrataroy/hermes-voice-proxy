@@ -8,6 +8,7 @@ import dev.hermesvoice.hermes.HermesHttpError
 import dev.hermesvoice.hermes.HermesTimeout
 import dev.hermesvoice.hermes.HermesUnauthorized
 import dev.hermesvoice.hermes.HermesUnreachable
+import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.SettingsController
 import kotlin.coroutines.cancellation.CancellationException
@@ -229,29 +230,4 @@ private fun splitServerUrl(url: String): ServerAddress? {
         portText.toInt()
     }
     return ServerAddress(scheme, host, port)
-}
-
-private const val HOST_PUNCTUATION = "-._~%!$&'()*+,;="
-
-/**
- * Turns what a user typed into a base URL (`scheme://host[:port]`), or null.
- *
- * Trims, assumes `http://` when no scheme was typed, drops any path
- * (`/v1`, trailing slashes), query and fragment, lowercases the scheme and
- * host, and omits the scheme's default port.
- */
-internal fun normalizeServerUrl(input: String): String? {
-    var s = input.trim()
-    if (s.isEmpty() || s.any { it.isWhitespace() }) return null
-    if (!s.contains("://")) s = "http://$s"
-    val parsed = splitServerUrl(s) ?: return null
-    val scheme = parsed.scheme.lowercase()
-    if (scheme != "http" && scheme != "https") return null
-    val ipv6 = s.substringAfter("://").substringAfterLast('@').startsWith("[")
-    if (!ipv6 && !parsed.host.all { it.isLetterOrDigit() && it.code < 128 || it in HOST_PUNCTUATION }) return null
-    val port = parsed.port
-    if (port != null && (port <= 0 || port > 65535)) return null
-    val host = parsed.host.lowercase().let { if (ipv6) "[$it]" else it }
-    val defaultPort = if (scheme == "http") 80 else 443
-    return if (port == null || port == defaultPort) "$scheme://$host" else "$scheme://$host:$port"
 }

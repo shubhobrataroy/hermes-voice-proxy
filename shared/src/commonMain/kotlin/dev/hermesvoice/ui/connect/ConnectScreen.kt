@@ -59,7 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.connection.ConnectionController
 import dev.hermesvoice.connection.ConnectionStatus
 import dev.hermesvoice.connection.ServerConnectionState
-import dev.hermesvoice.connection.normalizeServerUrl
+import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons

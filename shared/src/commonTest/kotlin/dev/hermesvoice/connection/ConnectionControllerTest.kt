@@ -1,5 +1,6 @@
 package dev.hermesvoice.connection
 
+import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesEndpoint
 import dev.hermesvoice.hermes.HermesProtocolError
