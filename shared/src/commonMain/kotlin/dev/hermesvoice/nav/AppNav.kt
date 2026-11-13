@@ -15,6 +15,9 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -59,6 +62,18 @@ private val navConfig = SavedStateConfiguration {
         }
     }
 }
+
+/** What a screen shown by [AppNav] can ask the navigation to do. */
+class AppNavigator(
+    /** Opens Connect on top of the current screen; back returns to it. */
+    val openConnect: () -> Unit,
+    val openVoice: () -> Unit,
+    val openChat: () -> Unit,
+    val openModels: () -> Unit,
+)
+
+/** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
+val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) }
 
 /**
  * The app's navigation. Connect has no bottom bar; Voice, Chat, Models and Settings share one
@@ -134,6 +149,16 @@ fun AppNav(
         }
     }
 
+    val navigator = remember(backStack) {
+        AppNavigator(
+            openConnect = { if (backStack.lastOrNull() != ConnectKey) backStack.add(ConnectKey) },
+            openVoice = { selectTab(VoiceKey) },
+            openChat = { selectTab(ChatKey) },
+            openModels = { selectTab(ModelsKey) },
+        )
+    }
+
+    CompositionLocalProvider(LocalAppNavigator provides navigator) {
     NavDisplay(
         backStack = backStack,
         modifier = modifier.background(AppColors.background),
@@ -152,5 +177,5 @@ fun AppNav(
                 }
             }
         },
-    )
+    )    }
 }

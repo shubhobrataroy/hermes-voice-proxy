@@ -1,52 +1,116 @@
 package dev.hermesvoice
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.runtime.entryProvider
-import androidx.navigation3.runtime.rememberNavBackStack
-import androidx.navigation3.ui.NavDisplay
-import androidx.savedstate.serialization.SavedStateConfiguration
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.modules.SerializersModule
-import kotlinx.serialization.modules.polymorphic
-import kotlinx.serialization.modules.subclass
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.hermesvoice.app.AppGraph
+import dev.hermesvoice.app.AppGraphLoader
+import dev.hermesvoice.nav.AppNav
+import dev.hermesvoice.nav.LocalAppNavigator
+import dev.hermesvoice.resources.Res
+import dev.hermesvoice.ui.chat.ChatScreen
+import dev.hermesvoice.ui.connect.ConnectScreen
+import dev.hermesvoice.ui.models.ModelsScreen
+import dev.hermesvoice.ui.settings.SettingsScreen
+import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppTheme
+import dev.hermesvoice.ui.voice.VoiceScreen
+import dev.hermesvoice.ui.voice.VoiceScreenActions
+import dev.hermesvoice.voice.VoicePhase
+import kotlinx.coroutines.launch
 
-@Serializable
-data object First : NavKey
-
-@Serializable
-data object Second : NavKey
-
-private val navConfig = SavedStateConfiguration {
-    serializersModule = SerializersModule {
-        polymorphic(NavKey::class) {
-            subclass(First::class)
-            subclass(Second::class)
+/** The whole app. Each platform's entry point calls this with its process-wide loader. */
+@Composable
+fun App(loader: AppGraphLoader) {
+    AppTheme {
+        // Loading settings, history and the model folder takes a moment; until then only the
+        // background shows, so there is no flash of the wrong first screen.
+        val graph by produceState<AppGraph?>(null, loader) { value = loader.get() }
+        Box(Modifier.fillMaxSize().background(AppColors.background)) {
+            graph?.let { AppContent(it) }
         }
     }
 }
 
-/** Skeleton only: proves Compose and Navigation 3 build on every target. */
 @Composable
-fun App() {
-    MaterialTheme {
-        val backStack = rememberNavBackStack(navConfig, First)
-        NavDisplay(
-            backStack = backStack,
-            onBack = { backStack.removeLastOrNull() },
-            entryProvider = entryProvider {
-                entry<First> {
-                    Column {
-                        Text("First")
-                        Button(onClick = { backStack.add(Second) }) { Text("Next") }
-                    }
-                }
-                entry<Second> { Text("Second") }
-            },
+private fun AppContent(graph: AppGraph) {
+    AppNav(
+        startConnected = graph.startConnected,
+        connect = { onConnected, onChooseModels ->
+            ConnectScreen(graph.connection, onConnected, onChooseModels = onChooseModels)
+        },
+        voice = { VoiceTab(graph) },
+        chat = { ChatTab(graph) },
+        models = { ModelsTab(graph) },
+        settings = { onChangeServer, onOpenModels -> SettingsTab(graph, onChangeServer, onOpenModels) },
+    )
+}
+
+@Composable
+private fun VoiceTab(graph: AppGraph) {
+    val session by graph.voice.state.collectAsStateWithLifecycle()
+    val route by graph.voice.activeRoute.collectAsStateWithLifecycle()
+    val connection by graph.connection.state.collectAsStateWithLifecycle()
+    val navigator = LocalAppNavigator.current
+    val actions = remember(graph, navigator) {
+        VoiceScreenActions(
+            onTalk = { graph.scope.launch { graph.voice.talkPressed() } },
+            onToggleMute = { graph.scope.launch { graph.voice.toggleMute() } },
+            onEnd = { graph.scope.launch { graph.voice.end() } },
+            onOpenConnection = navigator.openConnect,
+            onOpenTranscript = navigator.openChat,
         )
     }
+    VoiceScreen(session, route, connection, actions)
+}
+
+@Composable
+private fun ChatTab(graph: AppGraph) {
+    val session by graph.voice.state.collectAsStateWithLifecycle()
+    val navigator = LocalAppNavigator.current
+    ChatScreen(
+        conversation = graph.conversation,
+        onPlayAgain = { text -> graph.scope.launch { graph.voice.speakOnce(text) } },
+        speaking = session.phase == VoicePhase.speaking,
+        onStopSpeaking = { graph.scope.launch { graph.voice.end() } },
+        onOpenVoice = navigator.openVoice,
+    )
+}
+
+@Composable
+private fun ModelsTab(graph: AppGraph) {
+    ModelsScreen(
+        manager = graph.models,
+        settings = graph.settings,
+        freeSpace = graph.platform::freeSpaceBytes,
+        recogniserTest = { spec, dir ->
+            graph.engines.recogniserTest(spec, dir, Res.readBytes("files/sample_en.wav"))
+        },
+        speakPreview = graph.voice::speakOnce,
+        lfm3FirstSoundMs = graph.voice::lfm3FirstSoundMs,
+        lfm3VoiceReady = graph.voice::lfm3VoiceReady,
+        lfm3SpeedRtf = graph.voice::lfm3SpeedRtf,
+        lfm3Benchmark = graph.voice::lfm3Benchmark,
+    )
+}
+
+@Composable
+private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModels: () -> Unit) {
+    // Which model can rewrite replies depends on what is installed, so follow the statuses.
+    val statuses by graph.models.statuses.collectAsStateWithLifecycle()
+    val companionSpec = remember(statuses) { graph.engines.companionSpec() }
+    SettingsScreen(
+        settings = graph.settings,
+        connection = graph.connection,
+        companionSpec = companionSpec,
+        onChangeServer = onChangeServer,
+        modelName = { id -> graph.models.spec(id)?.name },
+        onOpenModels = onOpenModels,
+    )
 }
