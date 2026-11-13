@@ -1,0 +1,606 @@
+package dev.hermesvoice.voice
+
+import dev.hermesvoice.chat.AgentActivity
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlin.time.TimeSource
+
+/**
+ * The voice session state machine:
+ *
+ *     idle -> listening -> thinking -> speaking -> (listening | idle)
+ *
+ * with interrupt from thinking/speaking back to listening. It has no UI or
+ * platform dependency, so it is tested with fake engines.
+ *
+ * Threading: the session is not thread-safe. Every call, and every
+ * coroutine it starts on [scope], must run on one thread (the main
+ * dispatcher, or a test dispatcher), the way the app's single event loop
+ * ran it. All the "stale turn" guards rely on that: the epoch is read and
+ * bumped without locks.
+ *
+ * Work the session starts "in the background" is launched undispatched, so
+ * it runs up to its first suspension straight away, in the order the state
+ * machine issued it.
+ */
+class VoiceSession(
+    private val stt: SpeechToText,
+    private val tts: TextToSpeech,
+    private val send: SendToHermes,
+    private val cancelSend: suspend () -> Unit,
+    private val scope: CoroutineScope,
+    private val options: () -> VoiceSessionOptions = { VoiceSessionOptions() },
+    private val describeError: (Throwable) -> String = { it.toString() },
+    activity: Flow<AgentActivity>? = null,
+    narration: NarrationConfig = NarrationConfig(),
+    /** Turns Hermes's written reply into what is said. */
+    private val voicer: ReplyVoicer = ReplyVoicer(),
+    /** Quick questions answered on the phone instead of by Hermes. */
+    private val localAnswer: LocalAnswerFor? = null,
+    timeSource: TimeSource = TimeSource.Monotonic,
+) {
+    private val _state = MutableStateFlow(VoiceSessionState())
+    val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
+
+    /** Bumped on every transition that invalidates in-flight async work. */
+    private var epoch = 0
+    private var disposed = false
+
+    private var sttJob: Job? = null
+    private var replyJob: Job? = null
+
+    /** The on-device model writing the spoken script for a finished reply. */
+    private var scriptJob: Job? = null
+    private val speakQueue = ArrayDeque<String>()
+    private var speakLoopRunning = false
+    private var replyDone = false
+    private var silentRetries = 0
+
+    /**
+     * Completes when a holding line that was cut off has really stopped, so
+     * the first sentence of the answer is not swallowed by a late stop.
+     */
+    private var holdingStopped: Deferred<Unit>? = null
+    private var holdingSpeaking = false
+
+    private val narrator: ThinkingNarrator = ThinkingNarrator(
+        config = narration,
+        compose = { snapshot ->
+            voicer.progressLine(
+                ProgressContext(
+                    userText = _state.value.lastUserText,
+                    steps = snapshot.steps,
+                    reasoning = snapshot.reasoning,
+                    elapsed = snapshot.elapsed,
+                    previousLine = snapshot.previousLine,
+                ),
+            )
+        },
+        onLine = ::speakHoldingLine,
+        onView = { view ->
+            if (_state.value.phase == VoicePhase.thinking || view.isEmpty) {
+                set(_state.value.copy(thinking = view))
+            }
+        },
+        scope = scope,
+        timeSource = timeSource,
+    )
+
+    private val activityJob: Job? = activity?.let { flow ->
+        launchNow { flow.collect { narrator.onActivity(it) } }
+    }
+
+    private fun set(next: VoiceSessionState) {
+        if (disposed) return
+        _state.value = next
+    }
+
+    /** Starts [block] and runs it to its first suspension before returning. */
+    private fun launchNow(block: suspend CoroutineScope.() -> Unit): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED, block = block)
+
+    // ---------------------------------------------------------------- commands
+
+    /** Start (or restart) listening. No-op while already listening. */
+    suspend fun start() {
+        if (disposed || _state.value.phase == VoicePhase.listening) return
+        silentRetries = 0
+        interruptWork()
+        beginListening(clearTurn = false)
+    }
+
+    /**
+     * The big talk button. Its meaning depends on the phase:
+     * idle -> listen; listening -> finish the utterance now;
+     * thinking / speaking -> interrupt Hermes and listen.
+     */
+    suspend fun talkPressed() {
+        if (disposed) return
+        when (_state.value.phase) {
+            VoicePhase.idle -> {
+                if (_state.value.muted) set(_state.value.copy(muted = false))
+                start()
+            }
+            VoicePhase.listening -> stt.stop()
+            VoicePhase.thinking, VoicePhase.speaking -> interrupt()
+        }
+    }
+
+    /** Stop Hermes (generation and speech) and listen to the user instead. */
+    suspend fun interrupt() {
+        if (disposed) return
+        silentRetries = 0
+        interruptWork()
+        if (_state.value.muted) {
+            set(_state.value.copy(phase = VoicePhase.idle, level = 0.0))
+        } else {
+            beginListening(clearTurn = false)
+        }
+    }
+
+    /** End the session: stop everything and go idle. */
+    suspend fun end() {
+        if (disposed) return
+        interruptWork()
+        set(_state.value.copy(phase = VoicePhase.idle, level = 0.0, partialTranscript = ""))
+    }
+
+    /**
+     * Muting stops listening (an in-flight reply keeps playing); unmuting
+     * does not start listening by itself.
+     */
+    suspend fun setMuted(muted: Boolean) {
+        if (disposed || muted == _state.value.muted) return
+        if (muted && _state.value.phase == VoicePhase.listening) {
+            epoch++
+            stopListening()
+            set(
+                _state.value.copy(
+                    muted = true,
+                    phase = VoicePhase.idle,
+                    level = 0.0,
+                    partialTranscript = "",
+                ),
+            )
+        } else {
+            set(_state.value.copy(muted = muted))
+        }
+    }
+
+    /**
+     * Speaks arbitrary text once (the Chat screen's "Play again"). Interrupts
+     * whatever the session is doing; ends idle.
+     */
+    suspend fun speakOnce(text: String) {
+        if (disposed) return
+        interruptWork()
+        val mine = epoch
+        val script = voicer.newScript()
+        val chunks = script.add(text) + script.flush() + listOfNotNull(script.notice())
+        if (chunks.isEmpty()) return
+        set(_state.value.copy(phase = VoicePhase.speaking, level = 0.0, error = null))
+        try {
+            for (chunk in chunks) {
+                if (mine != epoch) return
+                tts.speak(chunk, options().locale)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (mine == epoch) fail(e)
+            return
+        }
+        if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle))
+    }
+
+    suspend fun dispose() {
+        if (disposed) return
+        interruptWork()
+        activityJob?.cancel()
+        disposed = true
+    }
+
+    // --------------------------------------------------------------- listening
+
+    private suspend fun beginListening(clearTurn: Boolean) {
+        if (_state.value.muted) {
+            set(_state.value.copy(phase = VoicePhase.idle, level = 0.0))
+            return
+        }
+        val mine = ++epoch
+        // Load the on-device model while the user is still talking, so it is
+        // ready by the time Hermes has answered.
+        warmUpVoicer()
+        set(
+            _state.value.copy(
+                phase = VoicePhase.listening,
+                level = 0.0,
+                partialTranscript = "",
+                lastUserText = if (clearTurn) "" else _state.value.lastUserText,
+                lastReplyText = if (clearTurn) "" else _state.value.lastReplyText,
+                error = null,
+            ),
+        )
+        try {
+            val ok = stt.prepare()
+            if (mine != epoch) return
+            if (!ok) {
+                throw SpeechEngineException("Speech recognition is not available on this device.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (mine == epoch) fail(e)
+            return
+        }
+        val events = stt.listen(options().locale)
+        sttJob = launchNow {
+            try {
+                events.collect { event ->
+                    if (mine != epoch) return@collect
+                    when (event) {
+                        is SttLevel -> set(_state.value.copy(level = event.level))
+                        is SttPartial -> set(_state.value.copy(partialTranscript = event.text))
+                        is SttFinal -> {
+                            sttJob = null
+                            onUtterance(event.text.trim())
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (mine != epoch) return@launchNow
+                sttJob = null
+                fail(e)
+            }
+        }
+    }
+
+    private suspend fun stopListening() {
+        val job = sttJob
+        sttJob = null
+        job?.stopAndWait()
+        try {
+            stt.cancel()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best effort: the engine may already be stopped.
+        }
+    }
+
+    private fun onUtterance(text: String) {
+        if (text.isEmpty()) {
+            val opts = options()
+            if (opts.handsFree && silentRetries < opts.maxSilentRetries) {
+                silentRetries++
+                launchNow { beginListening(clearTurn = false) }
+            } else {
+                epoch++
+                set(_state.value.copy(phase = VoicePhase.idle, level = 0.0, partialTranscript = ""))
+            }
+            return
+        }
+        silentRetries = 0
+        beginThinking(text)
+    }
+
+    // ---------------------------------------------------- thinking / speaking
+
+    private fun beginThinking(userText: String) {
+        val mine = ++epoch
+        speakQueue.clear()
+        replyDone = false
+        // With an on-device model the reply is held until Hermes has finished
+        // and then rewritten for the ear; without one it is spoken as it arrives.
+        val rewrite = voicer.rewrites
+        val script = voicer.newScript()
+        if (rewrite) warmUpVoicer()
+        set(
+            _state.value.copy(
+                phase = VoicePhase.thinking,
+                level = 0.0,
+                partialTranscript = "",
+                lastUserText = userText,
+                lastReplyText = "",
+                error = null,
+            ),
+        )
+        val local = localAnswer?.invoke(userText)
+        if (local != null) {
+            launchNow { answerLocally(local, mine) }
+            return
+        }
+        val reply: Flow<String>
+        try {
+            reply = send(userText)
+        } catch (e: Exception) {
+            fail(e)
+            return
+        }
+        narrator.start(speak = options().narrate)
+        replyJob = launchNow {
+            try {
+                reply.collect { delta ->
+                    if (mine != epoch) return@collect
+                    if (!rewrite && delta.isNotBlank()) stopHolding()
+                    set(_state.value.copy(lastReplyText = _state.value.lastReplyText + delta))
+                    if (!rewrite) enqueue(script.add(delta), mine)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (mine != epoch) return@launchNow
+                replyJob = null
+                // Whatever was already queued is dropped: a failed turn should not
+                // keep talking.
+                launchNow {
+                    stopQuietly()
+                }
+                fail(e)
+                return@launchNow
+            }
+            if (mine != epoch) return@launchNow
+            replyJob = null
+            if (rewrite && _state.value.lastReplyText.trim().isNotEmpty()) {
+                voiceFinishedReply(userText, mine)
+                return@launchNow
+            }
+            replyDone = true
+            stopHolding()
+            enqueue(script.flush() + listOfNotNull(script.notice()), mine)
+            if (!speakLoopRunning && speakQueue.isEmpty()) finishTurn(mine)
+        }
+    }
+
+    /** Speaks an answer worked out on the phone; Hermes is not involved. */
+    private suspend fun answerLocally(answer: LocalAnswer, mine: Int) {
+        val text: String
+        try {
+            text = answer()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            fail(IllegalStateException("Could not answer that on the phone."))
+            return
+        }
+        if (mine != epoch || disposed) return
+        replyDone = true
+        set(_state.value.copy(lastReplyText = text))
+        enqueue(listOf(text), mine)
+    }
+
+    /**
+     * Hermes has finished: have the on-device model write what to say, and
+     * speak it sentence by sentence as it is written.
+     */
+    private fun voiceFinishedReply(userText: String, mine: Int) {
+        narrator.finishing("Putting it into words")
+        fun done() {
+            if (mine != epoch) return
+            scriptJob = null
+            replyDone = true
+            stopHolding()
+            if (!speakLoopRunning && speakQueue.isEmpty()) finishTurn(mine)
+        }
+
+        val sentences = voicer.script(userText = userText, reply = _state.value.lastReplyText)
+        scriptJob = launchNow {
+            try {
+                sentences.collect { sentence ->
+                    if (mine != epoch) return@collect
+                    stopHolding()
+                    enqueue(listOf(sentence), mine)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The voicer falls back by itself; an error here only means there
+                // is nothing more to say.
+                done()
+                return@launchNow
+            }
+            done()
+        }
+    }
+
+    private fun enqueue(sentences: List<String>, mine: Int) {
+        if (sentences.isEmpty()) return
+        speakQueue.addAll(sentences)
+        if (!speakLoopRunning) launchNow { speakLoop(mine) }
+    }
+
+    private suspend fun speakLoop(mine: Int) {
+        speakLoopRunning = true
+        try {
+            val stopped = holdingStopped
+            if (stopped != null) {
+                stopped.await()
+                if (mine != epoch) return
+            }
+            if (_state.value.phase != VoicePhase.speaking) {
+                set(_state.value.copy(phase = VoicePhase.speaking))
+            }
+            while (mine == epoch && speakQueue.isNotEmpty()) {
+                val sentence = speakQueue.removeFirst()
+                val locale = options().locale
+                val speaking = scope.async(start = CoroutineStart.UNDISPATCHED) {
+                    runCatching { tts.speak(sentence, locale) }
+                }
+                val voice = tts
+                if (voice is PrefetchingTextToSpeech && speakQueue.isNotEmpty()) {
+                    voice.prefetch(speakQueue.first())
+                }
+                speaking.await().getOrThrow()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (mine == epoch) {
+                speakLoopRunning = false
+                cancelReply()
+                fail(e)
+            }
+            return
+        } finally {
+            speakLoopRunning = false
+        }
+        if (mine != epoch) return
+        if (replyDone) {
+            finishTurn(mine)
+        }
+        // Otherwise more text is still streaming; the next sentence restarts the
+        // loop and the phase stays "speaking".
+    }
+
+    private fun finishTurn(mine: Int) {
+        if (mine != epoch) return
+        if (options().handsFree && !_state.value.muted) {
+            launchNow { beginListening(clearTurn = false) }
+        } else {
+            epoch++
+            set(_state.value.copy(phase = VoicePhase.idle, level = 0.0))
+        }
+    }
+
+    // --------------------------------------------------------------- narration
+
+    /** Speaks one holding line while thinking. Never fails the turn. */
+    private fun speakHoldingLine(line: String) {
+        if (disposed || _state.value.phase != VoicePhase.thinking) {
+            narrator.lineFinished()
+            return
+        }
+        val mine = epoch
+        holdingSpeaking = true
+        set(_state.value.copy(holdingLine = line))
+        launchNow {
+            try {
+                tts.speak(line, options().locale)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A holding line that cannot be spoken is simply skipped.
+            }
+            holdingSpeaking = false
+            if (mine != epoch || disposed) return@launchNow
+            if (_state.value.holdingLine.isNotEmpty()) {
+                set(_state.value.copy(holdingLine = ""))
+            }
+            narrator.lineFinished()
+        }
+    }
+
+    /**
+     * The answer started (or the turn ended): no more holding lines, and cut
+     * off the one being spoken.
+     */
+    private fun stopHolding() {
+        if (!narrator.active && !holdingSpeaking) return
+        narrator.stop()
+        if (_state.value.holdingLine.isNotEmpty()) {
+            set(_state.value.copy(holdingLine = ""))
+        }
+        if (holdingSpeaking) {
+            holdingSpeaking = false
+            val done = scope.async(start = CoroutineStart.UNDISPATCHED) { stopQuietly() }
+            holdingStopped = done
+            done.invokeOnCompletion {
+                if (holdingStopped === done) holdingStopped = null
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ shared
+
+    private fun warmUpVoicer() {
+        launchNow { voicer.warmUp() }
+    }
+
+    private suspend fun stopQuietly() {
+        try {
+            tts.stop()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best effort.
+        }
+    }
+
+    private suspend fun cancelReply() {
+        val job = replyJob
+        replyJob = null
+        job?.stopAndWait()
+        try {
+            cancelSend()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best effort.
+        }
+    }
+
+    /** Invalidate and stop everything in flight (listen, reply, speech). */
+    private suspend fun interruptWork() {
+        epoch++
+        narrator.stop()
+        holdingSpeaking = false
+        holdingStopped = null
+        if (_state.value.holdingLine.isNotEmpty()) set(_state.value.copy(holdingLine = ""))
+        val replyInFlight = replyJob != null
+        speakQueue.clear()
+        stopScript()
+        // Silence first: a tap must stop the voice before anything slower.
+        stopQuietly()
+        stopListening()
+        if (replyInFlight) cancelReply()
+    }
+
+    /**
+     * Stops the on-device model: the script being written, or a progress
+     * update still being worded.
+     */
+    private fun stopScript() {
+        val job = scriptJob
+        scriptJob = null
+        job?.cancel()
+        launchNow { voicer.cancel() }
+    }
+
+    private fun fail(error: Throwable) {
+        epoch++
+        narrator.stop()
+        stopScript()
+        if (holdingSpeaking) {
+            holdingSpeaking = false
+            launchNow { stopQuietly() }
+        }
+        speakQueue.clear()
+        set(
+            _state.value.copy(
+                phase = VoicePhase.idle,
+                holdingLine = "",
+                level = 0.0,
+                partialTranscript = "",
+                error = describeError(error),
+            ),
+        )
+    }
+
+    /** Cancels and waits, unless this is the job's own coroutine (it cannot wait for itself). */
+    private suspend fun Job.stopAndWait() {
+        cancel()
+        if (currentCoroutineContext()[Job] !== this) join()
+    }
+}
