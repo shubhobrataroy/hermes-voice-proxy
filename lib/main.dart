@@ -51,6 +51,7 @@ Future<void> main() async {
         (ref) => ref.read(conversationControllerProvider.notifier),
       ),
       modelManagerProvider.overrideWithValue(modelManager),
+      freeSpaceProvider.overrideWithValue(() => freeSpaceOf(support)),
       systemSpeechToTextProvider.overrideWithValue(SystemSpeechToText()),
       systemTextToSpeechProvider.overrideWithValue(SystemTextToSpeech()),
       wakelockProvider.overrideWithValue(

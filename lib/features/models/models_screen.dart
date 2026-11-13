@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../models/model_catalog.dart';
 import '../../models/model_types.dart';
 import '../../settings/settings_controller.dart';
+import '../../voice/engines/lfm3_engines.dart';
 import '../../voice/voice_session_controller.dart';
 
 const String _previewLine =
@@ -24,6 +28,63 @@ String formatBytes(int bytes) {
   return '$bytes B';
 }
 
+/// How fast LFM3 Omni's voice runs on this phone, once measured.
+final lfm3SpeedProvider = FutureProvider.autoDispose<Lfm3Speed?>((ref) async {
+  final paths = lfm3VoicePaths(ref.watch(modelManagerProvider));
+  if (paths == null) return null;
+  return Lfm3Speed.read(paths.workDir);
+});
+
+/// Runs the LFM3 voice speed test. Override in tests.
+final lfm3VoiceBenchmarkProvider =
+    Provider<Future<Map<String, Object?>> Function()>((ref) {
+      final manager = ref.watch(modelManagerProvider);
+      return () async {
+        final paths = lfm3VoicePaths(manager);
+        final spec = manager.spec(ModelIds.lfm3OmniVoice);
+        if (paths == null || spec == null) {
+          throw StateError('LFM3 Omni is not fully downloaded.');
+        }
+        final engine = Lfm3TextToSpeech(spec: spec, paths: paths);
+        try {
+          return await engine.benchmark();
+        } finally {
+          await engine.dispose();
+        }
+      };
+    });
+
+/// "First sound after 1.2 s." after previewing the LFM3 voice.
+final lfm3PreviewNoteProvider = NotifierProvider<ValueCell<String?>, String?>(
+  () => ValueCell<String?>(null),
+);
+
+const _omniIds = [ModelIds.lfm3Omni, ModelIds.lfm3OmniVoice];
+
+/// "Depth decoder on GPU: 1.42 s per second of speech.\nOn CPU: 1.80.\n..."
+String describeLfm3Benchmark(Map<String, Object?> r) {
+  String part(String key, String label, {required bool first}) {
+    final v = r[key];
+    if (v is! Map) return '${first ? '' : 'On '}$label: not run.';
+    if (v['error'] != null) return '$label: could not run (${v['error']}).';
+    final rtf = (v['rtf'] as num?)?.toDouble();
+    if (rtf == null) return '$label: no result.';
+    return first
+        ? 'Depth decoder on $label: ${rtf.toStringAsFixed(2)} s per second '
+              'of speech.'
+        : 'On $label: ${rtf.toStringAsFixed(2)}.';
+  }
+
+  final lines = [
+    part('gpu16', 'GPU', first: true),
+    part('cpu', 'CPU', first: false),
+  ];
+  final chosen = r['chosen'];
+  if (chosen == 'gpu16') lines.add('Using GPU.');
+  if (chosen == 'cpu') lines.add('Using CPU.');
+  return lines.join('\n');
+}
+
 /// On-device voice models: choose, download, pause, delete.
 class ModelsScreen extends ConsumerWidget {
   const ModelsScreen({super.key});
@@ -35,20 +96,57 @@ class ModelsScreen extends ConsumerWidget {
     final settings = ref.watch(settingsControllerProvider);
     final notifier = ref.read(settingsControllerProvider.notifier);
 
+    final omniSpecs = [
+      for (final id in _omniIds)
+        if (manager.spec(id) != null) manager.spec(id)!,
+    ];
+    final hasOmni = omniSpecs.length == _omniIds.length;
+    // LFM3 Omni's two parts are listed with the other voices and recognisers,
+    // so its voice can be picked on its own; the card above picks both.
     List<ModelSpec> of(ModelKind k) =>
         manager.catalog.where((m) => m.kind == k).toList();
     ModelStatus st(String id) => statuses[id] ?? const ModelStatus();
     bool installed(String? id) =>
         id != null && st(id).phase == ModelPhase.installed;
 
+    final freeSpace = _knownFreeSpace(ref.watch(freeSpaceProvider)());
     final ttsBuiltIn = !installed(settings.ttsModelId);
     final sttBuiltIn = !installed(settings.sttModelId);
+
+    String? blockedReason(ModelSpec m) {
+      final missing = [
+        for (final id in m.requires)
+          if (!installed(id)) manager.spec(id)?.name ?? id,
+      ];
+      if (missing.isEmpty) return null;
+      return 'Needs ${missing.join(' and ')}, which is not downloaded.';
+    }
+
+    Future<void> preview(ModelSpec m) async {
+      await ref
+          .read(voiceSessionControllerProvider.notifier)
+          .speakOnce(_previewLine);
+      if (m.runtime != ModelRuntime.litertLfm3Voice) return;
+      final tts = ref.read(textToSpeechProvider);
+      if (tts is! Lfm3TextToSpeech) return;
+      final ms = tts.lastStats['first_sound_ms'];
+      if (ms is num) {
+        ref
+            .read(lfm3PreviewNoteProvider.notifier)
+            .set('First sound after ${(ms / 1000).toStringAsFixed(1)} s.');
+      }
+    }
 
     Widget card(ModelSpec m, String? selectedId) => _ModelCard(
       spec: m,
       status: st(m.id),
       selected: selectedId == m.id,
       manager: manager,
+      blockedReason: blockedReason(m),
+      recommended: m.id == ModelIds.piperLessac,
+      footer: m.runtime == ModelRuntime.litertLfm3Voice
+          ? _Lfm3VoicePanel(spec: m, manager: manager)
+          : null,
       onUse: () => notifier.update(
         (s) => m.kind == ModelKind.tts
             ? s.copyWith(ttsModelId: m.id)
@@ -62,9 +160,7 @@ class ModelsScreen extends ConsumerWidget {
               : s.copyWith(clearSttModelId: true),
         );
       },
-      onPreview: () => ref
-          .read(voiceSessionControllerProvider.notifier)
-          .speakOnce(_previewLine),
+      onPreview: () => unawaited(preview(m)),
       onTest: () {
         final dir = manager.installedPath(m.id);
         if (dir == null) return;
@@ -109,6 +205,33 @@ class ModelsScreen extends ConsumerWidget {
               'this phone and work offline.',
               style: AppText.bodyMuted,
             ),
+            if (freeSpace != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                '${formatBytes(freeSpace)} free on this phone',
+                key: const Key('free-space'),
+                style: AppText.caption,
+              ),
+            ],
+            if (hasOmni) ...[
+              const SizedBox(height: 18),
+              const SectionLabel('One model for listening and speaking'),
+              const SizedBox(height: 8),
+              _OmniCard(
+                specs: omniSpecs,
+                statuses: statuses,
+                selected:
+                    settings.sttModelId == ModelIds.lfm3Omni &&
+                    settings.ttsModelId == ModelIds.lfm3OmniVoice,
+                onUseBoth: () => notifier.update(
+                  (s) => s.copyWith(
+                    sttModelId: ModelIds.lfm3Omni,
+                    ttsModelId: ModelIds.lfm3OmniVoice,
+                  ),
+                ),
+                manager: manager,
+              ),
+            ],
             const SizedBox(height: 18),
             const SectionLabel('Voice · how Hermes sounds'),
             const SizedBox(height: 8),
@@ -152,6 +275,14 @@ class ModelsScreen extends ConsumerWidget {
     );
   }
 }
+
+int? _knownFreeSpace(int? bytes) =>
+    bytes == null || bytes >= (1 << 50) ? null : bytes;
+
+/// "Download 3.2 GB, plus about 5.2 GB written on first use."
+String _storageLine(int download, int working) =>
+    'Download ${formatBytes(download)}, plus about ${formatBytes(working)} '
+    'written on first use.';
 
 const TextStyle _titleStyle = TextStyle(
   fontFamily: AppFonts.inter,
@@ -235,40 +366,46 @@ class _SmallButton extends StatelessWidget {
     super.key,
     this.primary = false,
     this.danger = false,
+    this.enabled = true,
   });
 
   final String label;
   final VoidCallback onPressed;
   final bool primary;
   final bool danger;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     final color = danger ? AppColors.danger : AppColors.amber;
     return Semantics(
       button: true,
+      enabled: enabled,
       label: label,
       excludeSemantics: true,
-      onTap: onPressed,
+      onTap: enabled ? onPressed : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: onPressed,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: primary ? AppColors.amber : null,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: primary ? AppColors.amber : color),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontFamily: AppFonts.inter,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: primary ? AppColors.onAmber : color,
+        onTap: enabled ? onPressed : null,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.45,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: primary ? AppColors.amber : null,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: primary ? AppColors.amber : color),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontFamily: AppFonts.inter,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: primary ? AppColors.onAmber : color,
+              ),
             ),
           ),
         ),
@@ -287,8 +424,14 @@ class _ModelCard extends StatelessWidget {
     required this.onDeleted,
     required this.onPreview,
     required this.onTest,
+    this.blockedReason,
+    this.recommended = false,
+    this.footer,
   });
 
+  final String? blockedReason;
+  final bool recommended;
+  final Widget? footer;
   final ModelSpec spec;
   final ModelStatus status;
   final bool selected;
@@ -398,6 +541,7 @@ class _ModelCard extends StatelessWidget {
                 key: Key('model-$_id-use'),
                 label: 'Use',
                 primary: true,
+                enabled: blockedReason == null,
                 onPressed: onUse,
               ),
             );
@@ -448,6 +592,10 @@ class _ModelCard extends StatelessWidget {
                 if (tag != null) ...[const SizedBox(width: 8), tag],
               ],
             ),
+            if (recommended) ...[
+              const SizedBox(height: 2),
+              const _Tag('Recommended', color: AppColors.teal),
+            ],
             const SizedBox(height: 2),
             Text(spec.summary, style: AppText.caption),
             if (!unavailable || spec.files.isNotEmpty) ...[
@@ -456,6 +604,20 @@ class _ModelCard extends StatelessWidget {
             ] else ...[
               const SizedBox(height: 2),
               Text(spec.languages, style: AppText.caption),
+            ],
+            if (spec.workingBytes > 0 &&
+                !unavailable &&
+                status.phase != ModelPhase.installed) ...[
+              const SizedBox(height: 2),
+              Text(
+                _storageLine(spec.downloadBytes, spec.workingBytes),
+                key: Key('model-$_id-storage'),
+                style: AppText.caption,
+              ),
+            ],
+            if (spec.note != null) ...[
+              const SizedBox(height: 4),
+              Text(spec.note!, style: AppText.caption),
             ],
             if (unavailable) ...[
               const SizedBox(height: 8),
@@ -473,13 +635,243 @@ class _ModelCard extends StatelessWidget {
                 style: AppText.caption.copyWith(color: AppColors.amber),
               ),
             ],
+            if (blockedReason != null &&
+                !unavailable &&
+                status.phase == ModelPhase.installed) ...[
+              const SizedBox(height: 6),
+              Text(
+                blockedReason!,
+                key: Key('model-$_id-requires'),
+                style: AppText.caption.copyWith(color: AppColors.amber),
+              ),
+            ],
             if (buttons.isNotEmpty) ...[
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: buttons),
             ],
+            ?footer,
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The summary card for LFM3 Omni: both parts, one download, one switch.
+class _OmniCard extends StatelessWidget {
+  const _OmniCard({
+    required this.specs,
+    required this.statuses,
+    required this.selected,
+    required this.onUseBoth,
+    required this.manager,
+  });
+
+  final List<ModelSpec> specs;
+  final Map<String, ModelStatus> statuses;
+  final bool selected;
+  final VoidCallback onUseBoth;
+  final ModelManager manager;
+
+  ModelPhase _phase(ModelSpec m) =>
+      (statuses[m.id] ?? const ModelStatus()).phase;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = specs.fold(0, (a, m) => a + m.downloadBytes);
+    final working = specs.fold(0, (a, m) => a + m.workingBytes);
+    final allInstalled = specs.every((m) => _phase(m) == ModelPhase.installed);
+    final toFetch = [
+      for (final m in specs)
+        if (m.available &&
+            (_phase(m) == ModelPhase.notInstalled ||
+                _phase(m) == ModelPhase.paused))
+          m,
+    ];
+    final remaining = toFetch.fold(0, (a, m) => a + m.downloadBytes);
+
+    Future<void> downloadBoth() async {
+      if (remaining > _bigDownloadBytes) {
+        final ok = await _confirm(
+          context,
+          title: 'Download LFM3 Omni?',
+          body: 'This is a ${formatBytes(remaining)} download. Use Wi-Fi.',
+          action: 'Download',
+        );
+        if (!ok) return;
+      }
+      for (final m in toFetch) {
+        unawaited(manager.download(m.id));
+      }
+    }
+
+    return AppCard(
+      radius: 14,
+      borderColor: selected ? AppColors.teal : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text('LFM3 Omni, both parts', style: _titleStyle),
+              ),
+              if (selected) const _Tag('In use', color: AppColors.teal),
+            ],
+          ),
+          const SizedBox(height: 2),
+          const Text(
+            'One model hears you and speaks the replies. English only.',
+            style: AppText.caption,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Both parts: ${formatBytes(total)}',
+            key: const Key('lfm3-omni-total'),
+            style: AppText.caption,
+          ),
+          if (working > 0 && !allInstalled) ...[
+            const SizedBox(height: 2),
+            Text(
+              _storageLine(total, working),
+              key: const Key('lfm3-omni-storage'),
+              style: AppText.caption,
+            ),
+          ],
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (!allInstalled)
+                _SmallButton(
+                  key: const Key('lfm3-omni-download-both'),
+                  label: 'Download both',
+                  primary: true,
+                  enabled: toFetch.isNotEmpty,
+                  onPressed: downloadBoth,
+                ),
+              _SmallButton(
+                key: const Key('lfm3-omni-use-both'),
+                label: selected ? 'In use' : 'Use both',
+                primary: !selected,
+                enabled: allInstalled && !selected,
+                onPressed: onUseBoth,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Speed line and Test button under the LFM3 voice card.
+class _Lfm3VoicePanel extends ConsumerStatefulWidget {
+  const _Lfm3VoicePanel({required this.spec, required this.manager});
+  final ModelSpec spec;
+  final ModelManager manager;
+
+  @override
+  ConsumerState<_Lfm3VoicePanel> createState() => _Lfm3VoicePanelState();
+}
+
+class _Lfm3VoicePanelState extends ConsumerState<_Lfm3VoicePanel> {
+  bool _running = false;
+  String? _result;
+
+  Future<void> _test() async {
+    setState(() {
+      _running = true;
+      _result = null;
+    });
+    String text;
+    try {
+      text = describeLfm3Benchmark(
+        await ref.read(lfm3VoiceBenchmarkProvider)(),
+      );
+    } on Object catch (e) {
+      text = 'The test failed: $e';
+    }
+    if (!mounted) return;
+    ref.invalidate(lfm3SpeedProvider);
+    setState(() {
+      _running = false;
+      _result = text;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (lfm3VoicePaths(widget.manager) == null) return const SizedBox.shrink();
+    final speed = ref.watch(lfm3SpeedProvider);
+    final preview = ref.watch(lfm3PreviewNoteProvider);
+    final id = widget.spec.id;
+
+    String? speedText;
+    if (speed.hasValue) {
+      final v = speed.value;
+      if (v == null) {
+        speedText = 'Speed on this phone has not been measured yet. Tap Test.';
+      } else {
+        final rtf = v.rtf.toStringAsFixed(2);
+        speedText = v.keepsUp
+            ? 'On this phone: $rtf s of work per second of speech. Keeps up '
+                  'with real time.'
+            : 'On this phone: $rtf s of work per second of speech, slower '
+                  'than real time. Each sentence is held back before it '
+                  'plays so it does not pause in the middle; expect a wait '
+                  'before every sentence. Piper is the recommended voice on '
+                  'this phone.';
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (speedText != null) ...[
+          const SizedBox(height: 8),
+          Text(speedText, key: const Key('lfm3-speed'), style: AppText.caption),
+        ],
+        if (preview != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            preview,
+            key: const Key('lfm3-first-sound'),
+            style: AppText.caption,
+          ),
+        ],
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            _SmallButton(
+              key: Key('model-$id-test'),
+              label: _running ? 'Testing…' : 'Test',
+              enabled: !_running,
+              onPressed: _test,
+            ),
+          ],
+        ),
+        if (_running) ...[
+          const SizedBox(height: 10),
+          const _Progress(fraction: null),
+          const SizedBox(height: 6),
+          const Text(
+            'Measuring speed. This can take a minute.',
+            style: AppText.caption,
+          ),
+        ],
+        if (_result != null) ...[
+          const SizedBox(height: 8),
+          Text(
+            _result!,
+            key: const Key('lfm3-benchmark-result'),
+            style: AppText.caption,
+          ),
+        ],
+      ],
     );
   }
 }
