@@ -7,6 +7,9 @@ import 'model_types.dart';
 const _sherpaTts =
     'https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models';
 const _moonshineRev = 'bf2b762c076d8ea61e2af0b3851c9564fb77552e';
+const _lfm3Rev = '6d95b0222f6724130b7cfdff9e63ed65982bcb77';
+const _lfm3 =
+    'https://huggingface.co/litert-community/LFM3-Omni-2B-LiteRT/resolve/$_lfm3Rev';
 const _moonshine =
     'https://huggingface.co/csukuangfj/sherpa-onnx-moonshine-tiny-en-int8/resolve/$_moonshineRev';
 
@@ -17,6 +20,7 @@ abstract final class ModelIds {
   static const moonshineTiny = 'moonshine-tiny-en';
   static const gemmaE2b = 'gemma-4-e2b';
   static const lfm3Omni = 'lfm3-omni-2b';
+  static const lfm3OmniVoice = 'lfm3-omni-2b-voice';
 }
 
 const List<ModelSpec> defaultModelCatalog = [
@@ -157,16 +161,74 @@ const List<ModelSpec> defaultModelCatalog = [
     params: {'model': 'gemma-4-E2B-it.litertlm'},
   ),
   // --------------------------------------------------------------- omni
+  // LFM3 Omni does both jobs. Its two parts are separate downloads; the
+  // voice part reads the recognition part's file as well.
   ModelSpec(
     id: ModelIds.lfm3Omni,
     name: 'LFM3 Omni 2B',
-    kind: ModelKind.omni,
-    runtime: ModelRuntime.none,
-    summary: 'Liquid AI speech-in, speech-out model.',
-    languages: 'Multilingual',
-    unavailableReason:
-        'Not available on the phone yet. The model has llama.cpp and ONNX '
-        'builds, but no Android or Flutter runtime exposes its audio input '
-        'and output, and no phone speed has been measured.',
+    kind: ModelKind.stt,
+    runtime: ModelRuntime.litertLfm3,
+    summary:
+        'Liquid AI\'s speech-in, speech-out model, listening. Runs on the '
+        'phone\'s processor with the app\'s own phrase detection.',
+    languages: 'English',
+    files: [
+      ModelFile(
+        url: '$_lfm3/LFM3-Omni-2B_int8.litertlm',
+        size: 3226750192,
+        sha256:
+            '959617973a7ddcb3d887fa0d9891d79556a266490d5c432b02a18ffcac3124ed',
+        path: 'LFM3-Omni-2B_int8.litertlm',
+      ),
+    ],
+    params: {'model': 'LFM3-Omni-2B_int8.litertlm', 'work': 'work'},
+    // Parts copied out of the file for LiteRT (2.5 GB) and its weight caches.
+    workingBytes: 5200000000,
+    note:
+        'The model card lists English only. Needs about 5 GB of extra '
+        'storage the first time it loads, and the first load takes a few '
+        'minutes.',
+  ),
+  ModelSpec(
+    id: ModelIds.lfm3OmniVoice,
+    name: 'LFM3 Omni 2B voice',
+    kind: ModelKind.tts,
+    runtime: ModelRuntime.litertLfm3Voice,
+    summary:
+        'The same model, speaking. Sound starts while the rest of the '
+        'sentence is still being made.',
+    languages: 'English',
+    files: [
+      ModelFile(
+        url: '$_lfm3/speech/LFM3-Omni-2B_depth_frame2_f32.tflite',
+        size: 435046636,
+        sha256:
+            '19646b570f453711a60add2523febb4884e3214e8c3b7f5ca898dc29dae3d60a',
+        path: 'LFM3-Omni-2B_depth_frame2_f32.tflite',
+      ),
+      ModelFile(
+        url: '$_lfm3/speech/LFM3-Omni-2B_frame_embed_f32.tflite',
+        size: 198281972,
+        sha256:
+            '71b68529124ef770a495554ea6928f42a66c8c0f2756df2452b15b22bdbc707d',
+        path: 'LFM3-Omni-2B_frame_embed_f32.tflite',
+      ),
+      ModelFile(
+        url: '$_lfm3/speech/LFM3-Omni-2B_codec_decoder_f12_f32.tflite',
+        size: 152370912,
+        sha256:
+            '7134523fb54c2fd9b31697373b37e1a5bd1669c3a432ab7896a8a7d070f38ed3',
+        path: 'LFM3-Omni-2B_codec_decoder_f12_f32.tflite',
+      ),
+      ModelFile(
+        url: '$_lfm3/speech/codec_window_f32.npy',
+        size: 5248,
+        sha256:
+            'e83a39f565c8edd9d516989d4998631bac2d257734ea11166a407959440591b6',
+        path: 'codec_window_f32.npy',
+      ),
+    ],
+    requires: [ModelIds.lfm3Omni],
+    workingBytes: 900000000,
   ),
 ];

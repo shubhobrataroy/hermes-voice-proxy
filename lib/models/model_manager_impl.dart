@@ -283,7 +283,7 @@ class FileModelManager implements ModelManager {
   Future<void> _checkSpace(ModelSpec s, Directory dir, int onDisk) async {
     final free = _freeSpace;
     if (free == null) return;
-    var need = s.downloadBytes - onDisk + _storageHeadroom;
+    var need = s.downloadBytes - onDisk + s.workingBytes + _storageHeadroom;
     for (final f in s.files.where((f) => f.extract)) {
       final done = await File(_join(dir.path, f.path)).exists();
       if (!done) need += 2 * f.size;

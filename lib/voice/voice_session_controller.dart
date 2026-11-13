@@ -4,6 +4,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:flutter/services.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,14 +13,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../chat/chat_message.dart';
 import '../hermes/hermes_models.dart';
+import '../models/model_catalog.dart';
 import '../models/model_types.dart';
 import '../settings/settings_controller.dart';
 import 'audio/mic_source.dart';
+import 'engines/lfm3_engines.dart';
 import 'companion/companion_model.dart';
 import 'engines/gemma_runtime.dart';
 import 'engines/language_routing_tts.dart';
 import 'engines/model_engines.dart';
 import 'engines/pcm_speech_to_text.dart';
+import 'local_answers.dart';
 import 'reply_voicer.dart';
 import 'speech_engines.dart';
 import 'voice_route.dart';
@@ -51,6 +56,8 @@ Transcriber? transcriberFor(ModelSpec spec, String dir) {
       return SherpaTranscriber(spec: spec, dir: dir);
     case ModelRuntime.litertGemma:
       return GemmaTranscriber(spec: spec, dir: dir);
+    case ModelRuntime.litertLfm3:
+      return Lfm3Transcriber(spec: spec, paths: Lfm3Paths.of(spec, dir));
     default:
       return null;
   }
@@ -136,10 +143,26 @@ final textToSpeechProvider = Provider<TextToSpeech>((ref) {
         player: ref.watch(pcmPlayerProvider),
         languages: spec.languageCodes,
       );
+    case ModelRuntime.litertLfm3Voice:
+      // The voice reads the recognition entry's model file as well.
+      final paths = lfm3VoicePaths(manager);
+      if (paths == null) return system;
+      final engine = Lfm3TextToSpeech(spec: spec, paths: paths);
+      ref.onDispose(() => unawaited(engine.dispose()));
+      return engine;
     default:
       return system;
   }
 });
+
+/// Where LFM3 Omni's files are when both of its parts are installed.
+Lfm3Paths? lfm3VoicePaths(ModelManager manager) {
+  final base = manager.spec(ModelIds.lfm3Omni);
+  final baseDir = manager.installedPath(ModelIds.lfm3Omni);
+  final voiceDir = manager.installedPath(ModelIds.lfm3OmniVoice);
+  if (base == null || baseDir == null || voiceDir == null) return null;
+  return Lfm3Paths.of(base, baseDir, voiceDir: voiceDir);
+}
 
 /// What actually speaks: the chosen voice, with the phone's own voice
 /// standing in for sentences in a language the chosen one cannot read.
@@ -220,6 +243,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
     final tts = ref.watch(voiceOutputProvider);
     final session = VoiceSession(
       voicer: ReplyVoicer(
+        log: debugPrint,
         companion: () => ref.read(companionModelProvider),
         profile: () => VoiceProfile(
           languages: tts is VoiceLanguages
@@ -228,6 +252,7 @@ class VoiceSessionController extends Notifier<VoiceSessionState> {
           preferred: ref.read(settingsControllerProvider).spokenLanguage,
         ),
       ),
+      localAnswer: LocalAnswers(api: () => ref.read(hermesApiProvider)).match,
       stt: stt,
       tts: tts,
       send: (text) => ref

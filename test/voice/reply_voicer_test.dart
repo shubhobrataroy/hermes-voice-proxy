@@ -14,6 +14,20 @@ import 'package:hermes_voice_proxy/voice/voice_session.dart';
 
 import 'voice_session_test.dart' show FakeStt, FakeTts, settle;
 
+/// A voice with no language list that takes prefetch hints, like LFM3's.
+class PrefetchTts extends FakeTts implements PrefetchingTextToSpeech {
+  final List<String> prefetched = [];
+  int stops = 0;
+
+  @override
+  void prefetch(String text) => prefetched.add(text);
+
+  @override
+  Future<void> stop() async {
+    stops++;
+  }
+}
+
 /// An on-device model whose answers the test scripts.
 class FakeCompanion implements CompanionModel {
   FakeCompanion([this.respond]);
@@ -192,13 +206,19 @@ void main() {
       expect(out.single, contains('on the screen'));
     });
 
-    test('a short plain reply does not wake the model', () async {
-      final model = FakeCompanion();
-      final out = await _voicer(model: model)
-          .script(userText: 'time?', reply: 'It is ten past four.')
-          .toList();
-      expect(out, ['It is ten past four.']);
-      expect(model.requests, isEmpty);
+    test('a short plain reply also goes through the model, for tone', () async {
+      final model = FakeCompanion(
+        (_) => Stream.fromIterable(['Sure, ', "it's ten past four."]),
+      );
+      final logs = <String>[];
+      final out = await ReplyVoicer(
+        companion: () => model,
+        log: logs.add,
+      ).script(userText: 'time?', reply: 'It is ten past four.').toList();
+      expect(out, ["Sure, it's ten past four."]);
+      expect(model.requests, hasLength(1));
+      expect(model.requests.single.system, contains('warm, caring friend'));
+      expect(logs.single, contains("script: Sure, it's ten past four."));
     });
 
     test('a reply written for the screen is rewritten by the model', () async {
@@ -222,6 +242,7 @@ void main() {
       ]);
       final request = model.requests.single;
       expect(request.system, contains('Write the script in English.'));
+      expect(request.system, contains('warm, caring friend'));
       expect(request.prompt, contains('why did the build fail?'));
       expect(request.prompt, contains('login_test.dart'));
     });
@@ -553,5 +574,21 @@ void main() {
       unawaited(tts.speak('আজ বৃষ্টি হবে।'));
       expect(plain.spoken, ['আজ বৃষ্টি হবে।']);
     });
+
+    test(
+      'prefetch and stop reach a voice that prefetches and stops mid-sentence '
+      '(the shape of the LFM3 voice)',
+      () async {
+        final voice = PrefetchTts();
+        final tts = LanguageRoutingTextToSpeech(
+          primary: voice,
+          fallback: LangTts({'en', 'bn'}),
+        );
+        tts.prefetch('Next sentence.');
+        await tts.stop();
+        expect(voice.prefetched, ['Next sentence.']);
+        expect(voice.stops, 1);
+      },
+    );
   });
 }
