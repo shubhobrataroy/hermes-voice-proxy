@@ -1,0 +1,563 @@
+package dev.hermesvoice.hermes
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockEngineConfig
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import io.ktor.http.headers
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.writeFully
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.Json
+
+private const val BASE = "http://hermes.test:8642"
+
+private fun ep(key: String? = "secret") = HermesEndpoint(baseUrl = BASE, apiKey = key)
+
+private fun b(s: String): ByteArray = s.encodeToByteArray()
+
+private fun chunk(content: String, finish: String? = null): String {
+    val payload = buildJsonObject {
+        putJsonArray("choices") {
+            add(
+                buildJsonObject {
+                    put("index", 0)
+                    put(
+                        "delta",
+                        if (content.isEmpty()) JsonObject(emptyMap()) else buildJsonObject { put("content", content) },
+                    )
+                    put("finish_reason", if (finish == null) JsonNull else JsonPrimitive(finish))
+                },
+            )
+        }
+    }
+    return "data: $payload\n\n"
+}
+
+private fun MockRequestHandleScope.sse(
+    body: ByteReadChannel,
+    status: Int = 200,
+    extra: Map<String, String> = emptyMap(),
+) = respond(
+    content = body,
+    status = HttpStatusCode.fromValue(status),
+    headers = headers {
+        append(HttpHeaders.ContentType, "text/event-stream")
+        extra.forEach { (k, v) -> append(k, v) }
+    },
+)
+
+private fun MockRequestHandleScope.sse(
+    body: String,
+    extra: Map<String, String> = emptyMap(),
+) = sse(ByteReadChannel(b(body)), extra = extra)
+
+private fun MockRequestHandleScope.jsonResp(status: Int, body: String) = respond(
+    content = body,
+    status = HttpStatusCode.fromValue(status),
+    headers = headers { append(HttpHeaders.ContentType, "application/json") },
+)
+
+/**
+ * The mock engine runs on the test scheduler, so the engine, the client under
+ * test and the virtual clock all advance together.
+ */
+private fun TestScope.clientFor(
+    key: String? = "secret",
+    handler: suspend MockRequestHandleScope.(HttpRequestData) -> io.ktor.client.request.HttpResponseData,
+): HermesHttpClient {
+    val config = MockEngineConfig().apply {
+        dispatcher = StandardTestDispatcher(testScheduler)
+        addHandler(handler)
+    }
+    return HermesHttpClient(ep(key), HttpClient(MockEngine(config)))
+}
+
+private val userMsg = ChatTurnMessage(role = "user", content = "hi")
+
+private fun HttpRequestData.bodyJson(): JsonObject =
+    Json.parseToJsonElement((body as TextContent).text).jsonObject
+
+private suspend fun Flow<ChatStreamEvent>.collectCatching(): Pair<List<ChatStreamEvent>, Throwable?> {
+    val events = mutableListOf<ChatStreamEvent>()
+    var error: Throwable? = null
+    try {
+        collect { events.add(it) }
+    } catch (e: Exception) {
+        error = e
+    }
+    return events to error
+}
+
+/** Real-time wait for effects that happen on engine threads. */
+private suspend fun awaitTrue(what: String, cond: () -> Boolean) {
+    withContext(Dispatchers.Default) {
+        try {
+            withTimeout(5_000) { while (!cond()) delay(10) }
+        } catch (e: TimeoutCancellationException) {
+            throw AssertionError("Timed out waiting for: $what")
+        }
+    }
+}
+
+class HermesHttpClientTest {
+    // ---- normalizeServerUrl ------------------------------------------------
+
+    @Test
+    fun normalizeAddsSchemeTrimsStripsPaths() {
+        assertEquals("http://192.168.1.5:8642", normalizeServerUrl("  192.168.1.5:8642 "))
+        assertEquals("http://localhost:8642", normalizeServerUrl("localhost:8642/"))
+        assertEquals("http://host:8642", normalizeServerUrl("http://host:8642/v1"))
+        assertEquals("https://example.com", normalizeServerUrl("https://example.com/v1/"))
+        assertEquals("http://host:1", normalizeServerUrl("HTTP://Host:1//"))
+        assertEquals("http://myhost", normalizeServerUrl("myhost"))
+    }
+
+    @Test
+    fun normalizeRejectsUnusableInput() {
+        assertNull(normalizeServerUrl(""))
+        assertNull(normalizeServerUrl("   "))
+        assertNull(normalizeServerUrl("ftp://host"))
+        assertNull(normalizeServerUrl("http://"))
+        assertNull(normalizeServerUrl("has space"))
+        assertNull(normalizeServerUrl("host:99999"))
+    }
+
+    // ---- GET endpoints -----------------------------------------------------
+
+    @Test
+    fun healthOkSendsNoAuthHeader() = runTest {
+        var seen: HttpRequestData? = null
+        val c = clientFor { r ->
+            seen = r
+            jsonResp(200, """{"status":"ok"}""")
+        }
+        c.health()
+        assertEquals("/health", seen!!.url.encodedPath)
+        assertFalse(seen!!.headers.contains("Authorization"))
+    }
+
+    @Test
+    fun healthNonOkBodyIsProtocolErrorGarbageToo() = runTest {
+        val c1 = clientFor { jsonResp(200, """{"status":"down"}""") }
+        assertFailsWithType<HermesProtocolError> { c1.health() }
+        val c2 = clientFor { sse("<html>") }
+        assertFailsWithType<HermesProtocolError> { c2.health() }
+    }
+
+    @Test
+    fun capabilitiesParsesFlagsAndSendsBearer() = runTest {
+        var seen: HttpRequestData? = null
+        val c = clientFor { r ->
+            seen = r
+            jsonResp(
+                200,
+                """{"features":{"audio_api":true,"realtime_voice":false,""" +
+                    """"session_chat_streaming":true,"run_stop":true}}""",
+            )
+        }
+        val caps = c.capabilities()
+        assertEquals("/v1/capabilities", seen!!.url.encodedPath)
+        assertEquals("Bearer secret", seen!!.headers["Authorization"])
+        assertTrue(caps.audioApi)
+        assertFalse(caps.realtimeVoice)
+        assertTrue(caps.chatStreaming)
+        assertTrue(caps.runStop)
+        assertFalse(caps.runSteer)
+        assertTrue(caps.hasNativeVoice)
+    }
+
+    @Test
+    fun checkAuthOk401403() = runTest {
+        val ok = clientFor { jsonResp(200, """{"data":[]}""") }
+        ok.checkAuth()
+        for (st in listOf(401, 403)) {
+            val c = clientFor { jsonResp(st, """{"error":{"message":"Invalid"}}""") }
+            assertFailsWithType<HermesUnauthorized> { c.checkAuth() }
+        }
+    }
+
+    @Test
+    fun otherNon2xxCarriesServerMessage() = runTest {
+        val c = clientFor { jsonResp(500, """{"error":{"message":"boom"}}""") }
+        val e = assertFailsWithType<HermesHttpError> { c.capabilities() }
+        assertEquals(500, e.statusCode)
+        assertEquals("boom", e.message)
+        val c2 = clientFor { jsonResp(502, """{"error":"plain"}""") }
+        val e2 = assertFailsWithType<HermesHttpError> { c2.checkAuth() }
+        assertEquals("plain", e2.message)
+    }
+
+    @Test
+    fun connectionFailuresMapToHermesUnreachable() = runTest {
+        // Network failures (socket, client, TLS handshake) are all IOExceptions.
+        class HandshakeException(m: String) : IOException(m)
+        val errors = listOf<Exception>(IOException("refused"), IOException("nope"), HandshakeException("tls"))
+        for (err in errors) {
+            val c = clientFor { throw err }
+            assertFailsWithType<HermesUnreachable> { c.health() }
+            assertFailsWithType<HermesUnreachable> { c.checkAuth() }
+        }
+    }
+
+    // ---- streamChat --------------------------------------------------------
+
+    @Test
+    fun happyPathOrderKeepalivesSessionIdHeader() = runTest {
+        val c = clientFor {
+            sse(
+                ": keepalive\n\n" + chunk("") + ": keepalive\n\n" + chunk("Hel") + chunk("lo") +
+                    chunk("", finish = "stop") + "data: [DONE]\n\n",
+                extra = mapOf("X-Hermes-Session-Id" to "sess-1"),
+            )
+        }
+        val ev = c.streamChat(listOf(userMsg)).toList()
+        assertIs<ChatStreamOpened>(ev.first())
+        assertEquals("sess-1", (ev.first() as ChatStreamOpened).sessionId)
+        assertIs<ChatStreamDone>(ev.last())
+        assertEquals("stop", (ev.last() as ChatStreamDone).finishReason)
+        assertEquals(2, ev.count { it is ChatKeepAlive })
+        assertEquals(listOf("Hel", "lo"), ev.filterIsInstance<ChatTextDelta>().map { it.text })
+        assertEquals(1, ev.count { it is ChatStreamOpened })
+        assertEquals(1, ev.count { it is ChatStreamDone })
+    }
+
+    @Test
+    fun firstTurnFullMessagesBearerNoSessionHeader() = runTest {
+        var seen: HttpRequestData? = null
+        var body: JsonObject? = null
+        val c = clientFor { r ->
+            seen = r
+            body = r.bodyJson()
+            sse("data: [DONE]\n\n")
+        }
+        // Only a DONE: nothing but Opened was received before DONE -> Done ok.
+        val ev = c.streamChat(
+            listOf(
+                ChatTurnMessage("system", "be brief"),
+                ChatTurnMessage("user", "one"),
+                ChatTurnMessage("assistant", "a"),
+                ChatTurnMessage("user", "two"),
+            ),
+        ).toList()
+        assertIs<ChatStreamDone>(ev.last())
+        assertEquals(HttpMethod.Post, seen!!.method)
+        assertEquals("/v1/chat/completions", seen!!.url.encodedPath)
+        assertEquals("Bearer secret", seen!!.headers["Authorization"])
+        assertEquals("text/event-stream", seen!!.headers["Accept"])
+        assertFalse(seen!!.headers.contains("X-Hermes-Session-Id"))
+        assertEquals("application/json", seen!!.body.contentType.toString())
+        assertEquals("hermes-agent", body!!["model"]!!.jsonPrimitive.content)
+        assertEquals(true, body!!["stream"]!!.jsonPrimitive.boolean)
+        assertEquals(
+            listOf("be brief", "one", "a", "two"),
+            body!!["messages"]!!.jsonArray.map { it.jsonObject["content"]!!.jsonPrimitive.content },
+        )
+        assertEquals(
+            listOf("system", "user", "assistant", "user"),
+            body!!["messages"]!!.jsonArray.map { it.jsonObject["role"]!!.jsonPrimitive.content },
+        )
+    }
+
+    @Test
+    fun followUpTurnSessionHeaderAndOnlySystemPlusNewMessage() = runTest {
+        var seen: HttpRequestData? = null
+        var body: JsonObject? = null
+        val c = clientFor { r ->
+            seen = r
+            body = r.bodyJson()
+            sse(chunk("x") + "data: [DONE]\n\n", extra = mapOf("x-hermes-session-id" to "sess-1"))
+        }
+        val ev = c.streamChat(
+            sessionId = "sess-1",
+            messages = listOf(
+                ChatTurnMessage("system", "be brief"),
+                ChatTurnMessage("user", "one"),
+                ChatTurnMessage("assistant", "a"),
+                ChatTurnMessage("user", "two"),
+            ),
+        ).toList()
+        assertEquals("sess-1", seen!!.headers["X-Hermes-Session-Id"])
+        assertEquals(
+            listOf("be brief", "two"),
+            body!!["messages"]!!.jsonArray.map { it.jsonObject["content"]!!.jsonPrimitive.content },
+        )
+        assertEquals("sess-1", (ev.first() as ChatStreamOpened).sessionId)
+    }
+
+    @Test
+    fun wholeReplyInOneBigChunkWithAllFrames() = runTest {
+        val all = ": keepalive\n\n${chunk("Whole ")}${chunk("reply")}${chunk("", finish = "stop")}data: [DONE]\n\n"
+        val c = clientFor { sse(all) }
+        val ev = c.streamChat(listOf(userMsg)).toList()
+        assertEquals(
+            listOf(
+                ChatStreamOpened::class,
+                ChatKeepAlive::class,
+                ChatTextDelta::class,
+                ChatTextDelta::class,
+                ChatStreamDone::class,
+            ),
+            ev.map { it::class },
+        )
+        assertNull((ev.first() as ChatStreamOpened).sessionId)
+    }
+
+    @Test
+    fun toolProgressFrame() = runTest {
+        val payload = buildJsonObject {
+            put("tool", "web_search")
+            put("emoji", "x")
+            put("label", "search: cats")
+            put("toolCallId", "c1")
+            put("status", "running")
+        }
+        val frame = "event: hermes.tool.progress\ndata: $payload\n\n"
+        val c = clientFor { sse("$frame${chunk("ok")}data: [DONE]\n\n") }
+        val ev = c.streamChat(listOf(userMsg)).toList()
+        val tp = ev.filterIsInstance<ChatToolProgress>().single()
+        assertEquals("web_search", tp.toolName)
+        assertEquals("running", tp.status)
+        assertEquals("search: cats", tp.preview)
+        // Tool frame must not be mistaken for text.
+        assertEquals("ok", ev.filterIsInstance<ChatTextDelta>().single().text)
+    }
+
+    @Test
+    fun http401OnStreamErrorsBeforeOpened() = runTest {
+        val c = clientFor { jsonResp(401, """{"error":{"message":"Invalid gateway API key"}}""") }
+        val (events, error) = c.streamChat(listOf(userMsg)).collectCatching()
+        assertTrue(events.isEmpty())
+        assertIs<HermesUnauthorized>(error)
+    }
+
+    @Test
+    fun http500OnStreamIsHttpErrorWithMessageNoOpened() = runTest {
+        val c = clientFor { jsonResp(500, """{"error":{"message":"kaput"}}""") }
+        val (events, error) = c.streamChat(listOf(userMsg)).collectCatching()
+        assertTrue(events.isEmpty())
+        assertIs<HermesHttpError>(error)
+        assertEquals(500, error.statusCode)
+        assertEquals("kaput", error.message)
+    }
+
+    @Test
+    fun connectionFailureIsHermesUnreachable() = runTest {
+        val c = clientFor { throw IOException("x") }
+        val (_, error) = c.streamChat(listOf(userMsg)).collectCatching()
+        assertIs<HermesUnreachable>(error)
+    }
+
+    @Test
+    fun errorObjectInAFrameBecomesAStreamError() = runTest {
+        val err = buildJsonObject { putJsonObject("error") { put("message", "model exploded") } }
+        val c = clientFor { sse("${chunk("partial")}data: $err\n\n") }
+        val (events, error) = c.streamChat(listOf(userMsg)).collectCatching()
+        assertEquals(1, events.count { it is ChatTextDelta })
+        assertTrue(events.none { it is ChatStreamDone })
+        assertIs<HermesException>(error)
+        assertEquals("model exploded", error.message)
+    }
+
+    @Test
+    fun malformedJsonFrameIsProtocolError() = runTest {
+        val c = clientFor { sse("data: {not json\n\n") }
+        val (_, error) = c.streamChat(listOf(userMsg)).collectCatching()
+        assertIs<HermesProtocolError>(error)
+    }
+
+    @Test
+    fun closeWithoutDoneAfterEventsIsDoneNull() = runTest {
+        val c = clientFor { sse(chunk("abc")) }
+        val ev = c.streamChat(listOf(userMsg)).toList()
+        assertIs<ChatStreamDone>(ev.last())
+        assertNull((ev.last() as ChatStreamDone).finishReason)
+        assertEquals("abc", ev.filterIsInstance<ChatTextDelta>().single().text)
+    }
+
+    @Test
+    fun closeWithoutDoneAndTrailingBlankLineStillParses() = runTest {
+        val c = clientFor { sse(chunk("abc").trimEnd()) }
+        val ev = c.streamChat(listOf(userMsg)).toList()
+        assertEquals("abc", ev.filterIsInstance<ChatTextDelta>().single().text)
+        assertIs<ChatStreamDone>(ev.last())
+    }
+
+    @Test
+    fun closeWithNothingButOpenedIsProtocolError() = runTest {
+        val c = clientFor { sse(ByteReadChannel(ByteArray(0))) }
+        val (events, error) = c.streamChat(listOf(userMsg)).collectCatching()
+        assertIs<ChatStreamOpened>(events.single())
+        assertIs<HermesProtocolError>(error)
+    }
+
+    @Test
+    fun idleTimeoutFiresWhenNothingArrives() = runTest {
+        val ctrl = ByteChannel()
+        val c = clientFor { sse(ctrl) }
+        val (events, error) = c.streamChat(listOf(userMsg), idleTimeout = 50.milliseconds).collectCatching()
+        assertIs<ChatStreamOpened>(events.single())
+        assertIs<HermesTimeout>(error)
+        ctrl.flushAndClose()
+    }
+
+    @Test
+    fun keepalivesKeepTheStreamAlivePastTheIdleTimeout() = runTest {
+        val ctrl = ByteChannel()
+        val c = clientFor { sse(ctrl) }
+        val events = mutableListOf<ChatStreamEvent>()
+        val done = launch {
+            c.streamChat(listOf(userMsg), idleTimeout = 80.milliseconds).collect { events.add(it) }
+        }
+        // 6 keepalives 30 ms apart = 180 ms > 80 ms idle timeout.
+        repeat(6) {
+            delay(30.milliseconds)
+            ctrl.writeFully(b(": keepalive\n\n"))
+            ctrl.flush()
+        }
+        ctrl.writeFully(b("${chunk("late")}data: [DONE]\n\n"))
+        ctrl.flushAndClose()
+        done.join()
+        assertEquals(6, events.count { it is ChatKeepAlive })
+        assertEquals("late", events.filterIsInstance<ChatTextDelta>().single().text)
+        assertIs<ChatStreamDone>(events.last())
+    }
+
+    @Test
+    fun partialBytesNoCompleteFrameAlsoResetTheIdleTimer() = runTest {
+        val ctrl = ByteChannel()
+        val c = clientFor { sse(ctrl) }
+        val events = mutableListOf<ChatStreamEvent>()
+        val done = launch {
+            c.streamChat(listOf(userMsg), idleTimeout = 80.milliseconds).collect { events.add(it) }
+        }
+        val frame = b("${chunk("slow")}data: [DONE]\n\n")
+        var i = 0
+        while (i < frame.size) {
+            val end = if (i + 20 > frame.size) frame.size else i + 20
+            ctrl.writeFully(frame.copyOfRange(i, end))
+            ctrl.flush()
+            delay(30.milliseconds)
+            i += 20
+        }
+        ctrl.flushAndClose()
+        done.join()
+        assertEquals("slow", events.filterIsInstance<ChatTextDelta>().single().text)
+    }
+
+    @Test
+    fun cancellingTheCollectorCancelsTheUnderlyingByteStream() = runTest {
+        val ctrl = ByteChannel()
+        val c = clientFor { sse(ctrl) }
+        val got = CompletableDeferred<Unit>()
+        val job = launch {
+            c.streamChat(listOf(userMsg)).collect {
+                if (it is ChatTextDelta && !got.isCompleted) got.complete(Unit)
+            }
+        }
+        delay(10.milliseconds)
+        ctrl.writeFully(b(chunk("hi")))
+        ctrl.flush()
+        got.await()
+        assertNull(ctrl.closedCause)
+        job.cancel()
+        job.join()
+        awaitTrue("the response byte channel to be cancelled") { ctrl.closedCause != null }
+    }
+
+    @Test
+    fun cancellingBeforeHeadersArriveAbortsTheRequest() = runTest {
+        val started = CompletableDeferred<Unit>()
+        val handlerCancelled = CompletableDeferred<Unit>()
+        val c = clientFor {
+            started.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                handlerCancelled.complete(Unit)
+            }
+        }
+        val job = launch { c.streamChat(listOf(userMsg)).collect { } }
+        started.await()
+        job.cancel()
+        withContext(Dispatchers.Default) { withTimeout(5_000) { handlerCancelled.await() } }
+        assertTrue(handlerCancelled.isCompleted)
+    }
+
+    @Test
+    fun noApiKeyMeansNoAuthorizationHeader() = runTest {
+        var seen: HttpRequestData? = null
+        val c = clientFor(key = null) { r ->
+            seen = r
+            sse(chunk("x") + "data: [DONE]\n\n")
+        }
+        c.streamChat(listOf(userMsg)).toList()
+        assertFalse(seen!!.headers.contains("Authorization"))
+    }
+
+    // ---- ownership of the Ktor client --------------------------------------
+
+    @Test
+    fun closeOnlyClosesAnOwnedClient() = runTest {
+        val shared = HttpClient(MockEngine { jsonResp(200, "{}") })
+        HermesHttpClient(ep(), shared).close()
+        assertTrue(shared.isActive)
+        val owned = HttpClient(MockEngine { jsonResp(200, "{}") })
+        HermesHttpClient(ep(), owned, ownsClient = true).close()
+        assertFalse(owned.isActive)
+        val built = mutableListOf<HttpClient>()
+        val api = hermesApiFactory { HttpClient(MockEngine { jsonResp(200, "{}") }).also { built.add(it) } }(ep())
+        api.close()
+        assertEquals(1, built.size)
+        assertFalse(built.single().isActive)
+    }
+}
+
+private suspend inline fun <reified T : Throwable> assertFailsWithType(block: () -> Unit): T {
+    try {
+        block()
+    } catch (e: Throwable) {
+        if (e is T) return e
+        throw AssertionError("Expected ${T::class.simpleName} but got $e", e)
+    }
+    throw AssertionError("Expected ${T::class.simpleName} but nothing was thrown")
+}
