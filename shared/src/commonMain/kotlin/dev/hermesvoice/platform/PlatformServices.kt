@@ -1,0 +1,70 @@
+package dev.hermesvoice.platform
+
+import com.russhwolf.settings.Settings
+import dev.hermesvoice.settings.ApiKeyStore
+import dev.hermesvoice.voice.SpeechToText
+import dev.hermesvoice.voice.TextToSpeech
+import dev.hermesvoice.voice.audio.MicSource
+import dev.hermesvoice.voice.engines.GemmaBackend
+import dev.hermesvoice.voice.engines.Lfm3Backend
+import dev.hermesvoice.voice.engines.PcmPlayer
+import dev.hermesvoice.voice.engines.SherpaBackend
+import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import okio.FileSystem
+import okio.Path
+
+/**
+ * Everything the shared app needs from the device it runs on. Each platform's entry point
+ * builds one of these and hands it to the app; shared code never reaches for a platform API
+ * any other way.
+ */
+interface PlatformServices {
+    /** Plain preferences: settings and the saved conversation. */
+    val settings: Settings
+
+    /** Where the Hermes API key is kept (the platform keystore where there is one). */
+    val apiKeyStore: ApiKeyStore
+
+    val fileSystem: FileSystem
+
+    /** Folder that holds downloaded models, one sub-folder per model id. */
+    val modelsRoot: Path
+
+    /** Free bytes on the volume holding [modelsRoot], or null when unknown. */
+    fun freeSpaceBytes(): Long?
+
+    val archiveExtractor: ArchiveExtractor
+
+    /** A new HTTP client on this platform's engine. The caller closes it. */
+    fun httpClient(configure: HttpClientConfig<*>.() -> Unit = {}): HttpClient
+
+    /** The device's built-in recogniser. */
+    val systemSpeechToText: SpeechToText
+
+    /** The device's built-in voice. */
+    val systemTextToSpeech: TextToSpeech
+
+    /** Microphone for model-based recognisers. */
+    val micSource: MicSource
+
+    /** Audio output for neural voices. */
+    val pcmPlayer: PcmPlayer
+
+    /** Native runtimes for downloaded models. A platform without one passes the `Unsupported…` object. */
+    val sherpa: SherpaBackend
+    val gemma: GemmaBackend
+    val lfm3: Lfm3Backend
+
+    /**
+     * Whether downloaded models can run here at all. When false the Models screen still lists
+     * them, but nothing can be loaded.
+     */
+    val runsModels: Boolean
+
+    /** Asks for microphone access if needed. True when it is (now) granted. */
+    suspend fun requestMicPermission(): Boolean
+
+    /** Keeps the screen on while a voice session is active. */
+    fun setKeepAwake(on: Boolean)
+}
