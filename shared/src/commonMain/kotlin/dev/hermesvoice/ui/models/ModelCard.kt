@@ -66,7 +66,7 @@ private val PROGRESS_HEIGHT = 4.dp
 private val PROGRESS_RADIUS = 2.dp
 private val ROW_GAP = 8.dp
 
-/** A number with [decimals] places, rounded half up (Dart `toStringAsFixed` for positives). */
+/** A number with [decimals] places, rounded half up. */
 internal fun fixed(value: Double, decimals: Int): String {
     var scale = 1L
     repeat(decimals) { scale *= 10 }

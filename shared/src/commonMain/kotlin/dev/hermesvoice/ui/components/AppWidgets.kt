@@ -80,7 +80,7 @@ fun AppCard(
 
 /**
  * Full-width amber call-to-action. Dimmed to 50% when [onPressed] is null. It has no press
- * highlight, matching the Flutter widget.
+ * highlight.
  */
 @Composable
 fun PrimaryButton(
@@ -170,7 +170,7 @@ fun OutlineAmberButton(
 }
 
 /**
- * Round icon-only button. Dimming for disabled state is left to the caller, as in Flutter.
+ * Round icon-only button. Dimming for disabled state is left to the caller.
  * The visible circle is [size]; the tap area is at least 48 dp.
  */
 @Composable

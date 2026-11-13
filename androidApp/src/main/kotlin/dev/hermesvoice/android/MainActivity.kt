@@ -1,8 +1,10 @@
 package dev.hermesvoice.android
 
 import android.app.Application
+import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import dev.hermesvoice.App
@@ -19,7 +21,9 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as HermesVoiceApplication
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // The app is always dark: light system-bar icons over its own background.
+        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
         // Registers the permission launcher, which must happen before the activity starts.
         app.platform.attach(this)

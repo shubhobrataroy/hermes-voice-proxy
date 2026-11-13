@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove"/>
     <application
         android:name="dev.hermesvoice.android.HermesVoiceApplication"
-        android:label="Hermes Voice"
+        android:label="${appLabel}"
         android:usesCleartextTraffic="true"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme">

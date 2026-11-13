@@ -287,7 +287,7 @@ class ChatScreenTest {
         assertEquals(1, count("Ask Hermes anything. Type below or tap the mic to talk."))
     }
 
-    // Beyond the Flutter tests: the list keeps the newest message in view.
+    // The list keeps the newest message in view.
     @Test
     fun longConversationScrollsToTheNewestMessage() = withHarness(
         ConversationState(

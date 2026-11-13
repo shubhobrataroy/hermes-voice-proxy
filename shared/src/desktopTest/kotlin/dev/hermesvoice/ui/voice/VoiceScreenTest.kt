@@ -56,7 +56,7 @@ private fun ComposeUiTest.showScreen(
 ): Recorder {
     setContent {
         AppTheme {
-            // 360x640, the small phone the Flutter tests used.
+            // 360x640, a small phone.
             Box(Modifier.size(360.dp, 640.dp)) {
                 VoiceScreen(
                     session = state,

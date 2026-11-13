@@ -122,7 +122,7 @@ fun VoiceScreen(
 
 /**
  * Lays the content out at the full available width with unlimited height, then scales it
- * down (never up) to fit, centred, like Flutter's `FittedBox(fit: BoxFit.scaleDown)`.
+ * down (never up) to fit, centred.
  */
 private fun Modifier.scaleDownToFit(): Modifier = layout { measurable, constraints ->
     val width = constraints.maxWidth

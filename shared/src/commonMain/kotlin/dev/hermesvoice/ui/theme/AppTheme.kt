@@ -204,7 +204,7 @@ fun AppTheme(content: @Composable () -> Unit) {
             LocalContentColor provides AppColors.text,
             LocalTextStyle provides textStyles.body,
             LocalTextSelectionColors provides selectionColors,
-            // Flutter's NoSplash: no ripple on Material controls.
+            // No ripple on Material controls.
             LocalRippleConfiguration provides null,
         ) {
             content()

@@ -125,7 +125,7 @@ fun ChatScreen(
                     onStopSpeaking = onStopSpeaking,
                     onCancel = { scope.launch { conversation.cancel() } },
                     // The turn starts immediately and its state is what the list shows, so the
-                    // returned reply stream is not collected, as in the voice-less Flutter screen.
+                    // returned reply stream is not collected.
                     onRetry = { conversation.retryLast() },
                 )
             }

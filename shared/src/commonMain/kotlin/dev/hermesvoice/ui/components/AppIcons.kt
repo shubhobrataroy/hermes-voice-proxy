@@ -112,7 +112,7 @@ private fun icon(name: String, strokeWidth: Float, vararg pathData: String): Ima
 
 /**
  * Draws an [AppIcons] vector at [size], tinted with [color]. Defaults to the ambient content
- * colour, the same as Flutter's IconTheme fallback.
+ * colour.
  */
 @Composable
 fun AppIconView(
