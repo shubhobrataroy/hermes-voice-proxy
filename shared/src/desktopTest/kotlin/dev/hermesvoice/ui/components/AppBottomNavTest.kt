@@ -40,7 +40,7 @@ class AppBottomNavTest {
             }
         }
 
-        // Ported from shell_layout_test.dart: the bar is at least 48dp tall and under 100dp.
+        // The bar is at least 48dp tall and under 100dp.
         val bar = onNodeWithTag("app-bottom-nav")
         bar.assertHeightIsAtLeast(48.dp)
         val heightDp = with(density) { bar.fetchSemanticsNode().size.height.toDp() }

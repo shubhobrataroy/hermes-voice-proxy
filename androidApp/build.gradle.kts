@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.composeCompiler)
 }
 
+// `-PsideBySide` builds an app with its own id and name ("Hermes Voice KMP"), so it can be
+// installed next to an existing build without touching that one's data.
+val sideBySide = providers.gradleProperty("sideBySide").isPresent
+
 android {
     // Same application id as the Flutter build, so an update keeps the downloaded models.
     namespace = "dev.hermesvoice.hermes_voice_proxy"
@@ -15,6 +19,8 @@ android {
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
         versionCode = 2
         versionName = "2.0.0"
+        if (sideBySide) applicationIdSuffix = ".kmp"
+        manifestPlaceholders["appLabel"] = if (sideBySide) "Hermes Voice KMP" else "Hermes Voice"
     }
 
     compileOptions {

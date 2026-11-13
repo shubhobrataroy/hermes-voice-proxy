@@ -51,15 +51,11 @@ private val SCREEN_PADDING = PaddingValues(start = 20.dp, top = 24.dp, end = 20.
  * @param manager the model manager; its [ModelManager.statuses] drive every card.
  * @param settings written when a voice or recogniser is chosen or its model deleted.
  * @param freeSpace free bytes on the phone, or null when unknown (the line is then hidden).
- *   Replaces Dart `freeSpaceProvider`.
  * @param recogniserTest transcribes a short sample with the given installed recogniser
- *   (spec, installed folder) and returns the report text. Replaces Dart
- *   `recogniserTestProvider`.
- * @param speakPreview speaks one line aloud with the active voice. Replaces
- *   `voiceSessionControllerProvider.notifier.speakOnce`.
+ *   (spec, installed folder) and returns the report text.
+ * @param speakPreview speaks one line aloud with the active voice.
  * @param lfm3FirstSoundMs milliseconds to first sound of the last spoken line when the
- *   active voice is LFM3 Omni, else null. Replaces `textToSpeechProvider` read as
- *   `Lfm3TextToSpeech.lastStats['first_sound_ms']`.
+ *   active voice is LFM3 Omni, else null.
  * @param lfm3VoiceReady whether the LFM3 voice files are fully installed, so its speed panel
  *   can be shown. Replaces `lfm3VoicePaths(manager) != null`.
  * @param lfm3SpeedRtf the measured real-time factor of the LFM3 voice (seconds of work per

@@ -37,7 +37,7 @@ private const val BarCount = 9
 private const val ThinkingLoopMillis = 150 * 9
 private const val SpeakingLoopMillis = 1600
 
-/** Flutter's Curves.easeOut, used for the bars' height and colour changes. */
+/** Ease-out easing, used for the bars' height and colour changes. */
 private val EaseOut = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 private const val BarAnimationMillis = 120
 

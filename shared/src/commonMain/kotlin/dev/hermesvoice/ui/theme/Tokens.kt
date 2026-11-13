@@ -163,10 +163,10 @@ object AppMotion {
     /** Duration of the switch knob, pill and colour transitions. */
     val switchDuration: Duration = 150.milliseconds
 
-    /** Easing of the switch knob movement, the same as Flutter's Curves.easeOut. */
+    /** Easing of the switch knob movement (ease-out). */
     val switchKnobEasing: Easing = CubicBezierEasing(0f, 0f, 0.58f, 1f)
 
-    /** Easing of the switch colour and size changes (Flutter's AnimatedContainer default). */
+    /** Easing of the switch colour and size changes. */
     val switchEasing: Easing = LinearEasing
 }
 

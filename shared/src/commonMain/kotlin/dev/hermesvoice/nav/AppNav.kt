@@ -83,8 +83,7 @@ val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) 
  * from any other tab goes to Voice and back from Voice leaves the app. A tab switch replaces
  * the tab entry; the UI state of each tab (`rememberSaveable` values such as typed text and
  * scroll positions) is kept in a [androidx.compose.runtime.saveable.SaveableStateHolder] that
- * lives above the back stack, so it survives the tab being removed from composition, as the
- * indexed stack of the Flutter app did.
+ * lives above the back stack, so it survives the tab being removed from composition.
  *
  * Screens come in as slots. [connect] reports a successful connect through its first callback
  * and a tap on "Choose models" through its second. [settings] gets "change server" (opens

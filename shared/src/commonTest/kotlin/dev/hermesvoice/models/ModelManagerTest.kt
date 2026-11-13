@@ -550,7 +550,7 @@ class ModelManagerTest {
         assertContentEquals(b, read("/models/m/b.bin"))
     }
 
-    // The traversal block of the Dart test lives in each platform's
+    // The traversal block lives in each platform's
     // ArchiveExtractor; here the manager's own part is checked.
     @Test
     fun tarBz2IsExtractedAndArchiveRemoved() = test {
@@ -610,7 +610,7 @@ class ModelManagerTest {
         assertEquals(ModelPhase.installed, m.statuses.value.getValue("m").phase)
     }
 
-    // ----- cases the Dart suite did not have -----
+    // ----- more cases -----
 
     @Test
     fun unknownFreeSpaceNeverBlocksADownload() = test {
