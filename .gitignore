@@ -53,3 +53,11 @@ app.*.map.json
 *.jks
 *.keystore
 key.properties
+
+# Gradle / Kotlin Multiplatform
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.hprof
+xcuserdata/
