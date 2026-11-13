@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug builds only: LFM3 Omni measurements from adb (see Lfm3DebugReceiver). -->
+        <receiver android:name="dev.hermesvoice.android.Lfm3DebugReceiver" android:exported="true"/>
+    </application>
+</manifest>
