@@ -1,0 +1,601 @@
+package dev.hermesvoice.ui.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import dev.hermesvoice.chat.ChatMessage
+import dev.hermesvoice.chat.ConversationController
+import dev.hermesvoice.chat.ConversationState
+import dev.hermesvoice.chat.MessageOrigin
+import dev.hermesvoice.chat.MessageRole
+import dev.hermesvoice.chat.MessageStatus
+import dev.hermesvoice.ui.components.AppIconView
+import dev.hermesvoice.ui.components.AppIcons
+import dev.hermesvoice.ui.components.CircleIconButton
+import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppSizes
+import dev.hermesvoice.ui.theme.AppText
+import kotlin.time.Clock
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * The text conversation with Hermes: transcript plus composer. The app shell provides the
+ * safe area and the bottom navigation.
+ *
+ * @param speaking true while the voice session is speaking; "Play again" turns into "Stop".
+ * @param onPlayAgain speaks a reply once; when null the "Play again" action is not offered.
+ * @param onStopSpeaking ends the speech that is playing.
+ * @param onOpenVoice the mic button of the composer (switches to the Voice tab).
+ * @param clock source of the wall-clock time for the "Working" elapsed counter.
+ */
+@Composable
+fun ChatScreen(
+    conversation: ConversationController,
+    onPlayAgain: ((String) -> Unit)?,
+    modifier: Modifier = Modifier,
+    speaking: Boolean = false,
+    onStopSpeaking: () -> Unit = {},
+    onOpenVoice: () -> Unit = {},
+    clock: Clock = Clock.System,
+) {
+    val state by conversation.state.collectAsState()
+    val scope = rememberCoroutineScope()
+    Column(modifier = modifier.fillMaxSize()) {
+        Header(
+            state = state,
+            onNewConversation = if (state.messages.isEmpty()) {
+                null
+            } else {
+                { scope.launch { conversation.newConversation() } }
+            },
+        )
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (state.messages.isEmpty()) {
+                EmptyState()
+            } else {
+                MessageList(
+                    messages = state.messages,
+                    speaking = speaking,
+                    clock = clock,
+                    onPlay = onPlayAgain,
+                    onStopSpeaking = onStopSpeaking,
+                    onCancel = { scope.launch { conversation.cancel() } },
+                    // The turn starts immediately and its state is what the list shows, so the
+                    // returned reply stream is not collected, as in the voice-less Flutter screen.
+                    onRetry = { conversation.retryLast() },
+                )
+            }
+        }
+        Composer(
+            onSend = { text -> conversation.send(text) },
+            onVoice = onOpenVoice,
+        )
+    }
+}
+
+// ------------------------------------------------------------------- header
+
+@Composable
+private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?) {
+    val subtitle = subtitleOf(state)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .drawBehind {
+                val stroke = AppSizes.borderWidth.toPx()
+                drawLine(
+                    color = AppColors.line,
+                    start = Offset(0f, size.height - stroke / 2f),
+                    end = Offset(size.width, size.height - stroke / 2f),
+                    strokeWidth = stroke,
+                )
+            }
+            .padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = state.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = AppText.screenTitle.copy(
+                    fontSize = 22.sp,
+                    letterSpacing = TextUnit.Unspecified,
+                ),
+                modifier = Modifier.semantics { heading() }.testTag("chat-title"),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(text = subtitle, style = AppText.caption, modifier = Modifier.testTag("chat-subtitle"))
+        }
+        Spacer(Modifier.width(12.dp))
+        CircleIconButton(
+            icon = AppIcons.plus(),
+            semanticLabel = "New conversation",
+            onPressed = onNewConversation,
+            modifier = Modifier
+                .testTag("chat-new-conversation")
+                .alpha(if (onNewConversation == null) 0.5f else 1f),
+        )
+    }
+}
+
+private fun subtitleOf(state: ConversationState): String {
+    val count = state.messages.count { m ->
+        m.role != MessageRole.tool &&
+            !(m.role == MessageRole.assistant && m.status == MessageStatus.pending && m.text.isEmpty())
+    }
+    if (count == 0) return "No messages yet"
+    val origins = state.messages.filter { it.role == MessageRole.user }.map { it.origin }.toSet()
+    val noun = if (count == 1) "message" else "messages"
+    val kind = when {
+        origins.size > 1 -> " · voice and text"
+        origins.contains(MessageOrigin.spoken) -> " · voice"
+        else -> " · text"
+    }
+    return "$count $noun$kind"
+}
+
+@Composable
+private fun EmptyState() {
+    Box(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "Ask Hermes anything. Type below or tap the mic to talk.",
+            textAlign = TextAlign.Center,
+            style = AppText.bodyMuted,
+        )
+    }
+}
+
+// ------------------------------------------------------------- message list
+
+/** How close to the end of the list (in px) still counts as "following" the conversation. */
+private const val NearBottomPx = 120
+
+private fun LazyListState.extentAfter(): Int {
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return 0
+    if (last.index != info.totalItemsCount - 1) return Int.MAX_VALUE
+    val viewportEnd = info.viewportEndOffset - info.afterContentPadding
+    return (last.offset + last.size - viewportEnd).coerceAtLeast(0)
+}
+
+@Composable
+private fun MessageList(
+    messages: List<ChatMessage>,
+    speaking: Boolean,
+    clock: Clock,
+    onPlay: ((String) -> Unit)?,
+    onStopSpeaking: () -> Unit,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val listState = rememberLazyListState()
+    // Follows the newest message unless the user scrolled away from the end.
+    var nearBottom by remember { mutableStateOf(true) }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            Triple(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                listState.isScrollInProgress,
+            )
+        }.collect { (_, _, scrolling) ->
+            if (scrolling) nearBottom = listState.extentAfter() < NearBottomPx
+        }
+    }
+    LaunchedEffect(messages) {
+        if (nearBottom && messages.isNotEmpty()) {
+            listState.scrollToItem(messages.lastIndex)
+            // The last item may be taller than the viewport: go to its end.
+            listState.scrollBy(1_000_000f)
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().testTag("chat-messages"),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
+            when (m.role) {
+                MessageRole.user -> UserBubble(m)
+                MessageRole.tool -> ToolRow(m.toolName ?: "tool")
+                MessageRole.assistant -> AssistantMessage(
+                    message = m,
+                    isLast = i == messages.lastIndex,
+                    speaking = speaking,
+                    clock = clock,
+                    onPlay = onPlay?.let { play -> { play(m.text) } },
+                    onStopSpeaking = onStopSpeaking,
+                    onCancel = onCancel,
+                    onRetry = onRetry,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserBubble(message: ChatMessage) {
+    val spoken = message.origin == MessageOrigin.spoken
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+        Column(
+            modifier = Modifier.widthIn(max = 280.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            Box(
+                modifier = Modifier
+                    .background(
+                        AppColors.surface2,
+                        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 4.dp, bottomStart = 16.dp),
+                    )
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+            ) {
+                SelectionContainer {
+                    Text(
+                        text = message.text,
+                        style = AppText.body.copy(fontSize = 15.sp, lineHeight = (15 * 1.45f).sp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            if (spoken) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppIconView(icon = AppIcons.mic(), size = 12.dp, color = AppColors.teal)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Spoken · transcribed on device",
+                        style = AppText.caption.copy(fontSize = 11.sp, color = AppColors.teal),
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
+            } else {
+                Text(text = "Typed", style = AppText.caption.copy(fontSize = 11.sp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolRow(name: String) {
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Row(
+            modifier = Modifier
+                .border(AppSizes.borderWidth, AppColors.line, RoundedCornerShape(10.dp))
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AppIconView(icon = AppIcons.check(2.2f), size = 14.dp, color = AppColors.amber)
+            Spacer(Modifier.width(10.dp))
+            Text(text = "Hermes used a tool", style = AppText.caption)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = name,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = AppText.mono(12.sp),
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantMessage(
+    message: ChatMessage,
+    isLast: Boolean,
+    speaking: Boolean,
+    clock: Clock,
+    onPlay: (() -> Unit)?,
+    onStopSpeaking: () -> Unit,
+    onCancel: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val hasText = message.text.isNotEmpty()
+    val pending = message.status == MessageStatus.pending
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        Column(modifier = Modifier.widthIn(max = 300.dp)) {
+            Text(
+                text = "Hermes",
+                style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = AppColors.amber),
+            )
+            if (pending && !hasText) {
+                Spacer(Modifier.height(6.dp))
+                WorkingIndicator(startedAt = message.createdAt, clock = clock)
+                Spacer(Modifier.height(4.dp))
+                TextAction(
+                    tag = "chat-stop",
+                    label = "Stop",
+                    icon = AppIcons.stop(2f),
+                    color = AppColors.danger,
+                    onTap = onCancel,
+                )
+            } else {
+                if (hasText) {
+                    Spacer(Modifier.height(4.dp))
+                    SelectionContainer {
+                        Text(
+                            text = message.text,
+                            style = AppText.body.copy(fontSize = 15.sp, lineHeight = (15 * 1.5f).sp),
+                        )
+                    }
+                }
+                when (message.status) {
+                    MessageStatus.pending -> {
+                        Spacer(Modifier.height(4.dp))
+                        TextAction(
+                            tag = "chat-stop",
+                            label = "Stop",
+                            icon = AppIcons.stop(2f),
+                            color = AppColors.danger,
+                            onTap = onCancel,
+                        )
+                    }
+                    MessageStatus.complete -> if (hasText) {
+                        Spacer(Modifier.height(4.dp))
+                        if (speaking) {
+                            TextAction(
+                                tag = "chat-stop-speaking",
+                                label = "Stop",
+                                icon = AppIcons.stop(2f),
+                                color = AppColors.muted,
+                                onTap = onStopSpeaking,
+                            )
+                        } else if (onPlay != null) {
+                            TextAction(
+                                tag = "chat-play-again",
+                                label = "Play again",
+                                icon = AppIcons.play(2f),
+                                color = AppColors.muted,
+                                onTap = onPlay,
+                            )
+                        }
+                    }
+                    MessageStatus.failed -> {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = message.error ?: "Something went wrong.",
+                            style = AppText.body.copy(fontSize = 13.sp, color = AppColors.danger),
+                            modifier = Modifier.testTag("chat-error"),
+                        )
+                        if (isLast) {
+                            Spacer(Modifier.height(4.dp))
+                            TextAction(
+                                tag = "chat-retry",
+                                label = "Retry",
+                                icon = null,
+                                color = AppColors.danger,
+                                onTap = onRetry,
+                            )
+                        }
+                    }
+                    MessageStatus.cancelled -> {
+                        Spacer(Modifier.height(4.dp))
+                        Text(text = "Stopped", style = AppText.caption)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Borderless text button with an optional leading icon and a 44dp target. */
+@Composable
+private fun TextAction(
+    tag: String,
+    label: String,
+    icon: ImageVector?,
+    color: Color,
+    onTap: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .testTag(tag)
+            .semantics(mergeDescendants = true) { contentDescription = label }
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onTap,
+            )
+            .heightIn(min = 44.dp)
+            .widthIn(min = 44.dp)
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            AppIconView(icon = icon, size = 14.dp, color = color)
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(text = label, style = AppText.caption.copy(color = color))
+    }
+}
+
+private val WorkingCycle = listOf(AppColors.amber, AppColors.muted, AppColors.line)
+
+/** Three cycling dots plus "Working…" and, after 5 seconds, the elapsed time. */
+@Composable
+private fun WorkingIndicator(startedAt: kotlin.time.Instant, clock: Clock) {
+    var step by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(400)
+            step++
+        }
+    }
+    val elapsed = (clock.now() - startedAt).inWholeSeconds
+    val label = if (elapsed >= 5) "Working… $elapsed s" else "Working…"
+    Row(
+        modifier = Modifier
+            .height(24.dp)
+            .semantics(mergeDescendants = true) {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = label
+            },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (i in 0 until 3) {
+            if (i > 0) Spacer(Modifier.width(5.dp))
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(WorkingCycle[(i + step) % 3], CircleShape),
+            )
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(text = label, style = AppText.body.copy(fontSize = 13.sp, color = AppColors.muted))
+    }
+}
+
+// ----------------------------------------------------------------- composer
+
+@Composable
+private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    val hasText = text.trim().isNotEmpty()
+
+    fun send() {
+        val value = text.trim()
+        if (value.isEmpty()) return
+        onSend(value)
+        text = ""
+        focus.requestFocus()
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        val shape = RoundedCornerShape(24.dp)
+        BasicTextField(
+            value = text,
+            onValueChange = { text = it },
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focus)
+                .testTag("chat-input"),
+            minLines = 1,
+            maxLines = 4,
+            textStyle = AppText.body.copy(fontSize = 15.sp),
+            cursorBrush = SolidColor(AppColors.amber),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Send,
+            ),
+            keyboardActions = KeyboardActions(onSend = { send() }),
+            decorationBox = { inner ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .background(AppColors.surface, shape)
+                        .border(AppSizes.borderWidth, AppColors.line, shape)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (text.isEmpty()) {
+                        Text(text = "Message Hermes", style = AppText.inputHint)
+                    }
+                    inner()
+                }
+            },
+        )
+        Spacer(Modifier.width(10.dp))
+        if (hasText) {
+            CircleIconButton(
+                icon = AppIcons.send(),
+                semanticLabel = "Send message",
+                size = 48.dp,
+                background = AppColors.amber,
+                iconColor = AppColors.onAmber,
+                bordered = false,
+                onPressed = { send() },
+                modifier = Modifier.testTag("chat-send"),
+            )
+        } else {
+            CircleIconButton(
+                icon = AppIcons.mic(),
+                semanticLabel = "Switch to voice",
+                size = 48.dp,
+                background = AppColors.amber,
+                iconColor = AppColors.onAmber,
+                bordered = false,
+                onPressed = onVoice,
+                modifier = Modifier.testTag("chat-voice"),
+            )
+        }
+    }
+}
