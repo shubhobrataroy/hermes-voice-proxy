@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -41,6 +42,9 @@ internal sealed interface SttErrorOutcome {
 }
 
 private const val PERMISSION_MESSAGE = "Microphone permission is needed to listen."
+
+/** Shortest pause between the end of one utterance and starting the next. */
+private const val RESTART_GAP_MS = 400L
 
 internal fun sttErrorName(code: Int): String = when (code) {
     SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "error_network_timeout"
@@ -106,6 +110,8 @@ class AndroidSpeechToText(
 
     // Main thread only.
     private var active: Session? = null
+    private var shared: SpeechRecognizer? = null
+    private var lastEndedAt = 0L
 
     override val id: String get() = "system"
 
@@ -131,13 +137,7 @@ class AndroidSpeechToText(
         }
 
         val recognizer = try {
-            if (preferOnDevice && Build.VERSION.SDK_INT >= 33 &&
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-            ) {
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            } else {
-                SpeechRecognizer.createSpeechRecognizer(context)
-            }
+            recognizer()
         } catch (e: Exception) {
             throw SpeechEngineException("Listening failed: $e")
         }
@@ -146,18 +146,25 @@ class AndroidSpeechToText(
         var doneJob: Job? = null
         var finished = false
 
-        fun finish(text: String) {
-            if (finished) return
+        // The recogniser has stopped by itself. Recorded here, not when the flow is torn down:
+        // the collector may start the next listen before this flow's clean-up has run.
+        fun ended() {
             finished = true
             doneJob?.cancel()
+            lastEndedAt = SystemClock.elapsedRealtime()
+            if (active === session) active = null
+        }
+
+        fun finish(text: String) {
+            if (finished) return
+            ended()
             trySend(SttFinal(text))
             close()
         }
 
         fun fail(e: SpeechEngineException) {
             if (finished) return
-            finished = true
-            doneJob?.cancel()
+            ended()
             close(e)
         }
 
@@ -201,6 +208,12 @@ class AndroidSpeechToText(
             }
         })
 
+        // The recognition service needs a moment to wind down the utterance before; started
+        // straight after one ended (a quiet timeout followed by a hands-free retry), it fails
+        // at once with a language error.
+        val sinceLast = SystemClock.elapsedRealtime() - lastEndedAt
+        if (sinceLast < RESTART_GAP_MS) delay(RESTART_GAP_MS - sinceLast)
+
         try {
             recognizer.startListening(recognizerIntent(locale))
         } catch (e: Exception) {
@@ -217,13 +230,35 @@ class AndroidSpeechToText(
             capJob.cancel()
             doneJob?.cancel()
             if (active === session) active = null
-            try {
-                recognizer.cancel()
-            } catch (_: Exception) {
+            // Only an utterance cut short still has the recogniser running. One that ended by
+            // itself must not be cancelled here: the recogniser is shared, and by now it may
+            // already be listening for the next utterance.
+            if (!finished) {
+                finished = true
+                try {
+                    recognizer.cancel()
+                } catch (_: Exception) {
+                }
+                lastEndedAt = SystemClock.elapsedRealtime()
             }
-            recognizer.destroy()
         }
     }.flowOn(Dispatchers.Main.immediate)
+
+    /**
+     * The one recogniser this engine keeps for its whole life. Destroying it after each
+     * utterance and creating another for the next unbinds and rebinds the recognition service
+     * back to back, and the late unbind then cancels the listen that has just started.
+     */
+    private fun recognizer(): SpeechRecognizer =
+        shared ?: (
+            if (preferOnDevice && Build.VERSION.SDK_INT >= 33 &&
+                SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+            ) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            }
+            ).also { shared = it }
 
     private fun firstResult(bundle: Bundle?): String? =
         bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -242,7 +277,8 @@ class AndroidSpeechToText(
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag)
             }
-            val silence = pauseFor.inWholeMilliseconds
+            // The recogniser reads these as Int and silently ignores a Long.
+            val silence = pauseFor.inWholeMilliseconds.toInt()
             putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, silence)
             putExtra(
                 RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
@@ -276,5 +312,11 @@ class AndroidSpeechToText(
         }
     }
 
-    override suspend fun dispose() = cancel()
+    override suspend fun dispose() {
+        cancel()
+        withContext(Dispatchers.Main.immediate) {
+            shared?.destroy()
+            shared = null
+        }
+    }
 }
