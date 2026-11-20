@@ -26,6 +26,9 @@ import java.time.ZonedDateTime
 class PhoneSchedule private constructor(private val context: Context) : Schedule {
     private val prefs = context.getSharedPreferences("hermes_schedule", Context.MODE_PRIVATE)
 
+    /** Called after every change, on whichever thread made it. The Settings screen listens. */
+    @Volatile var onChange: (() -> Unit)? = null
+
     @Synchronized
     override fun all(): List<ScheduledItem> {
         val array = try { JSONArray(prefs.getString(KEY, "[]")) } catch (_: Exception) { JSONArray() }
@@ -94,6 +97,7 @@ class PhoneSchedule private constructor(private val context: Context) : Schedule
         val array = JSONArray()
         items.forEach { array.put(it.toJson()) }
         prefs.edit().putString(KEY, array.toString()).apply()
+        onChange?.invoke()
     }
 
     private fun arm(item: ScheduledItem) {

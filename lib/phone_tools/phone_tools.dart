@@ -115,6 +115,9 @@ class PhoneToolsStatus {
 
 /// The phone side. Every call answers with the status afterwards.
 abstract class PhoneToolsBridge {
+  /// Fires when something was scheduled, cancelled or went off on the phone.
+  Stream<void> get changes;
+
   Future<PhoneToolsStatus> status();
   Future<PhoneToolsStatus> setEnabled(bool enabled);
 
@@ -130,6 +133,9 @@ class NoPhoneTools implements PhoneToolsBridge {
   const NoPhoneTools();
 
   @override
+  Stream<void> get changes => const Stream.empty();
+
+  @override
   Future<PhoneToolsStatus> status() async => const PhoneToolsStatus();
   @override
   Future<PhoneToolsStatus> setEnabled(bool enabled) => status();
@@ -141,7 +147,17 @@ class NoPhoneTools implements PhoneToolsBridge {
 
 /// Android: talks to `McpChannel.kt`.
 class ChannelPhoneToolsBridge implements PhoneToolsBridge {
+  ChannelPhoneToolsBridge() {
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'changed') _changes.add(null);
+    });
+  }
+
   static const _channel = MethodChannel('hermes_voice/mcp');
+  final _changes = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get changes => _changes.stream;
 
   Future<PhoneToolsStatus> _call(String method, [Object? arguments]) async {
     final map = await _channel.invokeMapMethod<Object?, Object?>(
@@ -182,6 +198,11 @@ final phoneToolsControllerProvider =
 class PhoneToolsController extends Notifier<PhoneToolsStatus> {
   @override
   PhoneToolsStatus build() {
+    final changes = ref
+        .read(phoneToolsBridgeProvider)
+        .changes
+        .listen((_) => refresh());
+    ref.onDispose(changes.cancel);
     unawaited(refresh());
     return const PhoneToolsStatus();
   }
