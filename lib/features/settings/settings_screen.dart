@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,10 +8,13 @@ import '../../connection/connection_controller.dart';
 import '../../core/theme/tokens.dart';
 import '../../core/widgets/app_icons.dart';
 import '../../core/widgets/app_widgets.dart';
+import '../../phone_tools/phone_tools.dart';
 import '../../routing/app_router.dart';
 import '../../settings/app_settings.dart';
 import '../../settings/settings_controller.dart';
 import '../../voice/voice_session_controller.dart';
+
+part 'phone_tools_section.dart';
 
 /// Spoken-language choices: tag (null = auto-detect) and display name.
 const List<(String?, String)> _languages = [
@@ -156,6 +160,7 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
+                  const _PhoneToolsSection(),
                 ],
               ),
             ),

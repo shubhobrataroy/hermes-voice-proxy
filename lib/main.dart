@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -16,6 +17,7 @@ import 'connection/connection_controller.dart';
 import 'hermes/hermes_http_client.dart';
 import 'models/free_space.dart';
 import 'models/model_manager_impl.dart';
+import 'phone_tools/phone_tools.dart';
 import 'routing/app_router.dart';
 import 'settings/settings_store.dart';
 import 'voice/engines/system_speech_to_text.dart';
@@ -54,6 +56,16 @@ Future<void> main() async {
       freeSpaceProvider.overrideWithValue(() => freeSpaceOf(support)),
       systemSpeechToTextProvider.overrideWithValue(SystemSpeechToText()),
       systemTextToSpeechProvider.overrideWithValue(SystemTextToSpeech()),
+      if (Platform.isAndroid) ...[
+        phoneToolsBridgeProvider.overrideWithValue(ChannelPhoneToolsBridge()),
+        phoneToolsPermissionsProvider.overrideWithValue(() async {
+          // Reminders are notifications; and without the battery exemption
+          // Android cuts the network while the phone sleeps, so Hermes
+          // could not reach it.
+          await Permission.notification.request();
+          await Permission.ignoreBatteryOptimizations.request();
+        }),
+      ],
       wakelockProvider.overrideWithValue(
         (enable) => WakelockPlus.toggle(enable: enable),
       ),
