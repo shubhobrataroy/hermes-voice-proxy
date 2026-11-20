@@ -16,6 +16,34 @@ Android first. iOS project files exist but are untested.
 - **Models** – the Models screen is real. Downloads resume, files are checked against SHA-256, archives are unpacked, and a download can be paused or deleted. You choose the active voice and recogniser there. Model state survives a restart (`lib/models/`).
 - **Settings** – voice route (Automatic / Always on-device / Always Hermes), hands-free, keep-awake, spoken language, and the thinking narration switch.
 
+## Phone tools for Hermes (MCP)
+
+The app can run a small [MCP](https://modelcontextprotocol.io) server on the phone, so Hermes can act here. Switch on **Settings → Hermes on this phone → Alarms and reminders**; **Connect Hermes** then shows the block to add to `~/.hermes/config.yaml` (the phone's address, port 8765, and an access key), and **Scheduled** lists what is waiting, with a Cancel button for each.
+
+```yaml
+mcp_servers:
+  phone:
+    url: http://<phone-address>:8765/mcp
+    headers:
+      Authorization: "Bearer <access key>"
+```
+
+| Tool | What it does |
+| --- | --- |
+| `set_alarm` | Rings until dismissed. `time` (`HH:MM` or a date and time) or `in_minutes`, optional `label` and `repeat_days`. |
+| `set_reminder` | A notification with `message` at `time` or after `in_minutes`, optional `repeat_days`. |
+| `list_scheduled` | What is waiting, soonest first, with ids. |
+| `cancel_scheduled` | Cancels one by id. |
+| `get_phone_time` | The phone's date, time and time zone. |
+
+How it is built (`android/app/src/main/kotlin/.../mcp/`):
+
+- `HttpServer` and `McpEndpoint` speak MCP over Streamable HTTP: one JSON reply per POST, no session, bearer key on every request. `ScheduleTools` holds the tools. All three are plain JVM code with unit tests.
+- `McpService` is a foreground service, so the server stays up while the app is in the background and comes back after a restart of the phone.
+- `PhoneSchedule` keeps the alarms and reminders, arms them with `AlarmManager` and shows them as notifications. They belong to this app, not to the phone's Clock app: Android does not let a background app open Clock to set an alarm.
+
+Limits: the phone and Hermes must be on the same network, and the address in the config has to be changed if the router gives the phone a new one (a fixed address in the router avoids that). Traffic is plain HTTP, like the Hermes API itself. Android only.
+
 ## Models
 
 | Model | Kind | Size | Runtime |
@@ -46,6 +74,7 @@ lib/
   settings/       AppSettings, stores, controller
   chat/           messages, conversation controller + store
   models/         model catalogue, download / verify / unpack manager
+  phone_tools/    Dart side of the MCP server Hermes uses to set alarms and reminders
   voice/          SpeechToText / TextToSpeech interfaces, voice router,
                   session state machine, sentence splitter, thinking narrator,
                   reply voicer (spoken script, language checks)
@@ -67,6 +96,7 @@ Adding a speech model later: implement `Transcriber` (PCM in, text out) and wrap
 ```bash
 flutter analyze
 flutter test
+(cd android && ./gradlew :app:testDebugUnitTest)   # the MCP server and its tools
 GRADLE_OPTS="-Dorg.gradle.configuration-cache=false" flutter build apk --debug
 ```
 

@@ -66,4 +66,8 @@ dependencies {
     // 0.18.x changed the EngineConfig / ConversationConfig constructors it calls.
     implementation("com.google.ai.edge.litert:litert:2.3.0")
     implementation("com.google.ai.edge.litert:litert-gpu:2.3.0")
+
+    // The MCP endpoint and its tools (mcp/) are plain JVM code and are tested as such.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
 }
