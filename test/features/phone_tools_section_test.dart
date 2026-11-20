@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,6 +22,10 @@ class FakePhoneTools implements PhoneToolsBridge {
   String key = 'first-key';
   List<ScheduledItem> items;
   final List<String> calls = [];
+  final changed = StreamController<void>.broadcast();
+
+  @override
+  Stream<void> get changes => changed.stream;
 
   PhoneToolsStatus get _status => PhoneToolsStatus(
     supported: true,
@@ -208,6 +214,25 @@ void main() {
     expect(bridge.calls, ['cancel(a1)']);
     expect(find.text('Wake up'), findsNothing);
     expect(find.text('Call the bank'), findsOneWidget);
+  });
+
+  testWidgets('the count follows what Hermes does while the screen is open', (
+    t,
+  ) async {
+    final bridge = FakePhoneTools(enabled: true);
+    await _pump(t, bridge: bridge);
+    expect(find.text('Nothing yet'), findsOneWidget);
+    bridge.items.add(
+      ScheduledItem(
+        id: 'n1',
+        isAlarm: false,
+        text: 'Tea',
+        at: DateTime(2026, 11, 22, 16, 0),
+      ),
+    );
+    bridge.changed.add(null);
+    await t.pumpAndSettle();
+    expect(find.text('1 waiting'), findsOneWidget);
   });
 
   test('status reads the map the phone side sends', () {

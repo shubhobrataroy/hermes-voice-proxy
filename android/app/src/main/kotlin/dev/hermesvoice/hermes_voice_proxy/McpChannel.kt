@@ -21,6 +21,8 @@ class McpChannel(messenger: BinaryMessenger, private val context: Context) : Met
 
     init {
         channel.setMethodCallHandler(this)
+        // Hermes sets and cancels things while the screen is open; tell it to read the status again.
+        PhoneSchedule.get(context).onChange = { main.post { channel.invokeMethod("changed", null) } }
         // The user left it on: make sure it is running whenever the app is open.
         if (McpPrefs.enabled(context) && !McpService.running) McpService.start(context)
     }
@@ -71,5 +73,8 @@ class McpChannel(messenger: BinaryMessenger, private val context: Context) : Met
         )
     }
 
-    fun dispose() = channel.setMethodCallHandler(null)
+    fun dispose() {
+        PhoneSchedule.get(context).onChange = null
+        channel.setMethodCallHandler(null)
+    }
 }
