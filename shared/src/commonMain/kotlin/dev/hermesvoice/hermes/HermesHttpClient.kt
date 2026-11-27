@@ -1,6 +1,10 @@
 package dev.hermesvoice.hermes
 
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.HttpTimeoutConfig
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
 import io.ktor.client.request.prepareRequest
@@ -18,6 +22,7 @@ import io.ktor.http.content.TextContent
 import io.ktor.utils.io.readAvailable
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -41,8 +46,11 @@ import kotlinx.serialization.json.put
  * Default factory used by the app. Every [HermesHttpClient] it builds owns the
  * [HttpClient] that [httpClient] returns, so [HermesApi.close] closes it.
  */
-fun hermesApiFactory(httpClient: () -> HttpClient): HermesApiFactory =
-    { endpoint -> HermesHttpClient(endpoint, httpClient(), ownsClient = true) }
+fun hermesApiFactory(
+    httpClient: (HttpClientConfig<*>.() -> Unit) -> HttpClient,
+): HermesApiFactory = { endpoint ->
+    HermesHttpClient(endpoint, httpClient { install(HttpTimeout) }, ownsClient = true)
+}
 
 /**
  * Turns what a user typed into a base URL (`scheme://host[:port]`), or null.
@@ -106,7 +114,18 @@ class HermesHttpClient(
     private val ownsClient: Boolean = false,
     /** Timeout for connecting / receiving headers and for non-streaming GETs. */
     private val requestTimeout: Duration = REQUEST_TIMEOUT,
+    private val log: (String) -> Unit = { println("HermesConnection: $it") },
 ) : HermesApi {
+
+    private fun errorTypes(error: Throwable): String {
+        val types = mutableListOf<String>()
+        var current: Throwable? = error
+        while (current != null && types.size < 5) {
+            types.add(current::class.simpleName ?: "UnknownException")
+            current = current.cause
+        }
+        return types.joinToString(" -> ")
+    }
 
     private fun endpointUrl(path: String) = URLBuilder(endpoint.baseUrl).apply { encodedPath = path }.build()
 
@@ -119,20 +138,27 @@ class HermesHttpClient(
     // ---- non-streaming -------------------------------------------------------
 
     private suspend fun get(path: String, auth: Boolean = true): String {
+        val started = TimeSource.Monotonic.markNow()
+        log("GET $path started")
         try {
             val (status, body) = withTimeout(requestTimeout) {
                 val res = http.get(endpointUrl(path)) { headers { standard(auth, sse = false) } }
                 res.status.value to res.bodyAsText()
             }
+            log("GET $path status=$status elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
             throwIfBad(status, body)
             return body
         } catch (e: HermesException) {
+            log("GET $path failed type=${errorTypes(e)} elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
             throw e
         } catch (e: TimeoutCancellationException) {
+            log("GET $path timed out elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
             throw HermesUnreachable("Timed out connecting to the server.")
         } catch (e: CancellationException) {
+            log("GET $path cancelled elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
             throw e
         } catch (e: Exception) {
+            log("GET $path failed type=${errorTypes(e)} elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
             throw mapTransportError(e)
         }
     }
@@ -163,6 +189,8 @@ class HermesHttpClient(
         sessionId: String?,
         idleTimeout: Duration,
     ): Flow<ChatStreamEvent> = channelFlow {
+        val started = TimeSource.Monotonic.markNow()
+        log("POST /v1/chat/completions started idleTimeout=${idleTimeout.inWholeMilliseconds}ms")
         val toSend = if (!sessionId.isNullOrEmpty()) {
             // The server loads history from its own session store when the
             // header is present; send system prompts plus only the new turn.
@@ -201,6 +229,8 @@ class HermesHttpClient(
                 http.prepareRequest {
                     method = HttpMethod.Post
                     url(endpointUrl("/v1/chat/completions"))
+                    // The header watchdog and idle read timer already bound this stream.
+                    timeout { socketTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS }
                     headers {
                         standard(auth = true, sse = true)
                         if (!sessionId.isNullOrEmpty()) append(SESSION_HEADER, sessionId)
@@ -208,17 +238,23 @@ class HermesHttpClient(
                     setBody(TextContent(body, ContentType.Application.Json))
                 }.execute { response ->
                     watchdog.cancel()
+                    log("POST /v1/chat/completions status=${response.status.value} headersElapsed=${started.elapsedNow().inWholeMilliseconds}ms")
                     readResponse(response, idleTimeout) { send(it) }
                 }
             } catch (e: CancellationException) {
+                log("POST /v1/chat/completions cancelled headersTimedOut=$headersTimedOut elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
                 throw e
             } catch (e: Throwable) {
+                log("POST /v1/chat/completions failed type=${errorTypes(e)} elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
                 failure = if (e is HermesException) e else mapTransportError(e)
             }
         }
         requestJob.join()
         watchdog.cancel()
-        if (headersTimedOut) throw HermesUnreachable("Timed out connecting to the server.")
+        if (headersTimedOut) {
+            log("POST /v1/chat/completions header timeout elapsed=${started.elapsedNow().inWholeMilliseconds}ms")
+            throw HermesUnreachable("Timed out connecting to the server.")
+        }
         failure?.let { throw it }
     }
 
@@ -249,6 +285,7 @@ class HermesHttpClient(
         val handler = FrameHandler(send)
         val channel = response.bodyAsChannel()
         val buffer = ByteArray(READ_BUFFER_SIZE)
+        var bytesRead = 0L
         while (true) {
             // The idle timer restarts on every read, so any bytes at all
             // (keepalive comments, partial frames) keep the stream alive.
@@ -256,15 +293,24 @@ class HermesHttpClient(
                 withTimeoutOrNull(idleTimeout) { channel.readAvailable(buffer) }
                     ?: throw HermesTimeout()
             } catch (e: HermesException) {
+                log("chat stream read failed type=${errorTypes(e)} bytes=$bytesRead")
                 throw e
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                log("chat stream read failed type=${errorTypes(e)} bytes=$bytesRead")
                 throw mapTransportError(e)
             }
-            if (n < 0) break
+            if (n < 0) {
+                log("chat stream EOF bytes=$bytesRead sawEvent=${handler.sawEvent}")
+                break
+            }
             if (n == 0) continue
-            if (handler.feed { parser.addBytes(buffer, 0, n) }) return
+            bytesRead += n
+            if (handler.feed { parser.addBytes(buffer, 0, n) }) {
+                log("chat stream completed marker=DONE bytes=$bytesRead")
+                return
+            }
         }
         if (handler.feed { parser.close() }) return
         if (!handler.sawEvent) {

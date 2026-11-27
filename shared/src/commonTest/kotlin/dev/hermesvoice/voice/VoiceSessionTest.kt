@@ -28,6 +28,7 @@ internal class SessionRig(
     var cancelSendCount = 0
     lateinit var reply: ReplyFeed
     val phases = mutableListOf<VoicePhase>()
+    val logs = mutableListOf<String>()
 
     val session = VoiceSession(
         stt = stt,
@@ -42,6 +43,7 @@ internal class SessionRig(
         options = { VoiceSessionOptions(handsFree = handsFree, locale = "en-US") },
         describeError = { "ERR: $it" },
         timeSource = test.testScheduler.timeSource,
+        log = { logs.add(it) },
     )
 
     init {
@@ -59,6 +61,21 @@ internal class SessionRig(
 }
 
 class VoiceSessionTest {
+    @Test
+    fun recognizerClosingWithoutFinalLetsTheUserStartAgain() = runTest {
+        val r = SessionRig(this)
+        r.session.talkPressed()
+        r.stt.current!!.close()
+        r.settle()
+
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertNotNull(r.state.error)
+        assertTrue(r.logs.any { "stt closed_without_final" in it })
+        r.session.talkPressed()
+        assertEquals(2, r.stt.listenCount)
+        assertEquals(VoicePhase.listening, r.state.phase)
+    }
+
     @Test
     fun startsIdle() = runTest {
         val r = SessionRig(this)
@@ -113,6 +130,9 @@ class VoiceSessionTest {
         assertEquals(VoicePhase.listening, r.state.phase)
         assertEquals(2, r.stt.listenCount)
         assertEquals("Two items are open. The first is the changelog.", r.state.lastReplyText)
+        assertTrue(r.logs.any { "hermes first_text" in it })
+        assertTrue(r.logs.any { "tts finished" in it })
+        assertTrue(r.logs.none { "What is open?" in it || "changelog" in it })
         assertEquals(
             listOf(
                 VoicePhase.idle,
