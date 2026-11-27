@@ -56,7 +56,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
         val settingsStore = PrefsSettingsStore(platform.settings)
-        val conversationStore = PrefsConversationStore(platform.settings)
+        val conversationStore = platform.conversationStore
         val initialSettings = settingsStore.load()
         val initialConversation = conversationStore.load() ?: ConversationState()
 

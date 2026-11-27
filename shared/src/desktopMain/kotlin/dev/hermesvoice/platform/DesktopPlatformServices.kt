@@ -36,6 +36,10 @@ class DesktopPlatformServices : PlatformServices {
     override val settings: Settings =
         PreferencesSettings(Preferences.userRoot().node("dev/hermesvoice"))
 
+    override val conversationStore = desktopConversationStore(
+        settings, File(System.getProperty("user.home"), ".hermesvoice/conversation_v1.json").toPath(),
+    )
+
     // Deliberately not written to disk: a development aid should not leave the key lying
     // around in plain text, so it is asked for again on each launch.
     override val apiKeyStore: ApiKeyStore = InMemoryApiKeyStore()
