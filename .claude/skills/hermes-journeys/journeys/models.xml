@@ -1,0 +1,13 @@
+<journey name="Models tab">
+  <description>
+    The app is connected. Nothing is downloaded or deleted in this journey.
+  </description>
+  <actions>
+    <action>Tap the Models tab in the bottom bar</action>
+    <action>Verify that the screen shows free space on the phone</action>
+    <action>Verify that at least one voice is listed with its download size</action>
+    <action>Scroll down slowly to the end of the list</action>
+    <action>Verify that Gemma 4 E2B is listed with its size</action>
+    <action>Verify that LFM3 Omni is listed with its size</action>
+  </actions>
+</journey>
