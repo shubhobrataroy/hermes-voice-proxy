@@ -57,6 +57,7 @@ litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "l
 litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", version.ref = "litertLm" }
 sherpa-onnx = { module = "k2-fsa:sherpa-onnx", version.ref = "sherpaOnnx" }
 
+org-json = { module = "org.json:json", version = "20250517" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 
 [plugins]

@@ -1,6 +1,7 @@
 package dev.hermesvoice.platform
 
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -67,4 +68,7 @@ interface PlatformServices {
 
     /** Keeps the screen on while a voice session is active. */
     fun setKeepAwake(on: Boolean)
+
+    /** The MCP server through which Hermes sets alarms and reminders here, where there is one. */
+    val phoneTools: PhoneTools? get() = null
 }

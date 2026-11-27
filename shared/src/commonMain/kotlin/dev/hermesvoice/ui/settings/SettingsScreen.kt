@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.connection.ConnectionController
 import dev.hermesvoice.models.ModelSpec
+import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.settings.AppSettings
 import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.settings.VoiceRoutePreference
@@ -111,7 +112,8 @@ private val rowMinHeight = 50.dp
  * [companionSpec] is the installed model that can word spoken updates and rewrite replies (or
  * null). [modelName] resolves a catalogue id to its display name for the "On-device model" row;
  * ids it does not know show the phone's built-in names. [onChangeServer] opens Connect;
- * [onOpenModels] opens the Models tab.
+ * [onOpenModels] opens the Models tab. [phoneTools] is the phone's MCP server for Hermes; the
+ * "Hermes on this phone" section is left out where there is none.
  */
 @Composable
 fun SettingsScreen(
@@ -122,6 +124,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     modelName: (String) -> String? = { null },
     onOpenModels: () -> Unit = {},
+    phoneTools: PhoneTools? = null,
 ) {
     val current by settings.state.collectAsStateWithLifecycle()
     val conn by connection.state.collectAsStateWithLifecycle()
@@ -225,6 +228,7 @@ fun SettingsScreen(
                     onTap = { pickingLanguage = true },
                 )
             }
+            if (phoneTools != null) PhoneToolsSection(phoneTools)
         }
     }
 
@@ -303,7 +307,7 @@ private fun LanguageSheet(current: String?, onPicked: (String?) -> Unit, onDismi
 
 /** Bordered card whose children are separated by 1px lines. */
 @Composable
-private fun Group(content: @Composable () -> Unit) {
+internal fun Group(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -316,7 +320,7 @@ private fun Group(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun GroupDivider() {
+internal fun GroupDivider() {
     Box(Modifier.fillMaxWidth().height(AppSizes.borderWidth).background(AppColors.line))
 }
 
@@ -353,7 +357,7 @@ private fun RadioRow(title: String, caption: String, selected: Boolean, tag: Str
 }
 
 @Composable
-private fun SwitchRow(title: String, caption: String, value: Boolean, tag: String, onChanged: ((Boolean) -> Unit)?) {
+internal fun SwitchRow(title: String, caption: String, value: Boolean, tag: String, onChanged: ((Boolean) -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -378,7 +382,7 @@ private fun SwitchRow(title: String, caption: String, value: Boolean, tag: Strin
 }
 
 @Composable
-private fun NavRow(title: String, value: String, tag: String, onTap: () -> Unit, mono: Boolean = false) {
+internal fun NavRow(title: String, value: String, tag: String, onTap: () -> Unit, mono: Boolean = false) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

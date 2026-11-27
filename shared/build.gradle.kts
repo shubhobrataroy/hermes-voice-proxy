@@ -68,6 +68,10 @@ kotlin {
             // local AAR, so it only compiles against it; the app module packages it.
             compileOnly(files("../androidApp/libs/sbr-transcriber-litert-lm-release.aar"))
         }
+        getByName("androidHostTest").dependencies {
+            // The MCP code uses Android's org.json, which host tests only have as stubs.
+            implementation(libs.org.json)
+        }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)
         }

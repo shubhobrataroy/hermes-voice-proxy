@@ -15,6 +15,7 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 - **Languages the voice cannot read** – every voice says which languages it reads. A reply in another language is translated by the companion model into one the voice speaks; failing that, the sentence is handed to the phone's own voice in the right language; failing that, the app says the reply is on the screen instead of reading noise (`SpokenText`, `LanguageRoutingTextToSpeech`).
 - **Models** – downloads resume, files are checked against SHA-256, archives are unpacked, and a download can be paused or deleted. You choose the active voice and recogniser there. Model state survives a restart.
 - **Settings** – voice route (Automatic / Always on-device / Always Hermes), hands-free, keep-awake, spoken language, and the thinking narration switch.
+- **Phone tools** – on Android, Hermes can set alarms and reminders on the phone through a small MCP server in the app (see "Phone tools for Hermes").
 
 ## Models (Android)
 
@@ -28,6 +29,35 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 
 The phone's built-in voice and recogniser remain as no-download fallbacks. Android 12 or newer (`minSdk` 31).
 
+## Phone tools for Hermes (MCP)
+
+The app can run a small [MCP](https://modelcontextprotocol.io) server on the phone, so Hermes can act here. Switch on **Settings → Hermes on this phone → Alarms and reminders**; **Connect Hermes** then shows the block to add to `~/.hermes/config.yaml` (the phone's address, port 8765, and an access key), and **Scheduled** lists what is waiting, with a Cancel button for each.
+
+```yaml
+mcp_servers:
+  phone:
+    url: http://<phone-address>:8765/mcp
+    headers:
+      Authorization: "Bearer <access key>"
+```
+
+| Tool | What it does |
+| --- | --- |
+| `set_alarm` | Rings until dismissed. `time` (`HH:MM` or a date and time) or `in_minutes`, optional `label` and `repeat_days`. |
+| `set_reminder` | A notification with `message` at `time` or after `in_minutes`, optional `repeat_days`. |
+| `list_scheduled` | What is waiting, soonest first, with ids. |
+| `cancel_scheduled` | Cancels one by id. |
+| `get_phone_time` | The phone's date, time and time zone. |
+
+How it is built:
+
+- `PhoneTools` (`shared/src/commonMain/.../phonetools/`) is what the shared Settings screen sees: the status as a flow, the switch, a new key, cancel. A platform that has the tools returns one from `PlatformServices.phoneTools`; elsewhere the section is left out. The rest is Android code in `shared/src/androidMain/.../mcp/`, with `AndroidPhoneTools` as the bridge.
+- `HttpServer` and `McpEndpoint` speak MCP over Streamable HTTP: one JSON reply per POST, no session, bearer key on every request. `ScheduleTools` holds the tools. All three are plain JVM code with host tests.
+- `McpService` is a foreground service, so the server stays up while the app is in the background and comes back after a restart of the phone.
+- `PhoneSchedule` keeps the alarms and reminders, arms them with `AlarmManager` and shows them as notifications. They belong to this app, not to the phone's Clock app: Android does not let a background app open Clock to set an alarm.
+
+Limits: the phone and Hermes must be on the same network, and the address in the config has to be changed if the router gives the phone a new one (a fixed address in the router avoids that). Traffic is plain HTTP, like the Hermes API itself. Android only.
+
 ## Platforms
 
 | | Android | iOS | Desktop (JVM) |
@@ -36,6 +66,7 @@ The phone's built-in voice and recogniser remain as no-download fallbacks. Andro
 | Built-in voice | `TextToSpeech` | `AVSpeechSynthesizer` | `say` on macOS |
 | Built-in recogniser | `SpeechRecognizer` | `SFSpeechRecognizer` | no |
 | Downloaded models | yes | no | no |
+| Phone tools for Hermes (alarms, reminders) | yes | no | no |
 | API key storage | Android Keystore | Keychain | memory only |
 
 Desktop exists so the shared code and screens can be run and tested on a computer.
@@ -59,9 +90,10 @@ shared/                      all logic and all UI (Kotlin Multiplatform)
       engines/    PCM recogniser adapter, neural voice, Gemma and LFM3 engines, and the
                   backend interfaces each platform implements
     platform/     PlatformServices: everything the app needs from the device
+    phonetools/   the contract for the phone's MCP server (alarms and reminders for Hermes)
     ui/           theme, shared components, one package per screen
   src/commonMain/composeResources/   fonts, the sample recording
-  src/androidMain/                   Android services, sherpa-onnx, Gemma, LFM3
+  src/androidMain/                   Android services, sherpa-onnx, Gemma, LFM3, the MCP server
   src/iosMain/                       iOS services
   src/desktopMain/                   desktop services, window, hermes smoke tool
   src/commonTest/                    logic tests (run on every target)
