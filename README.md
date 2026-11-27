@@ -44,26 +44,7 @@ Attach the component to the tree rooted at `root` and include a `Text` node for 
 
 For interactive choices, the server supplies the usual `X-Hermes-Session-Id`. Tapping an eligible choice displays its label as a user turn and sends a serialized v1.0 `action` envelope in that turn's `content`, using the same session. Its fields identify the surface, source component, event, timestamp and choice context. A selection continues the conversation once. A stale or consumed choice remains readable in history.
 
-```mermaid
-sequenceDiagram
-    participant H as Hermes
-    participant C as ConversationController
-    participant D as ReplyDecoder
-    participant V as VoiceSession
-    participant U as Chat screen
-    H-->>C: Stream prose and optional fenced surface
-    C->>D: Feed text delta
-    D-->>C: Prose as it arrives
-    C-->>V: Speak or rewrite prose
-    C-->>U: Show prose
-    D-->>C: Validated surface on completion
-    C-->>U: Render information or choices
-    opt User taps a current choice
-        U->>C: Message ID and component ID
-        C->>H: User action in originating session
-        H-->>C: Next reply
-    end
-```
+[See how reply text, cards and choice actions travel between Hermes, Chat and Voice.](docs/diagrams/a2ui-replies.md)
 
 The catalog IDs identify the app's supported subsets. The message definitions come from the [A2UI v1.0 specification](https://a2ui.org/specification/v1.0-a2ui/).
 
