@@ -140,6 +140,35 @@ private suspend fun awaitTrue(what: String, cond: () -> Boolean) {
 }
 
 class HermesHttpClientTest {
+    @Test
+    fun diagnosticsIdentifyFailuresWithoutExposingSecrets() = runTest {
+        val logs = mutableListOf<String>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { throw IOException("secret private-message") }
+        }))
+        val client = HermesHttpClient(ep(), http, log = logs::add)
+        try { client.health() } catch (_: HermesUnreachable) { }
+        assertTrue(logs.any { it.contains("/health") && it.contains("IOException") })
+        assertTrue(logs.none { it.contains("secret") || it.contains("private-message") })
+        http.close()
+    }
+
+    @Test
+    fun diagnosticsReportStreamTerminationWithoutLoggingMessages() = runTest {
+        val logs = mutableListOf<String>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { sse("data: [DONE]\n\n") }
+        }))
+        val client = HermesHttpClient(ep(), http, log = { logs.add(it) })
+        client.streamChat(listOf(ChatTurnMessage("user", "private-message"))).toList()
+        assertTrue(logs.any { it.contains("status=200") })
+        assertTrue(logs.any { it.contains("marker=DONE") })
+        assertTrue(logs.none { it.contains("secret") || it.contains("private-message") })
+        http.close()
+    }
+
     // ---- normalizeServerUrl ------------------------------------------------
 
     @Test
@@ -545,7 +574,9 @@ class HermesHttpClientTest {
         HermesHttpClient(ep(), owned, ownsClient = true).close()
         assertFalse(owned.isActive)
         val built = mutableListOf<HttpClient>()
-        val api = hermesApiFactory { HttpClient(MockEngine { jsonResp(200, "{}") }).also { built.add(it) } }(ep())
+        val api = hermesApiFactory { configure ->
+            HttpClient(MockEngine { jsonResp(200, "{}") }, configure).also { built.add(it) }
+        }(ep())
         api.close()
         assertEquals(1, built.size)
         assertFalse(built.single().isActive)

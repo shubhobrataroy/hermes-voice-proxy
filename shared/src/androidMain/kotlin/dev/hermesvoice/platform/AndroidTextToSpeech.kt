@@ -100,7 +100,9 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
     }
 
     private val listener = object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String?) = Unit
+        override fun onStart(utteranceId: String?) {
+            println("HermesVoice: android_tts playback_started")
+        }
 
         override fun onDone(utteranceId: String?) = complete(utteranceId)
 
@@ -112,10 +114,10 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
             SpeechEngineException("Speech output failed: error"),
         )
 
-        override fun onError(utteranceId: String?, errorCode: Int) = completeWithError(
-            utteranceId,
-            SpeechEngineException("Speech output failed: $errorCode"),
-        )
+        override fun onError(utteranceId: String?, errorCode: Int) {
+            println("HermesVoice: android_tts error code=$errorCode")
+            completeWithError(utteranceId, SpeechEngineException("Speech output failed: $errorCode"))
+        }
     }
 
     override suspend fun speak(text: String, locale: String?) {

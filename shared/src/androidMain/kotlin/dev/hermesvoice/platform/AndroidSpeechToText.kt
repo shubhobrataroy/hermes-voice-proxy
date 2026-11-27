@@ -18,10 +18,12 @@ import dev.hermesvoice.voice.SttLevel
 import dev.hermesvoice.voice.SttPartial
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -155,10 +157,11 @@ class AndroidSpeechToText(
             if (active === session) active = null
         }
 
-        fun finish(text: String) {
+        fun finish(text: String, source: String) {
             if (finished) return
             ended()
-            trySend(SttFinal(text))
+            val queued = trySend(SttFinal(text)).isSuccess
+            println("HermesVoice: android_stt final source=$source empty=${text.isBlank()} queued=$queued")
             close()
         }
 
@@ -169,8 +172,12 @@ class AndroidSpeechToText(
         }
 
         recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (!finished) println("HermesVoice: android_stt ready")
+            }
+            override fun onBeginningOfSpeech() {
+                if (!finished) println("HermesVoice: android_stt speech_detected")
+            }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
 
@@ -183,7 +190,7 @@ class AndroidSpeechToText(
                 if (finished || doneJob != null) return
                 doneJob = launch {
                     delay(250.milliseconds)
-                    finish(session.lastWords)
+                    finish(session.lastWords, source = "partial_after_end_of_speech")
                 }
             }
 
@@ -197,12 +204,15 @@ class AndroidSpeechToText(
             override fun onResults(results: Bundle?) {
                 val text = firstResult(results) ?: session.lastWords
                 session.lastWords = text
-                finish(text)
+                finish(text, source = "results")
             }
 
             override fun onError(error: Int) {
-                when (val outcome = sttErrorOutcome(sttErrorName(error))) {
-                    SttErrorOutcome.EmptyFinal -> finish(session.lastWords)
+                if (finished) return
+                val name = sttErrorName(error)
+                println("HermesVoice: android_stt error code=$error name=$name")
+                when (val outcome = sttErrorOutcome(name)) {
+                    SttErrorOutcome.EmptyFinal -> finish(session.lastWords, source = name)
                     is SttErrorOutcome.Failure -> fail(outcome.exception)
                 }
             }
@@ -223,7 +233,10 @@ class AndroidSpeechToText(
         // Hard cap on one utterance; the recogniser then answers with its final result.
         val capJob = launch {
             delay(listenFor)
-            if (!finished) recognizer.stopListening()
+            if (!finished) {
+                println("HermesVoice: android_stt listen_limit")
+                recognizer.stopListening()
+            }
         }
 
         awaitClose {
@@ -242,7 +255,10 @@ class AndroidSpeechToText(
                 lastEndedAt = SystemClock.elapsedRealtime()
             }
         }
-    }.flowOn(Dispatchers.Main.immediate)
+        // RMS and partial updates can be dropped under load. Keep the final event
+        // even if the collector has not drained those updates yet.
+    }.buffer(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+        .flowOn(Dispatchers.Main.immediate)
 
     /**
      * The one recogniser this engine keeps for its whole life. Destroying it after each

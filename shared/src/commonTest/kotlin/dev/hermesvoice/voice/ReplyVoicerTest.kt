@@ -186,7 +186,8 @@ class ReplyVoicerScriptTest {
         assertEquals(listOf("Sure, it's ten past four."), out)
         assertEquals(1, model.requests.size)
         assertContains(model.requests.single().system, "warm, caring friend")
-        assertContains(logs.single(), "script: Sure, it's ten past four.")
+        assertContains(logs.single(), "rewrite completed")
+        assertTrue(logs.none { "ten past four" in it })
     }
 
     @Test

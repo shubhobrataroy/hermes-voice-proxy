@@ -55,6 +55,7 @@ class ConnectionController(
     private val apiKeys: ApiKeyStore,
     private val apiFactory: HermesApiFactory,
 ) {
+    private fun log(message: String) = println("HermesConnection: $message")
     private var generation = 0
 
     private val _state = MutableStateFlow(ServerConnectionState(serverUrl = settings.state.value.serverUrl))
@@ -81,6 +82,7 @@ class ConnectionController(
     }
 
     fun disconnect() {
+        log("connection explicitly disconnected")
         generation++
         _activeEndpoint.value = null
         _activeCapabilities.value = null
@@ -93,6 +95,7 @@ class ConnectionController(
 
         val base = normalizeServerUrl(url)
         if (base == null) {
+            log("connection rejected invalid server address")
             _state.value = ServerConnectionState(
                 status = ConnectionStatus.failed,
                 serverUrl = _state.value.serverUrl,
@@ -113,13 +116,18 @@ class ConnectionController(
         var authorized: Boolean? = null
         var caps: HermesCapabilities? = null
         var error: String? = null
+        var stage = "health"
+        log("connection check started")
         try {
             api.health()
             reachable = true
+            stage = "authentication"
             api.checkAuth()
             authorized = true
+            stage = "capabilities"
             caps = api.capabilities()
         } catch (e: CancellationException) {
+            log("connection check cancelled stage=$stage")
             throw e
         } catch (_: HermesUnauthorized) {
             authorized = false
@@ -148,9 +156,12 @@ class ConnectionController(
             api.close()
         }
 
+        if (caps == null) log("connection check failed stage=$stage reachable=$reachable authorized=$authorized")
+
         if (stale()) return false
 
         if (caps != null) {
+            log("connection check succeeded")
             settings.update { it.copy(serverUrl = base) }
             apiKeys.write(key.ifEmpty { null })
             if (stale()) return false
@@ -184,6 +195,7 @@ class ConnectionController(
     private fun dropEndpointIfSameServer(tested: String) {
         val active = _activeEndpoint.value ?: return
         if (active.baseUrl == tested) {
+            log("active endpoint cleared after failed connection check")
             _activeEndpoint.value = null
             _activeCapabilities.value = null
         }

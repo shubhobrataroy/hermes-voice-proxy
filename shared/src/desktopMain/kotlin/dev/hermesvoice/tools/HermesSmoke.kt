@@ -10,7 +10,7 @@ import dev.hermesvoice.hermes.ChatToolProgress
 import dev.hermesvoice.hermes.ChatTurnMessage
 import dev.hermesvoice.hermes.HermesEndpoint
 import dev.hermesvoice.hermes.HermesException
-import dev.hermesvoice.hermes.HermesHttpClient
+import dev.hermesvoice.hermes.hermesApiFactory
 import dev.hermesvoice.hermes.normalizeServerUrl
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -34,8 +34,9 @@ fun main(args: Array<String>) {
         exitProcess(64)
     }
     val key = System.getenv("HERMES_API_KEY")
-    val http = HttpClient(OkHttp)
-    val api = HermesHttpClient(HermesEndpoint(baseUrl = base, apiKey = key), http, ownsClient = true)
+    val api = hermesApiFactory { configure -> HttpClient(OkHttp, configure) }(
+        HermesEndpoint(baseUrl = base, apiKey = key),
+    )
     val start = TimeSource.Monotonic.markNow()
 
     fun t(): String {
