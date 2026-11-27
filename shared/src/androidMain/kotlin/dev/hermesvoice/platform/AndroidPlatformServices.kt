@@ -65,6 +65,8 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     override val lfm3: Lfm3Backend = AndroidLfm3Backend(Lfm3Bridge(app))
     override val runsModels: Boolean = true
 
+    override val platformName: String = "Android"
+
     private var micPermission: MicPermissionRequester? = null
     private var keepAwake: KeepAwake? = null
     private var wantAwake = false

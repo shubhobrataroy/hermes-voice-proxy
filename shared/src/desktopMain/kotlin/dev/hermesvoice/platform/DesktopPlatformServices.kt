@@ -71,6 +71,8 @@ class DesktopPlatformServices : PlatformServices {
     override val lfm3: Lfm3Backend = UnsupportedLfm3Backend
     override val runsModels: Boolean = false
 
+    override val platformName: String = "desktop"
+
     override suspend fun requestMicPermission(): Boolean = false
 
     override fun setKeepAwake(on: Boolean) {}
