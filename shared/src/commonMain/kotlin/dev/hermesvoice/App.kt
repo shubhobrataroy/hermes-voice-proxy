@@ -92,12 +92,20 @@ private fun VoiceTab(graph: AppGraph) {
 private fun ChatTab(graph: AppGraph) {
     val session by graph.voice.state.collectAsStateWithLifecycle()
     val navigator = LocalAppNavigator.current
+    val endpoint by graph.connection.activeEndpoint.collectAsStateWithLifecycle()
     ChatScreen(
         conversation = graph.conversation,
         onPlayAgain = { text -> graph.scope.launch { graph.voice.speakOnce(text) } },
         speaking = session.phase == VoicePhase.speaking,
         onStopSpeaking = { graph.scope.launch { graph.voice.end() } },
         onOpenVoice = navigator.openVoice,
+        choicesAvailable = session.phase == VoicePhase.idle,
+        activeEndpoint = endpoint?.baseUrl,
+        onChoice = { messageId, componentId ->
+            if (graph.voice.state.value.phase == VoicePhase.idle) {
+                graph.conversation.selectReplyChoice(messageId, componentId)
+            }
+        },
     )
 }
 
