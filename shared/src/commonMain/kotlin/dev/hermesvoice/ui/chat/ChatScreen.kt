@@ -353,7 +353,9 @@ private fun AssistantMessage(
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val hasText = message.text.isNotEmpty()
+    // Models often open a reply with blank lines, which would show as empty space in the card.
+    val reply = message.text.trim()
+    val hasText = reply.isNotEmpty()
     val pending = message.status == MessageStatus.pending
     val shape = RoundedCornerShape(
         topStart = AppRadius.bubble,
@@ -382,7 +384,7 @@ private fun AssistantMessage(
                         Spacer(Modifier.height(4.dp))
                         SelectionContainer {
                             Text(
-                                text = message.text,
+                                text = reply,
                                 style = AppText.body.copy(lineHeight = AppTypeScale.body * 1.5f),
                             )
                         }
