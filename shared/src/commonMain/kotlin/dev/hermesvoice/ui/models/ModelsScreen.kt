@@ -1,5 +1,22 @@
 package dev.hermesvoice.ui.models
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import dev.hermesvoice.ui.components.AppIconView
+import dev.hermesvoice.ui.components.AppIcons
+import dev.hermesvoice.ui.components.cardShadow
+import dev.hermesvoice.ui.theme.AppBrushes
+import dev.hermesvoice.ui.theme.AppIconStroke
+import dev.hermesvoice.ui.theme.AppRadius
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -70,6 +87,7 @@ private val SECTION_GAP = 18.dp
  *   (`Lfm3Speed.read(...)?.rtf`). Called again after each speed test.
  * @param lfm3Benchmark runs the LFM3 voice speed test and returns its raw result map (keys
  *   `gpu16`, `cpu`, `chosen`). Replaces `lfm3VoiceBenchmarkProvider`.
+ * @param onFindModel opens "Find the right model"; null hides its card.
  */
 @Composable
 fun ModelsScreen(
@@ -82,6 +100,7 @@ fun ModelsScreen(
     lfm3FirstSoundMs: () -> Double? = { null },
     lfm3VoiceReady: () -> Boolean = { false },
     lfm3SpeedRtf: suspend () -> Double? = { null },
+    onFindModel: (() -> Unit)? = null,
     lfm3Benchmark: suspend () -> Map<String, Any?> = {
         throw IllegalStateException("LFM3 Omni is not fully downloaded.")
     },
@@ -226,6 +245,10 @@ fun ModelsScreen(
                 modifier = Modifier.testTag("free-space"),
             )
         }
+        if (onFindModel != null) {
+            Spacer(Modifier.height(SECTION_GAP))
+            FindModelCard(onFindModel)
+        }
         if (hasOmni) {
             // LFM3 Omni's two parts are listed with the other voices and recognisers, so its
             // voice can be picked on its own; the card here picks both.
@@ -344,5 +367,40 @@ fun ModelsScreen(
                 TextButton(onClick = { testName = null }) { Text("Close") }
             },
         )
+    }
+}
+
+/** The way into "Find the right model", at the top of the list. */
+@Composable
+private fun FindModelCard(onClick: () -> Unit) {
+    val shape = RoundedCornerShape(AppRadius.cardSmall)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardShadow(shape)
+            .background(AppColors.surface, shape)
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("find-model"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(40.dp).background(AppBrushes.accent, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIconView(AppIcons.spark(filled = true), size = 18.dp, color = AppColors.onPrimary)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Not sure which to pick?", style = AppText.title)
+            Text("Answer three questions and get a match for this phone.", style = AppText.caption)
+        }
+        Spacer(Modifier.width(8.dp))
+        AppIconView(AppIcons.chevronRight(AppIconStroke.bold), size = 18.dp, color = AppColors.onAccentSoft)
     }
 }

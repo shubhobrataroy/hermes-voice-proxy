@@ -15,6 +15,9 @@ import dev.hermesvoice.nav.LocalAppNavigator
 import dev.hermesvoice.resources.Res
 import dev.hermesvoice.ui.chat.ChatScreen
 import dev.hermesvoice.ui.connect.ConnectScreen
+import dev.hermesvoice.ui.finder.FinderDeps
+import dev.hermesvoice.ui.finder.FinderRoute
+import dev.hermesvoice.ui.finder.FinderSession
 import dev.hermesvoice.ui.models.ModelsScreen
 import dev.hermesvoice.ui.settings.SettingsScreen
 import dev.hermesvoice.ui.theme.AppTheme
@@ -39,6 +42,21 @@ fun App(loader: AppGraphLoader) {
 
 @Composable
 private fun AppContent(graph: AppGraph) {
+    // Kept above the journey's steps, so going back and forth keeps the answers.
+    val finderSession = remember(graph) { FinderSession() }
+    val finderDeps = remember(graph) {
+        FinderDeps(
+            manager = graph.models,
+            settings = graph.settings,
+            device = graph.platform.deviceProfile,
+            freeSpace = graph.platform::freeSpaceBytes,
+            runsModels = graph.platform.runsModels,
+            recogniserTest = { spec, dir ->
+                graph.engines.recogniserTest(spec, dir, Res.readBytes("files/sample_en.wav"))
+            },
+            launch = { work -> graph.scope.launch { work() } },
+        )
+    }
     AppNav(
         startConnected = graph.startConnected,
         connect = { onConnected, onChooseModels ->
@@ -48,6 +66,7 @@ private fun AppContent(graph: AppGraph) {
         chat = { ChatTab(graph) },
         models = { ModelsTab(graph) },
         settings = { onChangeServer, onOpenModels -> SettingsTab(graph, onChangeServer, onOpenModels) },
+        finder = { key, navigator -> FinderRoute(key, navigator, finderSession, finderDeps) },
     )
 }
 
@@ -84,7 +103,9 @@ private fun ChatTab(graph: AppGraph) {
 
 @Composable
 private fun ModelsTab(graph: AppGraph) {
+    val navigator = LocalAppNavigator.current
     ModelsScreen(
+        onFindModel = navigator.openFinder,
         manager = graph.models,
         settings = graph.settings,
         freeSpace = graph.platform::freeSpaceBytes,

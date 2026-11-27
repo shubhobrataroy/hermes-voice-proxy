@@ -2,6 +2,7 @@ package dev.hermesvoice.platform
 
 import com.russhwolf.settings.Settings
 import dev.hermesvoice.phonetools.PhoneTools
+import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -71,4 +72,7 @@ interface PlatformServices {
 
     /** The MCP server through which Hermes sets alarms and reminders here, where there is one. */
     val phoneTools: PhoneTools? get() = null
+
+    /** What the app can read about this device, for "Find the right model". */
+    val deviceProfile: DeviceProfile get() = DeviceProfile()
 }
