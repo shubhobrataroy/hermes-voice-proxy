@@ -1,0 +1,101 @@
+package dev.hermesvoice.platform
+
+import android.content.Context
+import androidx.activity.ComponentActivity
+import com.russhwolf.settings.Settings
+import com.russhwolf.settings.SharedPreferencesSettings
+import dev.hermesvoice.audio.AudioTrackPcmPlayer
+import dev.hermesvoice.gemma.GemmaEngine
+import dev.hermesvoice.lfm3.Lfm3Bridge
+import dev.hermesvoice.mcp.AndroidPhoneTools
+import dev.hermesvoice.phonetools.PhoneTools
+import dev.hermesvoice.settings.ApiKeyStore
+import dev.hermesvoice.voice.SpeechToText
+import dev.hermesvoice.voice.TextToSpeech
+import dev.hermesvoice.voice.audio.MicSource
+import dev.hermesvoice.voice.engines.GemmaBackend
+import dev.hermesvoice.voice.engines.Lfm3Backend
+import dev.hermesvoice.voice.engines.PcmPlayer
+import dev.hermesvoice.voice.engines.SherpaBackend
+import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
+import io.ktor.client.engine.okhttp.OkHttp
+import java.io.File
+import okio.FileSystem
+import okio.Path
+import okio.Path.Companion.toOkioPath
+
+/**
+ * Android's [PlatformServices]. One per process: it owns the native engines, which must not
+ * be loaded twice. The Activity attaches itself for the two things that need a window
+ * ([requestMicPermission], [setKeepAwake]) and detaches when it is destroyed.
+ */
+class AndroidPlatformServices(context: Context) : PlatformServices {
+    private val app: Context = context.applicationContext
+
+    override val settings: Settings = run {
+        val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+        // Someone updating from the Flutter build keeps their settings and chat history.
+        migrateFlutterPreferences(app, prefs)
+        SharedPreferencesSettings(prefs)
+    }
+
+    override val apiKeyStore: ApiKeyStore = KeystoreApiKeyStore(app)
+
+    override val fileSystem: FileSystem = FileSystem.SYSTEM
+
+    // The same folder the Flutter build used, so models downloaded there are found again.
+    private val modelsDir = File(app.filesDir, "models").apply { mkdirs() }
+    override val modelsRoot: Path = modelsDir.toOkioPath()
+
+    override fun freeSpaceBytes(): Long? = freeSpaceBytes(modelsDir)
+
+    override val archiveExtractor: ArchiveExtractor = AndroidArchiveExtractor()
+
+    override fun httpClient(configure: HttpClientConfig<*>.() -> Unit): HttpClient =
+        HttpClient(OkHttp) { configure() }
+
+    override val systemSpeechToText: SpeechToText = AndroidSpeechToText(app)
+    override val systemTextToSpeech: TextToSpeech = AndroidTextToSpeech(app)
+    override val micSource: MicSource = AudioRecordMicSource(app)
+
+    private val audioTrack = AudioTrackPcmPlayer()
+    override val pcmPlayer: PcmPlayer = AndroidPcmPlayer(audioTrack)
+
+    override val sherpa: SherpaBackend = AndroidSherpaBackend()
+    override val gemma: GemmaBackend = AndroidGemmaBackend(GemmaEngine(app))
+    override val lfm3: Lfm3Backend = AndroidLfm3Backend(Lfm3Bridge(app))
+    override val runsModels: Boolean = true
+
+    private val androidPhoneTools = AndroidPhoneTools(app)
+    override val phoneTools: PhoneTools = androidPhoneTools
+
+    private var micPermission: MicPermissionRequester? = null
+    private var keepAwake: KeepAwake? = null
+    private var wantAwake = false
+
+    /** Call from `Activity.onCreate`, before the activity is started. */
+    fun attach(activity: ComponentActivity) {
+        micPermission = MicPermissionRequester(activity)
+        keepAwake = KeepAwake(activity).also { it.set(wantAwake) }
+        androidPhoneTools.attach(activity)
+    }
+
+    /** Call from `Activity.onDestroy`. */
+    fun detach() {
+        micPermission = null
+        keepAwake = null
+        androidPhoneTools.detach()
+    }
+
+    override suspend fun requestMicPermission(): Boolean = micPermission?.request() ?: false
+
+    override fun setKeepAwake(on: Boolean) {
+        wantAwake = on
+        keepAwake?.set(on)
+    }
+
+    private companion object {
+        const val PREFS_FILE = "hermes_voice"
+    }
+}
