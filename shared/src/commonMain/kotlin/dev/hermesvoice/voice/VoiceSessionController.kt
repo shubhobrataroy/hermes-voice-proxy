@@ -83,6 +83,7 @@ class VoiceSessionController(
         .stateIn(scope, SharingStarted.Eagerly, currentRoute())
 
     private var built: Built
+    private var sessionNumber = 0
     private var keepAwakeHeld = false
 
     private var companionKey: Triple<Boolean, String?, String?>? = null
@@ -109,10 +110,12 @@ class VoiceSessionController(
     /** The big talk button. */
     suspend fun talkPressed() {
         if (!voiceAvailable && !_state.value.active) {
+            log("start_blocked route=${currentRoute()}")
             _state.value = _state.value.copy(error = routeUnavailableMessage())
             return
         }
         if (!_state.value.active && !requestMicPermission()) {
+            log("start_blocked microphone_permission=denied")
             _state.value = _state.value.copy(error = MIC_PERMISSION_MESSAGE)
             return
         }
@@ -180,6 +183,7 @@ class VoiceSessionController(
 
     private fun rebuild(next: Selection) {
         val old = built
+        log("session=$sessionNumber rebuild active=${old.session.state.value.active}")
         release(old)
         built = build(next)
         _state.value = built.session.state.value
@@ -193,6 +197,9 @@ class VoiceSessionController(
         val stt = engines.speechToText(selection.sttId)
         val chosenTts = engines.textToSpeech(selection.ttsId)
         val tts = engines.voiceOutput(chosenTts)
+        val number = ++sessionNumber
+        val sessionLog: (String) -> Unit = { log("session=$number $it") }
+        sessionLog("engines stt=${stt.id} tts=${tts.id}")
         val session = VoiceSession(
             stt = stt,
             tts = tts,
@@ -213,7 +220,7 @@ class VoiceSessionController(
             describeError = ::describeVoiceError,
             activity = conversation.activity,
             voicer = ReplyVoicer(
-                log = log,
+                log = sessionLog,
                 companion = { currentCompanion() },
                 profile = {
                     VoiceProfile(
@@ -224,6 +231,7 @@ class VoiceSessionController(
             ),
             localAnswer = LocalAnswers(api = api).let { answers -> { text: String -> answers.match(text) } },
             timeSource = timeSource,
+            log = sessionLog,
         )
         val forwarder = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             session.state.collect { s ->
