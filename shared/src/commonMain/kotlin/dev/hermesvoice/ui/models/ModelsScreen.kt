@@ -1,6 +1,16 @@
 package dev.hermesvoice.ui.models
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import dev.hermesvoice.ui.theme.AppSizes
+import dev.hermesvoice.voice.effectiveVoiceName
+import kotlin.math.roundToLong
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -44,7 +54,6 @@ import dev.hermesvoice.models.ModelIds
 import dev.hermesvoice.models.ModelKind
 import dev.hermesvoice.models.ModelManager
 import dev.hermesvoice.models.ModelPhase
-import dev.hermesvoice.models.ModelRuntime
 import dev.hermesvoice.models.ModelSpec
 import dev.hermesvoice.models.ModelStatus
 import dev.hermesvoice.settings.SettingsController
@@ -57,8 +66,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-private const val PREVIEW_LINE = "Hello. This is how I will sound when I read replies to you."
-
 private val OMNI_IDS = listOf(ModelIds.lfm3Omni, ModelIds.lfm3OmniVoice)
 
 /** A free-space figure at or above 1 PiB is a sentinel for "unknown". */
@@ -70,24 +77,17 @@ private val CARD_GAP = 10.dp
 private val SECTION_GAP = 18.dp
 
 /**
- * On-device voice models: choose, download, pause, delete.
+ * On-device voice models: download, pause, delete, and choose the recogniser. The voice is
+ * chosen on the voice picker; here a summary card opens it ([onOpenVoicePicker]) and the
+ * voice models are listed for download and delete only.
  *
  * @param manager the model manager; its [ModelManager.statuses] drive every card.
  * @param settings written when a voice or recogniser is chosen or its model deleted.
  * @param freeSpace free bytes on the phone, or null when unknown (the line is then hidden).
  * @param recogniserTest transcribes a short sample with the given installed recogniser
  *   (spec, installed folder) and returns the report text.
- * @param speakPreview speaks one line aloud with the active voice.
- * @param lfm3FirstSoundMs milliseconds to first sound of the last spoken line when the
- *   active voice is LFM3 Omni, else null.
- * @param lfm3VoiceReady whether the LFM3 voice files are fully installed, so its speed panel
- *   can be shown. Replaces `lfm3VoicePaths(manager) != null`.
- * @param lfm3SpeedRtf the measured real-time factor of the LFM3 voice (seconds of work per
- *   second of speech), or null when never measured. Replaces `lfm3SpeedProvider`
- *   (`Lfm3Speed.read(...)?.rtf`). Called again after each speed test.
- * @param lfm3Benchmark runs the LFM3 voice speed test and returns its raw result map (keys
- *   `gpu16`, `cpu`, `chosen`). Replaces `lfm3VoiceBenchmarkProvider`.
  * @param onFindModel opens "Find the right model"; null hides its card.
+ * @param onOpenVoicePicker opens "How Hermes sounds", where the voice is chosen.
  */
 @Composable
 fun ModelsScreen(
@@ -96,14 +96,8 @@ fun ModelsScreen(
     freeSpace: () -> Long?,
     recogniserTest: suspend (ModelSpec, String) -> String,
     modifier: Modifier = Modifier,
-    speakPreview: suspend (String) -> Unit = {},
-    lfm3FirstSoundMs: () -> Double? = { null },
-    lfm3VoiceReady: () -> Boolean = { false },
-    lfm3SpeedRtf: suspend () -> Double? = { null },
     onFindModel: (() -> Unit)? = null,
-    lfm3Benchmark: suspend () -> Map<String, Any?> = {
-        throw IllegalStateException("LFM3 Omni is not fully downloaded.")
-    },
+    onOpenVoicePicker: () -> Unit = {},
 ) {
     val statuses by manager.statuses.collectAsStateWithLifecycle()
     val current by settings.state.collectAsStateWithLifecycle()
@@ -113,7 +107,6 @@ fun ModelsScreen(
     var testName by remember { mutableStateOf<String?>(null) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testJob by remember { mutableStateOf<Job?>(null) }
-    var previewNote by remember { mutableStateOf<String?>(null) }
 
     val omniSpecs = OMNI_IDS.mapNotNull { manager.spec(it) }
     val hasOmni = omniSpecs.size == OMNI_IDS.size
@@ -123,7 +116,6 @@ fun ModelsScreen(
     fun installed(id: String?) = id != null && st(id).phase == ModelPhase.installed
 
     val free = freeSpace()?.takeIf { it < UNKNOWN_FREE_SPACE }
-    val ttsBuiltIn = !installed(current.ttsModelId)
     val sttBuiltIn = !installed(current.sttModelId)
 
     fun blockedReason(m: ModelSpec): String? {
@@ -178,15 +170,6 @@ fun ModelsScreen(
         }
     }
 
-    fun preview(m: ModelSpec) {
-        scope.launch {
-            speakPreview(PREVIEW_LINE)
-            if (m.runtime != ModelRuntime.litertLfm3Voice) return@launch
-            val ms = lfm3FirstSoundMs() ?: return@launch
-            previewNote = "First sound after ${fixed(ms / 1000, 1)} s."
-        }
-    }
-
     @Composable
     fun Card(m: ModelSpec, selectedId: String?) {
         ModelCard(
@@ -206,20 +189,8 @@ fun ModelsScreen(
             onDownload = { download(m) },
             onPause = { scope.launch { manager.cancel(m.id) } },
             onDelete = { delete(m, selectedId) },
-            onPreview = { preview(m) },
+            onPreview = {},
             onTest = { test(m) },
-            footer = if (m.runtime == ModelRuntime.litertLfm3Voice && lfm3VoiceReady()) {
-                {
-                    Lfm3VoicePanel(
-                        spec = m,
-                        previewNote = previewNote,
-                        speedRtf = lfm3SpeedRtf,
-                        benchmark = lfm3Benchmark,
-                    )
-                }
-            } else {
-                null
-            },
         )
     }
 
@@ -291,16 +262,20 @@ fun ModelsScreen(
         Spacer(Modifier.height(SECTION_GAP))
         SectionLabel("How Hermes sounds")
         Spacer(Modifier.height(CARD_GAP))
-        BuiltInRow(
-            tag = "builtin-tts",
-            title = "Phone voice",
-            caption = "Built in, no download. Sounds robotic.",
-            selected = ttsBuiltIn,
-            onTap = { scope.launch { settings.update { it.copy(ttsModelId = null) } } },
+        VoiceInUseCard(
+            name = effectiveVoiceName(manager.catalog, statuses, current.ttsModelId),
+            onClick = onOpenVoicePicker,
         )
-        for (m in of(ModelKind.tts)) {
+        val voices = of(ModelKind.tts)
+        if (voices.isNotEmpty()) {
             Spacer(Modifier.height(CARD_GAP))
-            Card(m, current.ttsModelId)
+            VoiceDownloads(
+                specs = voices,
+                status = ::st,
+                onDownload = ::download,
+                onPause = { m -> scope.launch { manager.cancel(m.id) } },
+                onDelete = { m -> delete(m, current.ttsModelId) },
+            )
         }
         Spacer(Modifier.height(SECTION_GAP))
         SectionLabel("How Hermes hears you")
@@ -367,6 +342,156 @@ fun ModelsScreen(
                 TextButton(onClick = { testName = null }) { Text("Close") }
             },
         )
+    }
+}
+
+/** The voice in use, as one card that opens the voice picker. */
+@Composable
+private fun VoiceInUseCard(name: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(AppRadius.cardSmall)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardShadow(shape)
+            .background(AppColors.surface, shape)
+            .border(AppSizes.selectedBorderWidth, AppColors.device, shape)
+            .semantics(mergeDescendants = true) {}
+            .clickable(
+                role = Role.Button,
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("voice-in-use-card"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(AppSizes.circleIconButton).background(AppColors.deviceSoft, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIconView(AppIcons.speaker(2f), size = 20.dp, color = AppColors.device)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(name, style = AppText.title)
+            Text(
+                "In use · on this phone",
+                style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = AppColors.onDeviceSoft),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            "Change",
+            style = AppText.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AppColors.onAccentSoft),
+        )
+        Spacer(Modifier.width(4.dp))
+        AppIconView(AppIcons.chevronRight(AppIconStroke.bold), size = 16.dp, color = AppColors.onAccentSoft)
+    }
+}
+
+/** "55 of 132 MB" / "1.1 of 2.6 GB" for a download in progress. */
+internal fun downloadAmounts(spec: ModelSpec, status: ModelStatus): String {
+    val total = if (status.totalBytes > 0) status.totalBytes else spec.downloadBytes
+    return if (total >= 1_000_000_000L) {
+        "${fixed(status.receivedBytes / 1e9, 1)} of ${formatBytes(total)}"
+    } else {
+        "${(status.receivedBytes / 1e6).roundToLong()} of ${formatBytes(total)}"
+    }
+}
+
+/** The voice models, for download and delete only: choosing happens in the voice picker. */
+@Composable
+private fun VoiceDownloads(
+    specs: List<ModelSpec>,
+    status: (String) -> ModelStatus,
+    onDownload: (ModelSpec) -> Unit,
+    onPause: (ModelSpec) -> Unit,
+    onDelete: (ModelSpec) -> Unit,
+) {
+    val shape = RoundedCornerShape(AppRadius.cardSmall)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardShadow(shape)
+            .background(AppColors.surface, shape)
+            .testTag("voice-downloads"),
+    ) {
+        specs.forEachIndexed { i, m ->
+            if (i > 0) {
+                Box(
+                    Modifier.padding(start = 16.dp).fillMaxWidth().height(AppSizes.borderWidth)
+                        .background(AppColors.line),
+                )
+            }
+            VoiceDownloadRow(m, status(m.id), { onDownload(m) }, { onPause(m) }, { onDelete(m) })
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceDownloadRow(
+    spec: ModelSpec,
+    status: ModelStatus,
+    onDownload: () -> Unit,
+    onPause: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    val id = spec.id
+    val meta = "${spec.languages} · ${formatBytes(spec.downloadBytes)}"
+    val pct = "${(status.progress * 100).roundToLong()}%"
+    val caption = when {
+        !spec.available -> spec.unavailableReason ?: "Not available in this build."
+        status.phase == ModelPhase.installed -> "$meta · downloaded"
+        status.phase == ModelPhase.downloading -> "$pct · ${downloadAmounts(spec, status)}"
+        status.phase == ModelPhase.paused -> "Paused · ${downloadAmounts(spec, status)}"
+        status.phase == ModelPhase.verifying -> "Verifying…"
+        status.phase == ModelPhase.unpacking -> "Unpacking…"
+        else -> meta
+    }
+    val progress = when (status.phase) {
+        ModelPhase.downloading, ModelPhase.paused -> status.progress
+        ModelPhase.verifying, ModelPhase.unpacking -> Double.NaN
+        else -> null
+    }
+    Column(
+        Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+            .testTag("voice-download-$id"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(spec.name, style = AppText.body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+                Text(caption, style = AppText.caption)
+            }
+            Spacer(Modifier.width(8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                when {
+                    !spec.available -> Tag("Not available", TagTone.quiet)
+                    status.phase == ModelPhase.notInstalled -> SmallButton(
+                        "Download", onDownload, "model-download-$id",
+                        primary = true,
+                        icon = AppIcons.download(AppIconStroke.bold),
+                    )
+                    status.phase == ModelPhase.downloading -> SmallButton("Pause", onPause, "model-pause-$id")
+                    status.phase == ModelPhase.paused -> {
+                        SmallButton("Resume", onDownload, "model-resume-$id", primary = true)
+                        SmallButton("Delete", onDelete, "model-delete-$id", danger = true)
+                    }
+                    status.phase == ModelPhase.installed ->
+                        SmallButton("Delete", onDelete, "model-delete-$id", danger = true)
+                    else -> Unit
+                }
+            }
+        }
+        if (progress != null) {
+            Spacer(Modifier.height(6.dp))
+            DownloadProgress(if (progress.isNaN()) null else progress)
+        }
+        if (status.error != null && spec.available) {
+            Spacer(Modifier.height(4.dp))
+            Text(status.error, style = AppText.caption.copy(color = AppColors.warning))
+        }
     }
 }
 

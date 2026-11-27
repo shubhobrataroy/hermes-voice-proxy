@@ -14,6 +14,7 @@ import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.voice.companion.CompanionModel
 import dev.hermesvoice.voice.engines.Lfm3Paths
 import dev.hermesvoice.voice.engines.Lfm3TextToSpeech
+import dev.hermesvoice.voice.engines.NeuralTextToSpeech
 import dev.hermesvoice.voice.engines.PcmSpeechToText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -134,6 +135,7 @@ class VoiceSessionController(
     fun dispose() {
         if (disposed) return
         disposed = true
+        preview.stop()
         watcher.cancel()
         release(built)
         retire(companion)
@@ -151,6 +153,30 @@ class VoiceSessionController(
     fun lfm3FirstSoundMs(): Double? {
         val voice = built.chosenTts as? Lfm3TextToSpeech ?: return null
         return (voice.lastStats["first_sound_ms"] as? Number)?.toDouble()
+    }
+
+    /**
+     * Previews of any installed voice for the voice picker. The voice in use speaks with
+     * the session's own engine; any other gets an engine built for the preview and
+     * disposed after it. Nothing plays while a session is running.
+     */
+    val preview: VoicePreview = VoicePreview(
+        engineFor = ::previewEngine,
+        busy = { _state.value.active },
+        scope = scope,
+        // The sherpa backend holds one voice; a previewed one replaced the voice in use.
+        afterOwned = { (built.chosenTts as? NeuralTextToSpeech)?.reloadBeforeNextSpeech() },
+        firstSoundMs = { tts ->
+            ((tts as? Lfm3TextToSpeech)?.lastStats?.get("first_sound_ms") as? Number)?.toDouble()
+        },
+    )
+
+    private fun previewEngine(ttsModelId: String?): PreviewEngine {
+        val current = built
+        if (ttsModelId == current.selection.ttsId) return PreviewEngine(current.chosenTts, owned = false)
+        val system = engines.textToSpeech(null)
+        val tts = engines.textToSpeech(ttsModelId)
+        return PreviewEngine(tts, owned = tts !== system && tts !== current.chosenTts)
     }
 
     /** Both parts of LFM3 Omni are installed. */
