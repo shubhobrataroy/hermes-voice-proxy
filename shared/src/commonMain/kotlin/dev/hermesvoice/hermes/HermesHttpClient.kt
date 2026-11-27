@@ -162,6 +162,7 @@ class HermesHttpClient(
         messages: List<ChatTurnMessage>,
         sessionId: String?,
         idleTimeout: Duration,
+        metadata: Map<String, String>,
     ): Flow<ChatStreamEvent> = channelFlow {
         val toSend = if (!sessionId.isNullOrEmpty()) {
             // The server loads history from its own session store when the
@@ -173,6 +174,9 @@ class HermesHttpClient(
         val body = buildJsonObject {
             put("model", MODEL_NAME)
             put("stream", true)
+            if (metadata.isNotEmpty()) {
+                put("metadata", buildJsonObject { for ((k, v) in metadata) put(k, v) })
+            }
             put(
                 "messages",
                 buildJsonArray {
