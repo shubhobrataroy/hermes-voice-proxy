@@ -193,6 +193,24 @@ class ChatScreenTest {
     }
 
     @Test
+    fun replyIsShownWithoutTheBlankLinesAroundIt() = withHarness { h ->
+        onNodeWithTag("chat-input").performTextInput("ping")
+        onNodeWithTag("chat-input").performImeAction()
+        waitForIdle()
+
+        // Only line breaks so far: still working, not an empty reply.
+        h.api.last.delta("\n\n")
+        waitForIdle()
+        assertEquals(1, count("Working…"))
+
+        h.api.last.delta("pong\n\nand more\n")
+        h.api.last.done()
+        waitForIdle()
+        // Exact match: the break inside the reply stays, the ones around it go.
+        assertEquals(1, count("pong\n\nand more"))
+    }
+
+    @Test
     fun stopCancelsAPendingReply() = withHarness { h ->
         onNodeWithTag("chat-input").performTextInput("slow one")
         waitForIdle()
