@@ -1,0 +1,16 @@
+<journey name="Bottom bar tabs">
+  <description>
+    The app is connected to a Hermes server and shows the Voice screen.
+  </description>
+  <actions>
+    <action>Verify that the Voice screen is shown</action>
+    <action>Tap the Chat tab in the bottom bar</action>
+    <action>Verify that the Chat screen is shown with a message input field</action>
+    <action>Tap the Models tab in the bottom bar</action>
+    <action>Verify that the Models screen is shown with a list of voices and recognisers</action>
+    <action>Tap the Settings tab in the bottom bar</action>
+    <action>Verify that the Settings screen is shown</action>
+    <action>Press the system Back button</action>
+    <action>Verify that the Voice screen is shown</action>
+  </actions>
+</journey>
