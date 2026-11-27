@@ -24,7 +24,9 @@ Both milestones were implemented on `codex/a2ui-replies`. The shared Compose ren
 
 **Verified** · 489 desktop tests and 420 Android host tests passed. The side-by-side Android debug APK built. On an Android 36.1 emulator, tapping 2:30 PM sent the expected component and context in the same session and produced a follow-up. The informational card presented ordinary text. The emulator used a synthetic server. [Journey and screenshots](../../screenshots/a2ui/journey.md)
 
-**Not verified** · The reachable Hermes endpoint required authentication. Live model generation and action interpretation remain unverified. The iOS simulator requires macOS. Gemma 4 E2B, LFM3 Omni and audible playback on physical hardware were not exercised.
+**Live verification** · On a Redmi K20 Pro, an authenticated Hermes server generated a Sketch/Riddle card and responded to the recorded Sketch selection in the originating session. [Phone screenshot](../../screenshots/a2ui/k20-live-sketch.png)
+
+**Not verified** · The Riddle follow-up, iOS simulator, TalkBack, Gemma 4 E2B, LFM3 Omni and audible playback on physical hardware were not exercised in this run.
 
 ## Constraints and review focus
 
@@ -37,7 +39,7 @@ Focus review on split delimiters leaking into speech, malformed surfaces losing 
 - [ ] Capture a synthetic Chat baseline screenshot from `develop` before changing the UI. Use the side-by-side Android build.
 - [ ] In `README.md`, document a short, independently useful prose answer followed optionally by one line-delimited Markdown fence tagged `a2ui`. Inside it, send one complete v1.0 JSON envelope per line. One reply owns one surface. The initial profile accepts `createSurface` then `updateComponents`, with literal values and a root component. Use a versioned project catalog ID covering Card, Column and Text. Define a second catalog ID for the interactive profile that also accepts Button with an event and literal context. Declare these profiles as subsets. Unsupported versions, catalogs and features use the prose fallback.
 - [ ] Put an example of each profile in shared test fixtures. Validate the envelopes and component shapes against the pinned upstream schemas and the declared catalog. Include the exact request note, a synthetic time-choice reply and the expected outgoing action in the contract test. Evaluate the official Compose renderer against the project's Android, desktop and iOS targets. Reuse it if it supports the necessary common targets and profile, otherwise implement the small component mapping in common code.
-- [ ] Try the contract through a development Hermes endpoint with synthetic prompts and no payload logging. A stand-in server can prove client behavior. Record live producer compatibility separately. If Hermes needs explicit server configuration or an adapter to produce these messages, document the requirement before enabling the capability for users.
+- [x] Try the contract through a development Hermes endpoint with synthetic prompts and no payload logging. A stand-in server can prove client behavior. Record live producer compatibility separately. If Hermes needs explicit server configuration or an adapter to produce these messages, document the requirement before enabling the capability for users.
 
 ## 2. Decode and persist one reply without disrupting speech
 

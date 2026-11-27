@@ -2,6 +2,10 @@
 
 ## Results
 
+On a Redmi K20 Pro running Android 16, an authenticated Hermes server generated a card with **Sketch** and **Riddle** buttons. The saved user turn had choice origin, and its action identified the Sketch button on that card. The next assistant turn completed with a sketch prompt. The original card and the completed conversation had the same server session ID. The user recalled tapping Riddle, so this run verifies the recorded Sketch round trip and leaves the Riddle selection unverified. [Live follow-up on the K20 Pro](k20-live-sketch.png)
+
+### Emulator with a stand-in server
+
 All steps passed on the dedicated API 36.1 emulator using the synthetic stand-in server and the rebuilt side-by-side APK. An earlier build left the last display label below the viewport; the rebuilt app showed both labels without scrolling.
 
 ### Action: Tap the Chat tab ✅
