@@ -3,7 +3,6 @@ package dev.hermesvoice.nav
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,7 +26,6 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import androidx.savedstate.serialization.SavedStateConfiguration
 import dev.hermesvoice.ui.components.AppBottomNav
-import dev.hermesvoice.ui.theme.AppColors
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
@@ -77,7 +75,8 @@ val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) 
 
 /**
  * The app's navigation. Connect has no bottom bar; Voice, Chat, Models and Settings share one
- * scaffold with [AppBottomNav].
+ * scaffold with [AppBottomNav]. Nothing here paints a background: the page wash is drawn once
+ * by the app root, behind every screen.
  *
  * The back stack holds Voice at the bottom and at most one other tab above it, so system back
  * from any other tab goes to Voice and back from Voice leaves the app. A tab switch replaces
@@ -124,7 +123,6 @@ fun AppNav(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AppColors.background)
                 .imePadding(),
         ) {
             Box(
@@ -160,7 +158,7 @@ fun AppNav(
     CompositionLocalProvider(LocalAppNavigator provides navigator) {
     NavDisplay(
         backStack = backStack,
-        modifier = modifier.background(AppColors.background),
+        modifier = modifier,
         onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
         transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
         popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },

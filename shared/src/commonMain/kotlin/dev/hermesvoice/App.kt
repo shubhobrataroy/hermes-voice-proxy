@@ -1,6 +1,5 @@
 package dev.hermesvoice
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -18,8 +17,8 @@ import dev.hermesvoice.ui.chat.ChatScreen
 import dev.hermesvoice.ui.connect.ConnectScreen
 import dev.hermesvoice.ui.models.ModelsScreen
 import dev.hermesvoice.ui.settings.SettingsScreen
-import dev.hermesvoice.ui.theme.AppColors
 import dev.hermesvoice.ui.theme.AppTheme
+import dev.hermesvoice.ui.theme.appBackdrop
 import dev.hermesvoice.ui.voice.VoiceScreen
 import dev.hermesvoice.ui.voice.VoiceScreenActions
 import dev.hermesvoice.voice.VoicePhase
@@ -30,9 +29,9 @@ import kotlinx.coroutines.launch
 fun App(loader: AppGraphLoader) {
     AppTheme {
         // Loading settings, history and the model folder takes a moment; until then only the
-        // background shows, so there is no flash of the wrong first screen.
+        // page wash shows, so there is no flash of the wrong first screen.
         val graph by produceState<AppGraph?>(null, loader) { value = loader.get() }
-        Box(Modifier.fillMaxSize().background(AppColors.background)) {
+        Box(Modifier.fillMaxSize().appBackdrop()) {
             graph?.let { AppContent(it) }
         }
     }

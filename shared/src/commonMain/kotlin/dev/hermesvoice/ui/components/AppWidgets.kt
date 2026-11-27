@@ -30,7 +30,9 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -48,17 +50,29 @@ import dev.hermesvoice.ui.theme.AppText
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 
-/** Upper-case 11px eyebrow label that heads a group of controls. */
+/** Heads a group of controls. */
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
-        text = text.uppercase(),
-        style = AppText.eyebrow,
+        text = text,
+        style = AppText.sectionLabel,
         modifier = modifier.semantics { heading() },
     )
 }
 
-/** Surface card with a 1px line border (or [borderColor]). */
+/** The soft shadow every raised surface of the design sits on. */
+fun Modifier.cardShadow(shape: Shape, elevation: Dp = AppSizes.cardElevation): Modifier = shadow(
+    elevation = elevation,
+    shape = shape,
+    clip = false,
+    ambientColor = AppColors.shadow.copy(alpha = AppAlpha.shadowAmbient),
+    spotColor = AppColors.shadow.copy(alpha = AppAlpha.shadowSpot),
+)
+
+/**
+ * White card on a soft shadow. It has no outline unless [borderColor] is given, which marks
+ * the card as the one in use.
+ */
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
@@ -70,17 +84,44 @@ fun AppCard(
     val shape = RoundedCornerShape(radius)
     Box(
         modifier = modifier
+            .cardShadow(shape)
             .background(AppColors.surface, shape)
-            .border(AppSizes.borderWidth, borderColor ?: AppColors.line, shape)
+            .then(
+                if (borderColor == null) Modifier
+                else Modifier.border(AppSizes.selectedBorderWidth, borderColor, shape),
+            )
             .padding(padding),
     ) {
         content()
     }
 }
 
+/** Small rounded label: [color] text on a [background] fill. */
+@Composable
+fun Pill(
+    text: String,
+    color: Color,
+    background: Color,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    Row(
+        modifier = modifier
+            .background(background, CircleShape)
+            .padding(horizontal = AppSpacing.tagHorizontal, vertical = AppSpacing.tagVertical),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            AppIconView(icon = icon, size = AppSizes.pillIcon, color = color)
+            Spacer(Modifier.width(AppSpacing.pillIconGap))
+        }
+        Text(text = text, maxLines = 1, style = AppText.tag.copy(color = color))
+    }
+}
+
 /**
- * Full-width amber call-to-action. Dimmed to 50% when [onPressed] is null. It has no press
- * highlight.
+ * Full-width dark call-to-action, fully rounded. Dimmed when [onPressed] is null. It has no
+ * press highlight.
  */
 @Composable
 fun PrimaryButton(
@@ -91,7 +132,6 @@ fun PrimaryButton(
     height: Dp = AppSizes.primaryButtonHeight,
 ) {
     val enabled = onPressed != null
-    val shape = RoundedCornerShape(AppRadius.button)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -101,7 +141,8 @@ fun PrimaryButton(
                 contentDescription = label
                 if (!enabled) disabled()
             }
-            .background(AppColors.amber, shape)
+            .background(AppColors.primary, CircleShape)
+            .clip(CircleShape)
             .clickable(
                 enabled = enabled,
                 role = Role.Button,
@@ -117,7 +158,7 @@ fun PrimaryButton(
                 AppIconView(
                     icon = trailingIcon,
                     size = AppSizes.trailingIcon,
-                    color = AppColors.onAmber,
+                    color = AppColors.onPrimary,
                 )
             }
         }
@@ -125,11 +166,11 @@ fun PrimaryButton(
 }
 
 /**
- * Amber-outlined secondary button. Shows a spinner instead of the label while [busy].
- * Dimmed to 50% when [onPressed] is null and not [busy].
+ * White, outlined secondary button, fully rounded. Shows a spinner instead of the label while
+ * [busy]. Dimmed when [onPressed] is null and not [busy].
  */
 @Composable
-fun OutlineAmberButton(
+fun SecondaryButton(
     label: String,
     modifier: Modifier = Modifier,
     onPressed: (() -> Unit)? = null,
@@ -137,7 +178,6 @@ fun OutlineAmberButton(
     height: Dp = AppSizes.outlineButtonHeight,
 ) {
     val enabled = onPressed != null
-    val shape = RoundedCornerShape(AppRadius.outlineButton)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -147,7 +187,9 @@ fun OutlineAmberButton(
                 contentDescription = label
                 if (!enabled) disabled()
             }
-            .border(AppSizes.borderWidth, AppColors.amber, shape)
+            .background(AppColors.surface, CircleShape)
+            .border(AppSizes.borderWidth, AppColors.line, CircleShape)
+            .clip(CircleShape)
             .clickable(
                 enabled = !busy && enabled,
                 role = Role.Button,
@@ -159,7 +201,7 @@ fun OutlineAmberButton(
         if (busy) {
             CircularProgressIndicator(
                 modifier = Modifier.size(AppSizes.spinner),
-                color = AppColors.amber,
+                color = AppColors.accent,
                 strokeWidth = AppSizes.spinnerStroke,
                 trackColor = AppColors.transparent,
             )
@@ -171,7 +213,8 @@ fun OutlineAmberButton(
 
 /**
  * Round icon-only button. Dimming for disabled state is left to the caller.
- * The visible circle is [size]; the tap area is at least 48 dp.
+ * The visible circle is [size]; the tap area is at least 48 dp. [raised] puts the circle on
+ * the soft shadow that white buttons sit on.
  */
 @Composable
 fun CircleIconButton(
@@ -182,7 +225,7 @@ fun CircleIconButton(
     size: Dp = AppSizes.circleIconButton,
     iconColor: Color = AppColors.text,
     background: Color = AppColors.surface,
-    bordered: Boolean = true,
+    raised: Boolean = false,
 ) {
     Box(
         modifier = modifier
@@ -202,12 +245,10 @@ fun CircleIconButton(
         Box(
             modifier = Modifier
                 .size(size)
-                .clip(CircleShape)
-                .background(background, CircleShape)
                 .then(
-                    if (bordered) Modifier.border(AppSizes.borderWidth, AppColors.line, CircleShape)
-                    else Modifier,
-                ),
+                    if (raised) Modifier.cardShadow(CircleShape, AppSizes.buttonElevation) else Modifier,
+                )
+                .background(background, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             AppIconView(
@@ -220,7 +261,7 @@ fun CircleIconButton(
 }
 
 /**
- * Settings-style switch. On: amber pill with a dark knob on the right.
+ * Settings-style switch. On: accent pill with a white knob on the right.
  * Off: outlined pill with a muted knob on the left. The tap area is at least 48 dp high.
  */
 @Composable
@@ -237,15 +278,15 @@ fun AppSwitch(
     val duration = AppMotion.switchDuration.inWholeMilliseconds.toInt()
 
     val pillColor by animateColorAsState(
-        targetValue = if (value) AppColors.amber else AppColors.transparent,
+        targetValue = if (value) AppColors.accent else AppColors.surface,
         animationSpec = tween(duration, easing = easing),
     )
     val borderColor by animateColorAsState(
-        targetValue = if (value) AppColors.amber else AppColors.muted,
+        targetValue = if (value) AppColors.accent else AppColors.muted,
         animationSpec = tween(duration, easing = easing),
     )
     val knobColor by animateColorAsState(
-        targetValue = if (value) AppColors.onAmber else AppColors.muted,
+        targetValue = if (value) AppColors.onPrimary else AppColors.muted,
         animationSpec = tween(duration, easing = easing),
     )
     val knobSize by animateDpAsState(
@@ -297,18 +338,5 @@ fun AppSwitch(
                 }
             }
         }
-    }
-}
-
-/** Small pill reading "Not yet available", for disabled features. */
-@Composable
-fun ComingSoonTag(modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(AppRadius.tag)
-    Box(
-        modifier = modifier
-            .border(AppSizes.borderWidth, AppColors.line, shape)
-            .padding(horizontal = AppSpacing.tagHorizontal, vertical = AppSpacing.tagVertical),
-    ) {
-        Text(text = "Not yet available", style = AppText.tag)
     }
 }
