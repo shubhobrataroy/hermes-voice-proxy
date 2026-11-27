@@ -56,6 +56,7 @@ class VoiceSessionController(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** Device family told to Hermes in the gateway context. */
     private val platformName: String = "unknown",
+    private val canStartTurn: () -> Boolean = { true },
 ) {
     /** What decides that a different session is needed. */
     private data class Selection(
@@ -110,17 +111,37 @@ class VoiceSessionController(
      */
     val voiceAvailable: Boolean get() = currentRoute() == ActiveVoiceRoute.onDevice
 
+    private var pendingCommands = 0
+    val isBusy: Boolean get() = pendingCommands > 0 || built.session.state.value.active
+
+    /** Called on the main thread after the switch coordinator has reserved an idle session. */
+    fun onProfileSwitch() {
+        check(!isBusy)
+        built.session.resetForProfile()
+        _state.value = built.session.state.value
+    }
+
+    private suspend fun withTurn(block: suspend () -> Unit) {
+        if (!canStartTurn() || disposed) return
+        pendingCommands++
+        try {
+            block()
+        } finally {
+            pendingCommands--
+        }
+    }
+
     /** The big talk button. */
-    suspend fun talkPressed() {
+    suspend fun talkPressed() = withTurn {
         if (!voiceAvailable && !_state.value.active) {
             log("start_blocked route=${currentRoute()}")
             _state.value = _state.value.copy(error = routeUnavailableMessage())
-            return
+            return@withTurn
         }
         if (!_state.value.active && !requestMicPermission()) {
             log("start_blocked microphone_permission=denied")
             _state.value = _state.value.copy(error = MIC_PERMISSION_MESSAGE)
-            return
+            return@withTurn
         }
         built.session.talkPressed()
     }
@@ -131,7 +152,7 @@ class VoiceSessionController(
     suspend fun end() = built.session.end()
 
     /** Speak a reply again (Chat screen's "Play again"). */
-    suspend fun speakOnce(text: String) = built.session.speakOnce(text)
+    suspend fun speakOnce(text: String) = withTurn { built.session.speakOnce(text) }
 
     /** Stops everything and releases the engines. */
     fun dispose() {

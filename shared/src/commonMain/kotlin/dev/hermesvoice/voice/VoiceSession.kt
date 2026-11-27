@@ -64,7 +64,8 @@ class VoiceSession(
     /** The on-device model writing the spoken script for a finished reply. */
     private var scriptJob: Job? = null
     private val speakQueue = ArrayDeque<String>()
-    private var speakLoopRunning = false
+    private var speakingEpoch: Int? = null
+    private val speakLoopRunning: Boolean get() = speakingEpoch == epoch
     private var replyDone = false
     private var silentRetries = 0
 
@@ -117,6 +118,15 @@ class VoiceSession(
         scope.launch(start = CoroutineStart.UNDISPATCHED, block = block)
 
     // ---------------------------------------------------------------- commands
+
+    /** Forget the previous conversation without tearing down the device's loaded speech engines. */
+    fun resetForProfile() {
+        check(!_state.value.active)
+        epoch++
+        silentRetries = 0
+        narrator.stop()
+        set(VoiceSessionState(muted = _state.value.muted))
+    }
 
     /** Start (or restart) listening. No-op while already listening. */
     suspend fun start() {
@@ -465,7 +475,7 @@ class VoiceSession(
     }
 
     private suspend fun speakLoop(mine: Int) {
-        speakLoopRunning = true
+        speakingEpoch = mine
         try {
             val stopped = holdingStopped
             if (stopped != null) {
@@ -491,13 +501,12 @@ class VoiceSession(
             throw e
         } catch (e: Exception) {
             if (mine == epoch) {
-                speakLoopRunning = false
                 cancelReply()
                 fail(e)
             }
             return
         } finally {
-            speakLoopRunning = false
+            if (speakingEpoch == mine) speakingEpoch = null
         }
         if (mine != epoch) return
         if (replyDone) {
@@ -538,8 +547,8 @@ class VoiceSession(
             } catch (e: Exception) {
                 // A holding line that cannot be spoken is simply skipped.
             }
-            holdingSpeaking = false
             if (mine != epoch || disposed) return@launchNow
+            holdingSpeaking = false
             if (_state.value.holdingLine.isNotEmpty()) {
                 set(_state.value.copy(holdingLine = ""))
             }

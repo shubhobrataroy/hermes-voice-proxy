@@ -29,6 +29,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -103,18 +105,32 @@ fun ChatScreen(
     onStopSpeaking: () -> Unit = {},
     onOpenVoice: () -> Unit = {},
     clock: Clock = Clock.System,
+    profileLabel: String? = null,
+    onOpenProfiles: () -> Unit = {},
+    legacyConversation: ConversationState? = null,
+    profileServerId: String? = null,
+    profileRoute: String = "",
 ) {
     val state by conversation.state.collectAsState()
     val scope = rememberCoroutineScope()
+    var showLegacy by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
         Header(
             state = state,
+            profileLabel = profileLabel,
+            onOpenProfiles = onOpenProfiles,
             onNewConversation = if (state.messages.isEmpty()) {
                 null
             } else {
                 { scope.launch { conversation.newConversation() } }
             },
         )
+        if (legacyConversation != null) {
+            TextButton(
+                onClick = { showLegacy = true },
+                modifier = Modifier.testTag("chat-legacy-history"),
+            ) { Text("View earlier unassigned history") }
+        }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (state.messages.isEmpty()) {
                 EmptyState()
@@ -133,8 +149,27 @@ fun ChatScreen(
             }
         }
         Composer(
+            serverId = profileServerId,
+            route = profileRoute,
             onSend = { text -> conversation.send(text) },
             onVoice = onOpenVoice,
+        )
+    }
+    if (showLegacy && legacyConversation != null) {
+        AlertDialog(
+            onDismissRequest = { showLegacy = false },
+            title = { Text("Earlier history") },
+            text = {
+                LazyColumn {
+                    item {
+                        Text("This history is read-only because its server is unknown.", style = AppText.caption)
+                    }
+                    itemsIndexed(legacyConversation.messages) { _, message ->
+                        Text("${message.role.name}: ${message.text}", modifier = Modifier.padding(vertical = 8.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showLegacy = false }) { Text("Close") } },
         )
     }
 }
@@ -142,7 +177,7 @@ fun ChatScreen(
 // ------------------------------------------------------------------- header
 
 @Composable
-private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?) {
+private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?, profileLabel: String?, onOpenProfiles: () -> Unit) {
     val subtitle = subtitleOf(state)
     Row(
         modifier = Modifier
@@ -160,6 +195,19 @@ private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?) {
             )
             Spacer(Modifier.height(2.dp))
             Text(text = subtitle, style = AppText.caption, modifier = Modifier.testTag("chat-subtitle"))
+            if (profileLabel != null) {
+                Text(
+                    text = profileLabel,
+                    style = AppText.caption.copy(color = AppColors.primary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .testTag("chat-profile")
+                        .semantics { contentDescription = "Profile: $profileLabel. Choose profile" }
+                        .clickable(role = Role.Button, onClickLabel = "Choose profile", onClick = onOpenProfiles)
+                        .padding(vertical = 6.dp),
+                )
+            }
         }
         Spacer(Modifier.width(12.dp))
         CircleIconButton(
@@ -545,8 +593,8 @@ private fun WorkingIndicator(startedAt: kotlin.time.Instant, clock: Clock) {
 private val composerHeight = 52.dp
 
 @Composable
-private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
-    var text by remember { mutableStateOf("") }
+private fun Composer(serverId: String?, route: String, onSend: (String) -> Unit, onVoice: () -> Unit) {
+    var text by remember(serverId, route) { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val hasText = text.trim().isNotEmpty()
 

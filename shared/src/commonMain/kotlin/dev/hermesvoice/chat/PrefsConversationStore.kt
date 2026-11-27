@@ -8,13 +8,13 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** [ConversationStore] backed by platform preferences. */
-class PrefsConversationStore(private val settings: Settings) : ConversationStore {
+class PrefsConversationStore(private val settings: Settings, private val key: String = KEY) : ConversationStore {
     /**
      * Returns null when nothing is stored or the stored data is unreadable.
      * Messages left `pending` by a killed app become `cancelled`.
      */
     override suspend fun load(): ConversationState? {
-        val raw = settings.getStringOrNull(KEY) ?: return null
+        val raw = settings.getStringOrNull(key) ?: return null
         return try {
             val json = Json.parseToJsonElement(raw) as? JsonObject ?: return null
             val list = json["messages"] as? JsonArray ?: return null
@@ -42,11 +42,19 @@ class PrefsConversationStore(private val settings: Settings) : ConversationStore
                 "messages" to JsonArray(kept.map { it.toJson() }),
             ),
         )
-        settings.putString(KEY, json.toString())
+        settings.putString(key, json.toString())
     }
 
     companion object {
         const val KEY = "conversation_v1"
         const val MAX_MESSAGES = 200
+
+        /** Includes the host binding so changing a saved server's address cannot reuse its history. */
+        fun scopedKey(serverId: String, baseUrl: String, route: String): String {
+            fun encode(value: String) = value.encodeToByteArray().joinToString("") {
+                (it.toInt() and 0xff).toString(16).padStart(2, '0')
+            }
+            return "conversation_v2_${encode(serverId)}_${encode(baseUrl)}_${encode(route)}"
+        }
     }
 }

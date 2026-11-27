@@ -5,6 +5,9 @@ import dev.hermesvoice.connection.ServerProbe
 import dev.hermesvoice.hermes.HermesTimeout
 import dev.hermesvoice.hermes.HermesUnreachable
 import dev.hermesvoice.hermes.normalizeServerUrl
+import dev.hermesvoice.hermes.profileUrl
+import dev.hermesvoice.hermes.isValidProfileRoute
+import dev.hermesvoice.hermes.parseServerUrl
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +26,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** How a saved server looked at its last check. */
 enum class ServerStatus { unknown, checking, online, needsKey, offline }
@@ -57,6 +62,10 @@ class ServersController(
     private val healthTimeout: Duration = HEALTH_TIMEOUT,
     private val noticeDuration: Duration = NOTICE_DURATION,
     private val log: (String) -> Unit = { println("HermesServers: $it") },
+    private val beginSwitch: () -> Boolean = { true },
+    private val endSwitch: () -> Unit = {},
+    private val prepareSwitch: suspend (ServerProfile, String) -> (() -> Boolean) = { _, _ -> { true } },
+    private val initiallyBound: Pair<String, String>? = null,
 ) {
     val list: StateFlow<ServerList> get() = repository.state
 
@@ -81,6 +90,8 @@ class ServersController(
 
     private var noticeJob: Job? = null
     private var autoSwitching = false
+    private val switchLock = Mutex()
+    private var bound = initiallyBound
     private val watchers = mutableListOf<Job>()
 
     /** Starts following the connection and turn failures. Call once, after the list is loaded. */
@@ -89,11 +100,21 @@ class ServersController(
             connection.activeEndpoint.collect { endpoint ->
                 if (endpoint == null) return@collect
                 // Connected from first-run Connect, a restore or a switch: keep the list in step.
-                val id = repository.adopt(endpoint.baseUrl, endpoint.apiKey)
+                val boundServer = bound?.first?.let { repository.state.value.byId(it) }
+                val id = if (boundServer != null && profileUrl(boundServer.baseUrl, bound!!.second) == endpoint.baseUrl) {
+                    boundServer.id
+                } else repository.adopt(endpoint.baseUrl, endpoint.apiKey)
+                val active = repository.state.value.byId(id)
+                val route = active?.lastProfileRoute ?: ""
+                if (active != null && bound != (id to route) && beginSwitch()) {
+                    try {
+                        if (prepareSwitch(active, route)()) bound = id to route
+                    } finally { endSwitch() }
+                }
                 val caps = connection.activeCapabilities.value
                 if (caps != null) {
                     val mine = ServerCapabilities.from(caps)
-                    repository.recordSeen(id, mine)
+                    repository.recordSeen(id, mine, route)
                     setHealth(id, ServerHealth(ServerStatus.online, mine, _health.value[id]?.pingMs))
                 }
             }
@@ -110,7 +131,7 @@ class ServersController(
     /** Connects to the server in use at start-up. False when there is none. */
     suspend fun restore(): Boolean {
         val active = repository.state.value.active ?: return connection.restore()
-        return connection.connect(active.baseUrl, repository.key(active.id).orEmpty())
+        return switchTo(active.id, active.lastProfileRoute)
     }
 
     // ------------------------------------------------------------- health
@@ -125,8 +146,9 @@ class ServersController(
     suspend fun check(id: String): ServerHealth {
         val profile = repository.state.value.byId(id) ?: return ServerHealth()
         setHealth(id, _health.value[id]?.copy(status = ServerStatus.checking) ?: ServerHealth(ServerStatus.checking))
-        val key = repository.key(id).orEmpty()
-        val result = withTimeoutOrNull(healthTimeout) { probe.probe(profile.baseUrl, key) }
+        val route = profile.lastProfileRoute
+        val key = repository.key(id, route).orEmpty()
+        val result = withTimeoutOrNull(healthTimeout) { probe.probe(profileUrl(profile.baseUrl, route), key) }
         val caps = result?.capabilities
         val next = when {
             result == null -> ServerHealth(ServerStatus.offline)
@@ -136,7 +158,7 @@ class ServersController(
         }
         if (repository.state.value.byId(id) == null) return next
         setHealth(id, next)
-        if (next.capabilities != null) repository.recordSeen(id, next.capabilities)
+        if (next.capabilities != null) repository.recordSeen(id, next.capabilities, route)
         return next
     }
 
@@ -153,17 +175,62 @@ class ServersController(
     suspend fun select(id: String): Boolean {
         if (switchBlocked.value) return false
         if (_health.value[id]?.status == ServerStatus.offline) return false
-        return switchTo(id)
+        return switchTo(id, repository.state.value.byId(id)?.lastProfileRoute ?: "")
     }
 
-    private suspend fun switchTo(id: String): Boolean {
-        val profile = repository.state.value.byId(id) ?: return false
-        repository.setActive(id)
-        log("switching server")
-        val ok = connection.switchTo(profile.baseUrl, repository.key(id).orEmpty())
-        if (!ok) check(id)
-        return ok
+    suspend fun selectProfile(id: String, route: String): Boolean = switchTo(id, route)
+
+    /** First-run Connect uses the same gate and binds history before publishing the endpoint. */
+    suspend fun connect(url: String, key: String): Boolean = switchLock.withLock {
+        if (switchBlocked.value || !beginSwitch()) return@withLock false
+        try {
+            connection.connect(url, key) {
+                val normalized = normalizeServerUrl(url) ?: return@connect false
+                val id = repository.adopt(normalized, key.trim())
+                val server = repository.state.value.byId(id) ?: return@connect false
+                val route = server.lastProfileRoute
+                prepareSwitch(server, route)().also { if (it) bound = id to route }
+            }
+        } finally { endSwitch() }
     }
+
+    private suspend fun switchTo(id: String, route: String = ""): Boolean = switchLock.withLock {
+        if (switchBlocked.value || !beginSwitch()) return@withLock false
+        try {
+            val server = repository.state.value.byId(id) ?: return@withLock false
+            if (server.profile(route) == null) return@withLock false
+            val activate = prepareSwitch(server, route)
+            val connected = connection.switchTo(profileUrl(server.baseUrl, route), repository.key(id, route).orEmpty()) {
+                activate().also { if (it) bound = id to route }
+            }
+            if (connected) repository.setActive(id, route)
+            connected
+        } finally {
+            endSwitch()
+        }
+    }
+
+    suspend fun saveProfile(serverId: String, route: String, label: String, key: String): Boolean {
+        val server = repository.state.value.byId(serverId) ?: return false
+        if (route.isNotEmpty() && !isValidProfileRoute(route)) return false
+        val url = profileUrl(server.baseUrl, route)
+        if (repository.state.value.activeId == serverId && repository.state.value.activeRoute == route) {
+            return switchLock.withLock {
+                if (switchBlocked.value || !beginSwitch()) return@withLock false
+                try {
+                    connection.switchTo(url, key) {
+                        repository.saveProfile(serverId, route, label, key)
+                        true
+                    }
+                } finally { endSwitch() }
+            }
+        }
+        if (!probe.probe(url, key).ok) return false
+        repository.saveProfile(serverId, route, label, key)
+        return true
+    }
+
+    suspend fun storedProfileKey(serverId: String, route: String): String? = repository.key(serverId, route)
 
     suspend fun setAutoSwitch(on: Boolean) = repository.setAutoSwitch(on)
 
@@ -176,11 +243,19 @@ class ServersController(
      */
     suspend fun remove(id: String) {
         val wasActive = repository.state.value.activeId == id
+        if (wasActive) {
+            val next = repository.state.value.servers.firstOrNull {
+                it.id != id && _health.value[it.id]?.status != ServerStatus.offline
+            }
+            if (next != null) {
+                if (!switchTo(next.id, next.lastProfileRoute)) return
+            } else {
+                if (switchBlocked.value || !beginSwitch()) return
+                try { connection.forget() } finally { endSwitch() }
+            }
+        }
         repository.remove(id)
         _health.value = _health.value - id
-        if (!wasActive) return
-        val next = repository.state.value.servers.firstOrNull { _health.value[it.id]?.status != ServerStatus.offline }
-        if (next != null) switchTo(next.id) else connection.forget()
     }
 
     /**
@@ -189,12 +264,41 @@ class ServersController(
      * to show, or null when saved.
      */
     suspend fun save(id: String?, name: String, url: String, apiKey: String): String? {
-        val base = normalizeServerUrl(url) ?: return ServerProbe.INVALID_ADDRESS
+        val parsed = parseServerUrl(url) ?: return ServerProbe.INVALID_ADDRESS
+        val base = parsed.baseUrl
         val wasEmpty = repository.state.value.servers.isEmpty()
-        val profile = repository.save(id, name, base, apiKey)
+        val existing = repository.state.value.byUrl(base)
+        if (existing != null && id != null && existing.id != id) return "A server with this address already exists."
+        if (id != null && repository.state.value.activeId == id) {
+            return switchLock.withLock {
+                if (switchBlocked.value || !beginSwitch()) return@withLock "Finish the current turn before changing servers."
+                try {
+                    val ok = connection.switchTo(parsed.url, apiKey) {
+                        val rootKey = if (parsed.route.isEmpty()) apiKey else existing?.let { repository.key(it.id) }.orEmpty()
+                        val server = repository.save(id, name, base, rootKey)
+                        if (parsed.route.isNotEmpty()) repository.saveProfile(server.id, parsed.route, parsed.route, apiKey)
+                        val activate = prepareSwitch(server, parsed.route)
+                        if (!activate()) return@switchTo false
+                        repository.setActive(server.id, parsed.route)
+                        bound = server.id to parsed.route
+                        true
+                    }
+                    if (ok) null else "Could not connect to this server. Check its address and key."
+                } finally { endSwitch() }
+            }
+        }
+        if ((parsed.route.isNotEmpty() || (id != null && repository.state.value.activeId == id)) &&
+            !probe.probe(parsed.url, apiKey).ok) {
+            return "Could not connect to this server. Check its address and key."
+        }
+        val rootKey = if (parsed.route.isEmpty()) apiKey else existing?.let { repository.key(it.id) }.orEmpty()
+        val profile = try { repository.save(id, name, base, rootKey) } catch (_: IllegalArgumentException) {
+            return "A server with this address already exists."
+        }
+        if (parsed.route.isNotEmpty()) repository.saveProfile(profile.id, parsed.route, parsed.route, apiKey)
         val inUse = repository.state.value.activeId == profile.id
         if (inUse && (wasEmpty || id != null)) {
-            scope.launch { connection.switchTo(profile.baseUrl, apiKey.trim()) }
+            scope.launch { switchTo(profile.id, parsed.route) }
         } else {
             scope.launch { check(profile.id) }
         }
@@ -226,7 +330,7 @@ class ServersController(
                 if (check(candidate.id).status != ServerStatus.online) continue
                 // Still the same server in use, and the user has not switched meanwhile.
                 if (repository.state.value.activeId != dropped.id) return
-                if (switchTo(candidate.id)) {
+                if (switchTo(candidate.id, candidate.lastProfileRoute)) {
                     log("switched automatically")
                     showNotice("${dropped.name} stopped answering. Now using ${candidate.name}.")
                     return

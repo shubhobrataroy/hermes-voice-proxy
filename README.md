@@ -7,6 +7,7 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 ## What it does
 
 - **Connect** – enter server URL and API key, probe `/health`, `/v1/models` (auth) and `/v1/capabilities`; the URL is kept in preferences, the key in the platform keystore.
+- **Hermes profiles** – tap the server and profile name in Chat or Voice to switch. Under a saved server, choose **Add profile**, enter its display name, gateway route name and API key, then select it. Both tabs use the same selection. Returning to a profile restores its conversation and Hermes session, including after an app restart. Finish or stop an active turn before switching. A server running on its own port can use the Default profile.
 - **Chat** – streamed `POST /v1/chat/completions` (SSE, keepalives, `X-Hermes-Session-Id` continuity, cancel, long waits), history kept on the phone.
 - **Voice** – listen → think → speak loop, spoken sentence by sentence, tap-to-interrupt, hands-free re-listen.
 - **Listening** – `PhraseSegmenter` tells speech from noise with an adaptive noise floor and closes a phrase after 700 ms of quiet. A turn rule in `PcmSpeechToText` ends a turn only after 1.4 s of quiet following real words, so clicks, coughs and hum never become a turn. This applies to downloaded recognisers; the phone's built-in recogniser does its own end-of-speech detection.

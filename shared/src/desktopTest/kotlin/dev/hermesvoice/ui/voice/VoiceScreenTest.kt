@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -83,6 +84,42 @@ private fun ComposeUiTest.assertNoText(text: String, substring: Boolean = false)
 
 @OptIn(ExperimentalTestApi::class)
 class VoiceScreenTest {
+    @Test
+    fun longServerNameDoesNotHideProfileOrConnectionStatus() = runComposeUiTest {
+        val recorder = Recorder()
+        setContent {
+            AppTheme {
+                Box(Modifier.size(360.dp, 640.dp)) {
+                    VoiceScreen(
+                        VoiceSessionState(),
+                        ActiveVoiceRoute.onDevice,
+                        connectedHost,
+                        recorder.actions,
+                        profileLabel = "192.168.50.115:8642 \u00b7 Coding",
+                        profileName = "Coding",
+                        serverName = "192.168.50.115:8642",
+                    )
+                }
+            }
+        }
+        onNodeWithTag("voice-profile-name", useUnmergedTree = true).assertTextEquals("Coding")
+        onNodeWithTag("voice-server-name", useUnmergedTree = true).assertTextEquals("192.168.50.115:8642")
+        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals(
+            "Connection: 192.168.50.115:8642 \u00b7 Coding, Connected. Open servers",
+        )
+        assertText("Connected")
+    }
+
+    @Test
+    fun profileChipShowsSelectionAndOpensPicker() = runComposeUiTest {
+        val recorder = Recorder()
+        setContent { AppTheme { Box(Modifier.size(360.dp, 640.dp)) {
+            VoiceScreen(VoiceSessionState(), ActiveVoiceRoute.onDevice, connectedHost, recorder.actions, profileLabel = "Home lab · Coding")
+        } } }
+        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals("Connection: Home lab · Coding, Connected. Open servers").performClick()
+        assertEquals(1, recorder.connection)
+    }
+
     @Test
     fun idleShowsReady() = runComposeUiTest {
         showScreen(VoiceSessionState())
