@@ -112,5 +112,6 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
         onChangeServer = onChangeServer,
         modelName = { id -> graph.models.spec(id)?.name },
         onOpenModels = onOpenModels,
+        phoneTools = graph.platform.phoneTools,
     )
 }

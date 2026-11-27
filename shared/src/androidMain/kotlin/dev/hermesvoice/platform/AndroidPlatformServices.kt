@@ -7,6 +7,8 @@ import com.russhwolf.settings.SharedPreferencesSettings
 import dev.hermesvoice.audio.AudioTrackPcmPlayer
 import dev.hermesvoice.gemma.GemmaEngine
 import dev.hermesvoice.lfm3.Lfm3Bridge
+import dev.hermesvoice.mcp.AndroidPhoneTools
+import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -65,6 +67,9 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     override val lfm3: Lfm3Backend = AndroidLfm3Backend(Lfm3Bridge(app))
     override val runsModels: Boolean = true
 
+    private val androidPhoneTools = AndroidPhoneTools(app)
+    override val phoneTools: PhoneTools = androidPhoneTools
+
     private var micPermission: MicPermissionRequester? = null
     private var keepAwake: KeepAwake? = null
     private var wantAwake = false
@@ -73,12 +78,14 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     fun attach(activity: ComponentActivity) {
         micPermission = MicPermissionRequester(activity)
         keepAwake = KeepAwake(activity).also { it.set(wantAwake) }
+        androidPhoneTools.attach(activity)
     }
 
     /** Call from `Activity.onDestroy`. */
     fun detach() {
         micPermission = null
         keepAwake = null
+        androidPhoneTools.detach()
     }
 
     override suspend fun requestMicPermission(): Boolean = micPermission?.request() ?: false
