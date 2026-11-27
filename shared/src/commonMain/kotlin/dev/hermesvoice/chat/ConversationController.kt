@@ -1,5 +1,6 @@
 package dev.hermesvoice.chat
 
+import dev.hermesvoice.gateway.GatewayContext
 import dev.hermesvoice.hermes.ChatKeepAlive
 import dev.hermesvoice.hermes.ChatReasoningDelta
 import dev.hermesvoice.hermes.ChatStatus
@@ -44,6 +45,8 @@ import kotlinx.coroutines.sync.withLock
  * @param initial the conversation loaded before start-up; its `busy` flag is cleared.
  * @param api returns the API client for the active endpoint, or null while not connected.
  * @param newId builds a message id from a prefix (`u`, `a`, `t`); defaults to prefix + time + sequence.
+ * @param gatewayContext describes what the app does for a turn whose user message came in the
+ *   given way; it is sent to Hermes as a system note and as request metadata. Null sends neither.
  */
 class ConversationController(
     initial: ConversationState,
@@ -52,6 +55,7 @@ class ConversationController(
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.System,
     newId: ((String) -> String)? = null,
+    private val gatewayContext: (MessageOrigin) -> GatewayContext? = { null },
 ) : ConversationActions {
     private val _state = MutableStateFlow(initial.copy(busy = false))
     val state: StateFlow<ConversationState> = _state.asStateFlow()
@@ -176,11 +180,18 @@ class ConversationController(
             val id = assistantId ?: return
             val messages = _state.value.messages
             val index = messages.indexOfFirst { it.id == id }
-            val history = history(if (index < 0) messages else messages.subList(0, index))
+            val before = if (index < 0) messages else messages.subList(0, index)
+            val context = describeTurn(before.lastOrNull { it.role == MessageRole.user }?.origin)
+            val history = listOfNotNull(context?.let { ChatTurnMessage(role = "system", content = it.systemNote()) }) +
+                history(before)
             val sentSession = _state.value.sessionId
             openTools.clear()
             try {
-                client.streamChat(history, sentSession).collect { onEvent(thisTurn, it) }
+                client.streamChat(
+                    messages = history,
+                    sessionId = sentSession,
+                    metadata = context?.metadata() ?: emptyMap(),
+                ).collect { onEvent(thisTurn, it) }
                 complete(thisTurn)
                 return
             } catch (e: CancellationException) {
@@ -326,6 +337,15 @@ class ConversationController(
                 m.text.trim().isNotEmpty() -> ChatTurnMessage(role = "assistant", content = m.text)
             else -> null
         }
+    }
+
+    /** The gateway context for this turn; a failure here never stops the turn. */
+    private fun describeTurn(origin: MessageOrigin?): GatewayContext? = try {
+        gatewayContext(origin ?: MessageOrigin.typed)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     private fun describe(e: Throwable): String = when (e) {

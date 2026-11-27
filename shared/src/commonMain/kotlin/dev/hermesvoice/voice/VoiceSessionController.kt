@@ -3,6 +3,7 @@ package dev.hermesvoice.voice
 import dev.hermesvoice.chat.ConversationActions
 import dev.hermesvoice.chat.MessageOrigin
 import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.gateway.GatewayContext
 import dev.hermesvoice.hermes.HermesApi
 import dev.hermesvoice.hermes.HermesException
 import dev.hermesvoice.hermes.HermesTimeout
@@ -53,6 +54,8 @@ class VoiceSessionController(
     private val scope: CoroutineScope,
     private val log: (String) -> Unit = {},
     private val timeSource: TimeSource = TimeSource.Monotonic,
+    /** Device family told to Hermes in the gateway context. */
+    private val platformName: String = "unknown",
 ) {
     /** What decides that a different session is needed. */
     private data class Selection(
@@ -140,6 +143,38 @@ class VoiceSessionController(
             keepAwakeHeld = false
             quietly { setKeepAwake(false) }
         }
+    }
+
+    // ---------------------------------------------------------- gateway context
+
+    /**
+     * What the app does for a turn whose message came in as [origin], for
+     * Hermes to read (see [GatewayContext]). A spoken message gets the
+     * engines and switches in use right now; a typed one is shown on screen.
+     */
+    fun gatewayContext(origin: MessageOrigin): GatewayContext {
+        val s = settings.state.value
+        if (origin == MessageOrigin.typed) {
+            return GatewayContext(platformName, GatewayContext.Input.Typed, GatewayContext.Output.Screen)
+        }
+        val b = built
+        return GatewayContext(
+            platform = platformName,
+            input = GatewayContext.Input.Spoken(
+                recognizerId = b.stt.id,
+                recognizerLabel = b.stt.label,
+                language = s.spokenLanguage,
+            ),
+            output = GatewayContext.Output.Spoken(
+                voiceId = b.chosenTts.id,
+                voiceLabel = b.chosenTts.label,
+                // The chosen voice's own languages, not the phone-voice fallback's.
+                voiceLanguages = (b.chosenTts as? VoiceLanguages)?.languages ?: emptySet(),
+                rewriter = if (s.rewriteReplies) engines.companionSpec()?.name else null,
+                narration = s.narrateThinking,
+                handsFree = s.handsFree,
+            ),
+        )
     }
 
     // ------------------------------------------------------------ models screen
