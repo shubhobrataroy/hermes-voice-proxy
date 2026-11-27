@@ -21,8 +21,9 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as HermesVoiceApplication
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // The app is always dark: light system-bar icons over its own background.
-        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        // The app is always light: dark system-bar icons over its own page wash, and no scrim
+        // behind either bar.
+        val bars = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         super.onCreate(savedInstanceState)
         // Registers the permission launcher, which must happen before the activity starts.

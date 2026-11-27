@@ -43,11 +43,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -63,7 +60,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.hermesvoice.chat.ChatMessage
@@ -75,9 +71,15 @@ import dev.hermesvoice.chat.MessageStatus
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
 import dev.hermesvoice.ui.components.CircleIconButton
+import dev.hermesvoice.ui.components.cardShadow
+import dev.hermesvoice.ui.theme.AppAlpha
 import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppIconStroke
+import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
+import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
+import dev.hermesvoice.ui.theme.AppTypeScale
 import kotlin.time.Clock
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -145,16 +147,7 @@ private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .drawBehind {
-                val stroke = AppSizes.borderWidth.toPx()
-                drawLine(
-                    color = AppColors.line,
-                    start = Offset(0f, size.height - stroke / 2f),
-                    end = Offset(size.width, size.height - stroke / 2f),
-                    strokeWidth = stroke,
-                )
-            }
-            .padding(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 14.dp),
+            .padding(start = AppSpacing.screen, top = 20.dp, end = AppSpacing.screen, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -162,10 +155,7 @@ private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?) {
                 text = state.title,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                style = AppText.screenTitle.copy(
-                    fontSize = 22.sp,
-                    letterSpacing = TextUnit.Unspecified,
-                ),
+                style = AppText.screenTitle.copy(fontSize = 24.sp, letterSpacing = (-0.3).sp, lineHeight = 30.sp),
                 modifier = Modifier.semantics { heading() }.testTag("chat-title"),
             )
             Spacer(Modifier.height(2.dp))
@@ -176,9 +166,10 @@ private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?) {
             icon = AppIcons.plus(),
             semanticLabel = "New conversation",
             onPressed = onNewConversation,
+            raised = true,
             modifier = Modifier
                 .testTag("chat-new-conversation")
-                .alpha(if (onNewConversation == null) 0.5f else 1f),
+                .alpha(if (onNewConversation == null) AppAlpha.disabled else 1f),
         )
     }
 }
@@ -262,7 +253,7 @@ private fun MessageList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("chat-messages"),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+        contentPadding = PaddingValues(horizontal = AppSpacing.screen, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
@@ -295,31 +286,33 @@ private fun UserBubble(message: ChatMessage) {
             Box(
                 modifier = Modifier
                     .background(
-                        AppColors.surface2,
-                        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 4.dp, bottomStart = 16.dp),
+                        AppColors.accentSoft,
+                        RoundedCornerShape(
+                            topStart = AppRadius.bubble,
+                            topEnd = AppRadius.bubble,
+                            bottomEnd = AppRadius.bubbleTail,
+                            bottomStart = AppRadius.bubble,
+                        ),
                     )
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                    .padding(horizontal = 15.dp, vertical = 11.dp),
             ) {
                 SelectionContainer {
-                    Text(
-                        text = message.text,
-                        style = AppText.body.copy(fontSize = 15.sp, lineHeight = (15 * 1.45f).sp),
-                    )
+                    Text(text = message.text, style = AppText.body)
                 }
             }
             Spacer(Modifier.height(4.dp))
             if (spoken) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppIconView(icon = AppIcons.mic(), size = 12.dp, color = AppColors.teal)
+                    AppIconView(icon = AppIcons.mic(AppIconStroke.bold), size = 12.dp, color = AppColors.onDeviceSoft)
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = "Spoken · transcribed on device",
-                        style = AppText.caption.copy(fontSize = 11.sp, color = AppColors.teal),
+                        style = AppText.caption.copy(fontSize = 12.sp, color = AppColors.onDeviceSoft),
                         modifier = Modifier.weight(1f, fill = false),
                     )
                 }
             } else {
-                Text(text = "Typed", style = AppText.caption.copy(fontSize = 11.sp))
+                Text(text = "Typed", style = AppText.caption.copy(fontSize = 12.sp))
             }
         }
     }
@@ -330,14 +323,14 @@ private fun ToolRow(name: String) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         Row(
             modifier = Modifier
-                .border(AppSizes.borderWidth, AppColors.line, RoundedCornerShape(10.dp))
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .background(AppColors.surface2, RoundedCornerShape(AppRadius.field))
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppIconView(icon = AppIcons.check(2.2f), size = 14.dp, color = AppColors.amber)
-            Spacer(Modifier.width(10.dp))
+            AppIconView(icon = AppIcons.check(2.2f), size = 14.dp, color = AppColors.device)
+            Spacer(Modifier.width(8.dp))
             Text(text = "Hermes used a tool", style = AppText.caption)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = name,
                 maxLines = 1,
@@ -362,102 +355,111 @@ private fun AssistantMessage(
 ) {
     val hasText = message.text.isNotEmpty()
     val pending = message.status == MessageStatus.pending
+    val shape = RoundedCornerShape(
+        topStart = AppRadius.bubble,
+        topEnd = AppRadius.bubble,
+        bottomEnd = AppRadius.bubble,
+        bottomStart = AppRadius.bubbleTail,
+    )
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        Column(modifier = Modifier.widthIn(max = 300.dp)) {
-            Text(
-                text = "Hermes",
-                style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = AppColors.amber),
-            )
-            if (pending && !hasText) {
-                Spacer(Modifier.height(6.dp))
-                WorkingIndicator(startedAt = message.createdAt, clock = clock)
-                Spacer(Modifier.height(4.dp))
-                TextAction(
+        Column(modifier = Modifier.widthIn(max = 310.dp)) {
+            // The reply sits in a white card; what can be done with it is a pill underneath.
+            Column(
+                modifier = Modifier
+                    .cardShadow(shape)
+                    .background(AppColors.surface, shape)
+                    .padding(horizontal = 16.dp, vertical = 13.dp),
+            ) {
+                Text(
+                    text = "Hermes",
+                    style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = AppColors.onAccentSoft),
+                )
+                if (pending && !hasText) {
+                    Spacer(Modifier.height(6.dp))
+                    WorkingIndicator(startedAt = message.createdAt, clock = clock)
+                } else {
+                    if (hasText) {
+                        Spacer(Modifier.height(4.dp))
+                        SelectionContainer {
+                            Text(
+                                text = message.text,
+                                style = AppText.body.copy(lineHeight = AppTypeScale.body * 1.5f),
+                            )
+                        }
+                    }
+                    when (message.status) {
+                        MessageStatus.failed -> {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = message.error ?: "Something went wrong.",
+                                style = AppText.caption.copy(color = AppColors.danger),
+                                modifier = Modifier.testTag("chat-error"),
+                            )
+                        }
+                        MessageStatus.cancelled -> {
+                            Spacer(Modifier.height(4.dp))
+                            Text(text = "Stopped", style = AppText.caption)
+                        }
+                        else -> Unit
+                    }
+                }
+            }
+            when (message.status) {
+                MessageStatus.pending -> ActionPill(
                     tag = "chat-stop",
                     label = "Stop",
-                    icon = AppIcons.stop(2f),
-                    color = AppColors.danger,
+                    icon = AppIcons.stop(2.2f),
+                    danger = true,
                     onTap = onCancel,
                 )
-            } else {
-                if (hasText) {
-                    Spacer(Modifier.height(4.dp))
-                    SelectionContainer {
-                        Text(
-                            text = message.text,
-                            style = AppText.body.copy(fontSize = 15.sp, lineHeight = (15 * 1.5f).sp),
-                        )
-                    }
-                }
-                when (message.status) {
-                    MessageStatus.pending -> {
-                        Spacer(Modifier.height(4.dp))
-                        TextAction(
-                            tag = "chat-stop",
+                MessageStatus.complete -> if (hasText) {
+                    if (speaking) {
+                        ActionPill(
+                            tag = "chat-stop-speaking",
                             label = "Stop",
-                            icon = AppIcons.stop(2f),
-                            color = AppColors.danger,
-                            onTap = onCancel,
+                            icon = AppIcons.stop(2.2f),
+                            danger = false,
+                            onTap = onStopSpeaking,
                         )
-                    }
-                    MessageStatus.complete -> if (hasText) {
-                        Spacer(Modifier.height(4.dp))
-                        if (speaking) {
-                            TextAction(
-                                tag = "chat-stop-speaking",
-                                label = "Stop",
-                                icon = AppIcons.stop(2f),
-                                color = AppColors.muted,
-                                onTap = onStopSpeaking,
-                            )
-                        } else if (onPlay != null) {
-                            TextAction(
-                                tag = "chat-play-again",
-                                label = "Play again",
-                                icon = AppIcons.play(2f),
-                                color = AppColors.muted,
-                                onTap = onPlay,
-                            )
-                        }
-                    }
-                    MessageStatus.failed -> {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = message.error ?: "Something went wrong.",
-                            style = AppText.body.copy(fontSize = 13.sp, color = AppColors.danger),
-                            modifier = Modifier.testTag("chat-error"),
+                    } else if (onPlay != null) {
+                        ActionPill(
+                            tag = "chat-play-again",
+                            label = "Play again",
+                            icon = AppIcons.play(AppIconStroke.bold),
+                            danger = false,
+                            onTap = onPlay,
                         )
-                        if (isLast) {
-                            Spacer(Modifier.height(4.dp))
-                            TextAction(
-                                tag = "chat-retry",
-                                label = "Retry",
-                                icon = null,
-                                color = AppColors.danger,
-                                onTap = onRetry,
-                            )
-                        }
-                    }
-                    MessageStatus.cancelled -> {
-                        Spacer(Modifier.height(4.dp))
-                        Text(text = "Stopped", style = AppText.caption)
                     }
                 }
+                MessageStatus.failed -> if (isLast) {
+                    ActionPill(
+                        tag = "chat-retry",
+                        label = "Retry",
+                        icon = null,
+                        danger = true,
+                        onTap = onRetry,
+                    )
+                }
+                MessageStatus.cancelled -> Unit
             }
         }
     }
 }
 
-/** Borderless text button with an optional leading icon and a 44dp target. */
+/**
+ * Small pill button under a reply, with an optional leading icon. The pill is 32dp high in a
+ * 44dp tap area. [danger] tints it for actions that stop or retry something.
+ */
 @Composable
-private fun TextAction(
+private fun ActionPill(
     tag: String,
     label: String,
     icon: ImageVector?,
-    color: Color,
+    danger: Boolean,
     onTap: () -> Unit,
 ) {
-    Row(
+    val color = if (danger) AppColors.onDangerSoft else AppColors.text
+    Box(
         modifier = Modifier
             .testTag(tag)
             .semantics(mergeDescendants = true) { contentDescription = label }
@@ -467,20 +469,40 @@ private fun TextAction(
                 indication = null,
                 onClick = onTap,
             )
-            .heightIn(min = 44.dp)
-            .widthIn(min = 44.dp)
-            .padding(horizontal = 2.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .heightIn(min = AppSizes.actionPillTapHeight)
+            .widthIn(min = AppSizes.actionPillTapHeight),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        if (icon != null) {
-            AppIconView(icon = icon, size = 14.dp, color = color)
-            Spacer(Modifier.width(6.dp))
+        Row(
+            modifier = Modifier
+                .height(AppSizes.actionPillHeight)
+                .background(if (danger) AppColors.dangerSoft else AppColors.surface, CircleShape)
+                .then(
+                    if (danger) Modifier else Modifier.border(AppSizes.borderWidth, AppColors.line, CircleShape),
+                )
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) {
+                AppIconView(icon = icon, size = 13.dp, color = color)
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = AppText.caption.copy(
+                    color = color,
+                    fontWeight = if (danger) FontWeight.SemiBold else FontWeight.Medium,
+                ),
+            )
         }
-        Text(text = label, style = AppText.caption.copy(color = color))
     }
 }
 
-private val WorkingCycle = listOf(AppColors.amber, AppColors.muted, AppColors.line)
+private val WorkingCycle = listOf(
+    AppColors.accent,
+    AppColors.accent.copy(alpha = AppAlpha.dotMid),
+    AppColors.accent.copy(alpha = AppAlpha.dotFaint),
+)
 
 /** Three cycling dots plus "Working…" and, after 5 seconds, the elapsed time. */
 @Composable
@@ -511,12 +533,14 @@ private fun WorkingIndicator(startedAt: kotlin.time.Instant, clock: Clock) {
                     .background(WorkingCycle[(i + step) % 3], CircleShape),
             )
         }
-        Spacer(Modifier.width(6.dp))
-        Text(text = label, style = AppText.body.copy(fontSize = 13.sp, color = AppColors.muted))
+        Spacer(Modifier.width(8.dp))
+        Text(text = label, style = AppText.body.copy(fontSize = 14.sp, color = AppColors.muted))
     }
 }
 
 // ----------------------------------------------------------------- composer
+
+private val composerHeight = 52.dp
 
 @Composable
 private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
@@ -535,10 +559,10 @@ private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 14.dp),
+            .padding(start = AppSpacing.screen, top = 10.dp, end = AppSpacing.screen, bottom = 8.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        val shape = RoundedCornerShape(24.dp)
+        val shape = RoundedCornerShape(composerHeight / 2)
         BasicTextField(
             value = text,
             onValueChange = { text = it },
@@ -548,8 +572,8 @@ private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
                 .testTag("chat-input"),
             minLines = 1,
             maxLines = 4,
-            textStyle = AppText.body.copy(fontSize = 15.sp),
-            cursorBrush = SolidColor(AppColors.amber),
+            textStyle = AppText.body,
+            cursorBrush = SolidColor(AppColors.accent),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Sentences,
                 keyboardType = KeyboardType.Text,
@@ -560,10 +584,10 @@ private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
+                        .heightIn(min = composerHeight)
+                        .cardShadow(shape)
                         .background(AppColors.surface, shape)
-                        .border(AppSizes.borderWidth, AppColors.line, shape)
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (text.isEmpty()) {
@@ -578,10 +602,9 @@ private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
             CircleIconButton(
                 icon = AppIcons.send(),
                 semanticLabel = "Send message",
-                size = 48.dp,
-                background = AppColors.amber,
-                iconColor = AppColors.onAmber,
-                bordered = false,
+                size = composerHeight,
+                background = AppColors.primary,
+                iconColor = AppColors.onPrimary,
                 onPressed = { send() },
                 modifier = Modifier.testTag("chat-send"),
             )
@@ -589,10 +612,9 @@ private fun Composer(onSend: (String) -> Unit, onVoice: () -> Unit) {
             CircleIconButton(
                 icon = AppIcons.mic(),
                 semanticLabel = "Switch to voice",
-                size = 48.dp,
-                background = AppColors.amber,
-                iconColor = AppColors.onAmber,
-                bordered = false,
+                size = composerHeight,
+                background = AppColors.primary,
+                iconColor = AppColors.onPrimary,
                 onPressed = onVoice,
                 modifier = Modifier.testTag("chat-voice"),
             )
