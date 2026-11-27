@@ -1,0 +1,16 @@
+<journey name="Typed chat">
+  <description>
+    The app is connected to a Hermes server that answers chat requests. A reply can take a minute
+    on a slow server; wait for it before failing.
+  </description>
+  <actions>
+    <action>Tap the Chat tab in the bottom bar</action>
+    <action>Tap the message input field and enter "Say hello in five words"</action>
+    <action>Tap the Send button</action>
+    <action>Verify that the sent message is shown in the conversation</action>
+    <action>Wait until Hermes's reply has finished arriving</action>
+    <action>Verify that a reply from Hermes is shown below the sent message and no error is shown</action>
+    <action>Tap the New conversation button</action>
+    <action>Verify that the conversation is empty</action>
+  </actions>
+</journey>

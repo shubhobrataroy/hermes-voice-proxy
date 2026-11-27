@@ -1,0 +1,14 @@
+<journey name="Settings">
+  <description>
+    The app is connected. Restore any setting you change before finishing.
+  </description>
+  <actions>
+    <action>Tap the Settings tab in the bottom bar</action>
+    <action>Verify that the voice route options Automatic, Always on-device and Always Hermes are shown</action>
+    <action>Verify that a hands-free switch is shown</action>
+    <action>Tap the spoken language row</action>
+    <action>Verify that a sheet listing languages is shown</action>
+    <action>Press the system Back button</action>
+    <action>Verify that the language sheet is closed and the Settings screen is shown</action>
+  </actions>
+</journey>
