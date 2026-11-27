@@ -61,7 +61,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
         val initialConversation = conversationStore.load() ?: ConversationState()
 
         val settings = SettingsController(initialSettings, settingsStore)
-        val apiFactory = hermesApiFactory { platform.httpClient() }
+        val apiFactory = hermesApiFactory(platform::httpClient)
         val connection = ConnectionController(settings, platform.apiKeyStore, apiFactory)
         val activeApi = ActiveApi(connection, apiFactory)
 
@@ -93,7 +93,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
             setKeepAwake = platform::setKeepAwake,
             requestMicPermission = platform::requestMicPermission,
             scope = scope,
-            log = { println("voice: $it") },
+            log = { println("HermesVoice: $it") },
         )
 
         // Reconnect to the saved server in the background; the UI shows "Connecting…" until
