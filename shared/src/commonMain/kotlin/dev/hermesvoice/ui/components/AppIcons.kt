@@ -106,6 +106,51 @@ object AppIcons {
             filled = filled,
         )
 
+    fun chevronLeft(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("chevronLeft", strokeWidth, "M15 6l-6 6 6 6")
+
+    /** Lightning: fast replies. */
+    fun bolt(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("bolt", strokeWidth, "M13 3L5 13h6l-1 8 8-10h-6z")
+
+    /** A pair of scales: balanced. */
+    fun scale(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("scale", strokeWidth, "M12 3v18M5 7h14M5 7l-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z")
+
+    /** Five-point star: best answers. */
+    fun star(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("star", strokeWidth, "M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.4 6.7 19.4l1.2-6L3.4 9.3l6-.7z")
+
+    /** A prompt: running commands. */
+    fun terminal(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("terminal", strokeWidth, "M4 17l6-5-6-5M12 19h8")
+
+    fun translate(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("translate", strokeWidth, "M4 5h8M8 3v2M6 5c0 4 3 7 6 8M10 5c0 4-3 7-6 8M13 21l4-9 4 9M14.5 18h5")
+
+    /** A circled exclamation mark: something to know. */
+    fun info(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("info", strokeWidth, "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z", "M12 8v5M12 16h.01")
+
+    /** A circle struck through: not a fit. */
+    fun blocked(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("blocked", strokeWidth, "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0z", "M6 18L18 6")
+
+    fun lightbulb(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon(
+            "lightbulb",
+            strokeWidth,
+            "M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z",
+        )
+
+    /** A speaker: how Hermes sounds. */
+    fun speaker(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("speaker", strokeWidth, "M4 9v6h4l5 4V5L8 9z", "M16.5 9a4 4 0 0 1 0 6")
+
+    /** A stopwatch: timing a test. */
+    fun timer(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("timer", strokeWidth, "M20 13a8 8 0 1 1-16 0a8 8 0 1 1 16 0z", "M12 9v4l2 2M10 2h4")
+
     fun send(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("send", strokeWidth, "M21 3L10 14", "M21 3l-7 18-4-7-7-4z")
 }

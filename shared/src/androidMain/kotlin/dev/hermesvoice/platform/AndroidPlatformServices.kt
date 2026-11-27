@@ -8,6 +8,7 @@ import dev.hermesvoice.audio.AudioTrackPcmPlayer
 import dev.hermesvoice.gemma.GemmaEngine
 import dev.hermesvoice.lfm3.Lfm3Bridge
 import dev.hermesvoice.mcp.AndroidPhoneTools
+import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
@@ -66,6 +67,8 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     override val gemma: GemmaBackend = AndroidGemmaBackend(GemmaEngine(app))
     override val lfm3: Lfm3Backend = AndroidLfm3Backend(Lfm3Bridge(app))
     override val runsModels: Boolean = true
+
+    override val deviceProfile: DeviceProfile by lazy { androidDeviceProfile(app) }
 
     private val androidPhoneTools = AndroidPhoneTools(app)
     override val phoneTools: PhoneTools = androidPhoneTools
