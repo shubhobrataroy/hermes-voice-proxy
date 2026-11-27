@@ -22,6 +22,7 @@ import okio.Path
  * any other way.
  */
 interface PlatformServices {
+    suspend fun prepare() {}
     /** Plain preferences: settings and the saved conversation. */
     val settings: Settings
 
