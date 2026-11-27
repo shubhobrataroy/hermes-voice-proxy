@@ -33,6 +33,8 @@ interface HermesApi {
      *
      * * [messages] is the conversation so far, ending with the new user turn.
      * * [sessionId] is the `X-Hermes-Session-Id` from an earlier turn, if any.
+     * * [metadata] is sent as the body's `metadata` object (flat strings); the
+     *   app uses it for the gateway context (see `GatewayContext`).
      *
      * Event order: exactly one [ChatStreamOpened], then any number of
      * [ChatTextDelta] / [ChatToolProgress] / [ChatKeepAlive], then exactly one
@@ -47,6 +49,7 @@ interface HermesApi {
         messages: List<ChatTurnMessage>,
         sessionId: String? = null,
         idleTimeout: Duration = 120.seconds,
+        metadata: Map<String, String> = emptyMap(),
     ): Flow<ChatStreamEvent>
 
     /** Releases the underlying HTTP client. */

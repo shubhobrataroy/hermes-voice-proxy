@@ -1,6 +1,8 @@
 package dev.hermesvoice.voice
 
+import dev.hermesvoice.chat.MessageOrigin
 import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.gateway.GatewayContext
 import dev.hermesvoice.hermes.HermesHttpError
 import dev.hermesvoice.hermes.HermesTimeout
 import dev.hermesvoice.hermes.HermesUnauthorized
@@ -62,6 +64,7 @@ private class ControllerRig(
         requestMicPermission = platform::requestMicPermission,
         scope = test.backgroundScope,
         timeSource = test.testScheduler.timeSource,
+        platformName = "Android",
     )
     val state: VoiceSessionState get() = controller.state.value
 }
@@ -269,6 +272,33 @@ class VoiceSessionControllerTest {
         assertTrue(job.isCompleted)
         assertEquals(listOf("Hello there."), tts.spoken)
         assertEquals(VoicePhase.idle, r.state.phase)
+    }
+
+    @Test
+    fun gatewayContextDescribesTheEnginesAndSwitchesInUse() = runTest {
+        val r = ControllerRig(
+            this,
+            initial = AppSettings(spokenLanguage = "bn-BD", handsFree = false),
+            installed = listOf(ModelIds.gemmaE2b),
+        )
+        val ctx = r.controller.gatewayContext(MessageOrigin.spoken)
+        assertEquals("Android", ctx.platform)
+        val input = ctx.input as GatewayContext.Input.Spoken
+        assertEquals(r.stt.id, input.recognizerId)
+        assertEquals("bn-BD", input.language)
+        val output = ctx.output as GatewayContext.Output.Spoken
+        assertNotNull(output.rewriter)
+        assertTrue(output.narration)
+        assertFalse(output.handsFree)
+
+        r.settings.update { it.copy(rewriteReplies = false, narrateThinking = false) }
+        val off = r.controller.gatewayContext(MessageOrigin.spoken).output as GatewayContext.Output.Spoken
+        assertNull(off.rewriter)
+        assertFalse(off.narration)
+
+        val typed = r.controller.gatewayContext(MessageOrigin.typed)
+        assertEquals(GatewayContext.Input.Typed, typed.input)
+        assertEquals(GatewayContext.Output.Screen, typed.output)
     }
 
     @Test

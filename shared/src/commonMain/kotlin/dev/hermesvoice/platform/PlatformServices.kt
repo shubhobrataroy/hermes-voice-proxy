@@ -62,6 +62,9 @@ interface PlatformServices {
      */
     val runsModels: Boolean
 
+    /** Short device family told to Hermes in the gateway context: `Android`, `iOS`, `desktop`. */
+    val platformName: String get() = "unknown"
+
     /** Asks for microphone access if needed. True when it is (now) granted. */
     suspend fun requestMicPermission(): Boolean
 

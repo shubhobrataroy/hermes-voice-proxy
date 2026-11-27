@@ -89,6 +89,8 @@ class IosPlatformServices : PlatformServices {
     override val lfm3: Lfm3Backend = UnsupportedLfm3Backend
     override val runsModels: Boolean = false
 
+    override val platformName: String = "iOS"
+
     @Suppress("DEPRECATION")
     override suspend fun requestMicPermission(): Boolean = suspendCoroutine { continuation ->
         AVAudioSession.sharedInstance().requestRecordPermission { granted -> continuation.resume(granted) }
