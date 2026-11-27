@@ -31,7 +31,11 @@ import kotlinx.coroutines.launch
  * [delta], [tool], [done], [fail] and so on. Events are buffered until the
  * controller collects them.
  */
-class FakeTurn(val messages: List<ChatTurnMessage>, val sessionId: String?) {
+class FakeTurn(
+    val messages: List<ChatTurnMessage>,
+    val sessionId: String?,
+    val metadata: Map<String, String> = emptyMap(),
+) {
     private val channel = Channel<ChatStreamEvent>(Channel.UNLIMITED)
 
     /** True once the collector of [events] was cancelled (the request was aborted). */
@@ -135,8 +139,9 @@ class FakeHermesApi(
         messages: List<ChatTurnMessage>,
         sessionId: String?,
         idleTimeout: Duration,
+        metadata: Map<String, String>,
     ): Flow<ChatStreamEvent> {
-        val turn = FakeTurn(messages.toList(), sessionId)
+        val turn = FakeTurn(messages.toList(), sessionId, metadata)
         turns.add(turn)
         return turn.events
     }

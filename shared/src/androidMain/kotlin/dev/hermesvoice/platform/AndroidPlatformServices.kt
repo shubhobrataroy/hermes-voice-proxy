@@ -72,6 +72,7 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
 
     private val androidPhoneTools = AndroidPhoneTools(app)
     override val phoneTools: PhoneTools = androidPhoneTools
+    override val platformName: String = "Android"
 
     private var micPermission: MicPermissionRequester? = null
     private var keepAwake: KeepAwake? = null

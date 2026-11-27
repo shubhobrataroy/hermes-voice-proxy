@@ -291,6 +291,21 @@ class HermesHttpClientTest {
     }
 
     @Test
+    fun metadataIsSentAsAFlatObjectAndLeftOutWhenEmpty() = runTest {
+        val bodies = mutableListOf<JsonObject>()
+        val c = clientFor { r ->
+            bodies += r.bodyJson()
+            sse("data: [DONE]\n\n")
+        }
+        c.streamChat(listOf(userMsg), metadata = mapOf("gateway" to "hermes-voice-proxy", "input_mode" to "speech")).toList()
+        c.streamChat(listOf(userMsg)).toList()
+        val meta = bodies[0]["metadata"]!!.jsonObject
+        assertEquals("hermes-voice-proxy", meta["gateway"]!!.jsonPrimitive.content)
+        assertEquals("speech", meta["input_mode"]!!.jsonPrimitive.content)
+        assertFalse(bodies[1].containsKey("metadata"))
+    }
+
+    @Test
     fun firstTurnFullMessagesBearerNoSessionHeader() = runTest {
         var seen: HttpRequestData? = null
         var body: JsonObject? = null

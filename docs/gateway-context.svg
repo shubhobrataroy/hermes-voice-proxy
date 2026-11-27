@@ -1,0 +1,131 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="960" viewBox="0 0 1400 960" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#475569"/>
+    </marker>
+    <marker id="n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#c2410c"/>
+    </marker>
+    <style>
+      .t { font-size: 15px; fill: #0f172a; }
+      .h { font-size: 17px; font-weight: 700; fill: #0f172a; }
+      .s { font-size: 13px; fill: #475569; }
+      .m { font-size: 12.5px; fill: #0f172a; font-family: Menlo, 'SF Mono', monospace; }
+      .box { fill: #ffffff; stroke: #94a3b8; stroke-width: 1.5; }
+      .new { fill: #fff7ed; stroke: #ea580c; stroke-width: 2.5; }
+      .flow { stroke: #475569; stroke-width: 2; fill: none; marker-end: url(#a); }
+      .nflow { stroke: #c2410c; stroke-width: 2.5; fill: none; marker-end: url(#n); }
+      .lbl { font-size: 13px; fill: #334155; }
+      .nlbl { font-size: 13px; fill: #c2410c; font-weight: 600; }
+    </style>
+  </defs>
+
+  <rect width="1400" height="960" fill="#f8fafc"/>
+  <text x="40" y="50" font-size="26" font-weight="700" fill="#0f172a">Gateway context: telling Hermes what the app does for each turn</text>
+  <text x="40" y="78" class="s">Orange = added in this PR. Everything else already existed; Hermes just could not see it.</text>
+
+  <!-- User -->
+  <rect x="40" y="130" width="150" height="300" rx="14" class="box"/>
+  <text x="115" y="165" text-anchor="middle" class="h">User</text>
+  <text x="115" y="215" text-anchor="middle" class="t">🎙 speaks</text>
+  <text x="115" y="240" text-anchor="middle" class="s">Voice screen</text>
+  <text x="115" y="300" text-anchor="middle" class="t">⌨ types</text>
+  <text x="115" y="325" text-anchor="middle" class="s">Chat screen</text>
+  <text x="115" y="390" text-anchor="middle" class="t">🔊 hears</text>
+  <text x="115" y="410" text-anchor="middle" class="s">+ reads screen</text>
+
+  <!-- App container -->
+  <rect x="230" y="105" width="760" height="820" rx="18" fill="#eef2ff" stroke="#6366f1" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="250" y="132" class="h" fill="#3730a3">Hermes Voice Proxy app (the gateway)</text>
+
+  <!-- Recogniser -->
+  <rect x="260" y="160" width="220" height="80" rx="10" class="box"/>
+  <text x="275" y="188" class="h">Recogniser (STT)</text>
+  <text x="275" y="210" class="s">phone built-in, Moonshine,</text>
+  <text x="275" y="228" class="s">Gemma 4 E2B, LFM3</text>
+
+  <!-- VoiceSessionController -->
+  <rect x="260" y="290" width="220" height="150" rx="10" class="box"/>
+  <text x="275" y="318" class="h">VoiceSessionController</text>
+  <text x="275" y="340" class="s">engines in use + Settings:</text>
+  <text x="275" y="360" class="s">language, narration,</text>
+  <text x="275" y="378" class="s">rewrite replies, hands-free</text>
+  <rect x="270" y="392" width="200" height="38" rx="7" class="new"/>
+  <text x="280" y="416" class="m">gatewayContext(origin)</text>
+
+  <!-- GatewayContext -->
+  <rect x="540" y="290" width="420" height="150" rx="10" class="new"/>
+  <text x="555" y="318" class="h">GatewayContext (per turn)</text>
+  <text x="555" y="342" class="m">input : Typed | Spoken(recogniser, language)</text>
+  <text x="555" y="362" class="m">output: Screen | Spoken(voice, voice languages,</text>
+  <text x="555" y="380" class="m">        rewriter, narration, hands-free)</text>
+  <text x="555" y="404" class="m">systemNote()  → text Hermes reads</text>
+  <text x="555" y="424" class="m">metadata()    → flat key/value strings</text>
+
+  <!-- ConversationController -->
+  <rect x="540" y="160" width="420" height="80" rx="10" class="box"/>
+  <text x="555" y="188" class="h">ConversationController.runTurn</text>
+  <text x="555" y="212" class="s">history + session id; now also asks for the context of</text>
+  <text x="555" y="230" class="s">the newest user message's origin (typed / spoken)</text>
+
+  <!-- Request box -->
+  <rect x="540" y="490" width="420" height="170" rx="10" class="box"/>
+  <text x="555" y="518" class="h">POST /v1/chat/completions</text>
+  <rect x="552" y="530" width="396" height="60" rx="6" class="new"/>
+  <text x="562" y="552" class="m">messages[0] = { role: "system",</text>
+  <text x="562" y="572" class="m">  content: "[hermes-voice-proxy · gateway …] …" }</text>
+  <text x="562" y="610" class="m">messages[1..] = history / new user turn</text>
+  <rect x="552" y="620" width="396" height="30" rx="6" class="new"/>
+  <text x="562" y="640" class="m">metadata = { input_mode, output_voice, … }</text>
+
+  <!-- Return path -->
+  <rect x="260" y="720" width="220" height="90" rx="10" class="box"/>
+  <text x="275" y="748" class="h">ThinkingNarrator</text>
+  <text x="275" y="770" class="s">tool progress / status →</text>
+  <text x="275" y="788" class="s">short spoken updates</text>
+
+  <rect x="540" y="720" width="420" height="180" rx="10" class="box"/>
+  <text x="555" y="748" class="h">ReplyVoicer → Voice (TTS)</text>
+  <text x="555" y="772" class="s">rewrites the finished reply into a spoken script (companion</text>
+  <text x="555" y="790" class="s">model) or reads it sentence by sentence; code, tables, links</text>
+  <text x="555" y="808" class="s">become a one-line mention; other languages are translated</text>
+  <text x="555" y="826" class="s">or routed to the phone voice. Reply text stays on screen.</text>
+  <text x="555" y="860" class="s">Because the note describes all of this, Hermes now writes</text>
+  <text x="555" y="878" class="s">for it: answer first, short spoken sentences, user's language.</text>
+
+  <!-- Hermes -->
+  <rect x="1050" y="380" width="310" height="380" rx="14" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+  <text x="1205" y="415" text-anchor="middle" class="h">Hermes Agent server</text>
+  <text x="1070" y="455" class="t">Now knows, every turn:</text>
+  <text x="1070" y="485" class="s">• text may be a speech transcript,</text>
+  <text x="1086" y="503" class="s">with recognition mistakes</text>
+  <text x="1070" y="528" class="s">• reply will be spoken, by which voice,</text>
+  <text x="1086" y="546" class="s">which languages it reads</text>
+  <text x="1070" y="571" class="s">• reply may be rewritten for listening</text>
+  <text x="1070" y="596" class="s">• its tool events are narrated aloud</text>
+  <text x="1070" y="621" class="s">• the app listens again (hands-free)</text>
+  <text x="1070" y="646" class="s">• how to format the reply</text>
+  <text x="1070" y="690" class="t">Server code / logs / plugins can</text>
+  <text x="1070" y="710" class="t">read the same facts from</text>
+  <text x="1070" y="732" class="m">request.metadata</text>
+
+  <!-- Flows -->
+  <path d="M190,215 L258,205" class="flow"/>
+  <path d="M190,310 C400,280 470,260 540,230" class="flow"/>
+  <path d="M480,200 L538,200" class="flow"/>
+  <text x="486" y="190" class="lbl">text</text>
+  <path d="M480,415 L538,415" class="nflow"/>
+  <path d="M750,240 L750,288" class="nflow"/>
+  <text x="758" y="270" class="nlbl">origin</text>
+  <path d="M750,440 L750,488" class="nflow"/>
+  <text x="758" y="470" class="nlbl">note + metadata</text>
+  <path d="M960,575 C1000,575 1010,560 1048,560" class="nflow"/>
+  <text x="998" y="548" class="nlbl">HTTP</text>
+
+  <path d="M1050,745 C1010,745 990,760 962,790" class="flow"/>
+  <text x="996" y="812" class="lbl">SSE reply</text>
+  <path d="M1050,720 C1010,690 980,685 900,685 L420,685 C390,685 375,700 375,718" class="flow"/>
+  <text x="560" y="676" class="lbl">SSE: hermes.tool.progress / hermes.status</text>
+  <path d="M540,880 L230,880 C150,880 140,620 150,434" class="flow"/>
+  <path d="M260,765 C200,765 110,620 100,434" class="flow"/>
+</svg>
