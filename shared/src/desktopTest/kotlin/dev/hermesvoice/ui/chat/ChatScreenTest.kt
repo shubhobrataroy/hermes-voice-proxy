@@ -9,6 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -124,6 +128,57 @@ class ChatScreenTest {
         } finally {
             h.close()
         }
+    }
+
+    @Test
+    fun composerClearsWhenProfileBindingChanges() = runComposeUiTest {
+        val harness = Harness()
+        var route by mutableStateOf("")
+        var serverId by mutableStateOf("home")
+        setContent {
+            AppTheme {
+                ChatScreen(
+                    harness.controller,
+                    onPlayAgain = null,
+                    profileServerId = serverId,
+                    profileRoute = route,
+                )
+            }
+        }
+        onNodeWithTag("chat-input").performTextInput("Private draft")
+        route = "coding"
+        waitForIdle()
+        onNodeWithTag("chat-input").assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        onNodeWithTag("chat-input").performTextInput("Another draft")
+        serverId = "office"
+        waitForIdle()
+        onNodeWithTag("chat-input").assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        harness.close()
+    }
+
+    @Test
+    fun unassignedHistoryIsReadableWithoutEnteringCurrentConversation() = runComposeUiTest {
+        val harness = Harness()
+        val old = message("legacy", MessageRole.user, "Old message")
+        setContent { AppTheme { Box(Modifier.size(390.dp, 844.dp)) {
+            ChatScreen(harness.controller, onPlayAgain = null, legacyConversation = ConversationState(messages = listOf(old)))
+        } } }
+        onNodeWithTag("chat-legacy-history").performClick()
+        onNodeWithText("user: Old message").assertExists()
+        assertTrue(harness.controller.state.value.messages.isEmpty())
+        harness.close()
+    }
+
+    @Test
+    fun profileControlShowsSelectionAndOpensPicker() = runComposeUiTest {
+        val harness = Harness()
+        var opened = 0
+        setContent { AppTheme { Box(Modifier.size(390.dp, 844.dp)) {
+            ChatScreen(harness.controller, onPlayAgain = null, profileLabel = "Home lab · Coding", onOpenProfiles = { opened++ })
+        } } }
+        onNodeWithTag("chat-profile").performClick()
+        assertEquals(1, opened)
+        harness.close()
     }
 
     @Test

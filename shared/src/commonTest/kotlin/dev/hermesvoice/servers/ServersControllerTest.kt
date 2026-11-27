@@ -45,6 +45,35 @@ private class FakeDiscovery : ServerDiscovery {
 }
 
 class ServersControllerTest {
+    @Test
+    fun pastedNamedProfileDoesNotReplaceRootCredential() = runTest {
+        online("http://a:1")
+        online("http://a:1/p/coding")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "root-key")
+        assertNull(c.save(a.id, "A", "http://a:1/p/coding", "named-key"))
+        runCurrent()
+        assertEquals("root-key", repo.key(a.id))
+        assertEquals("named-key", repo.key(a.id, "coding"))
+        assertEquals(HermesEndpoint("http://a:1/p/coding", "named-key"), connection.activeEndpoint.value)
+    }
+    @Test
+    fun automaticFallbackUsesRememberedNamedProfileAndItsKey() = runTest {
+        online("http://a:1")
+        online("http://b:1/p/coding")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "ka")
+        val b = repo.save(null, "B", "http://b:1", "root")
+        repo.saveProfile(b.id, "coding", "Coding", "named")
+        repo.setActive(b.id, "coding")
+        assertTrue(c.select(a.id))
+        repo.setAutoSwitch(true)
+        failures.emit(HermesUnreachable())
+        runCurrent()
+        assertEquals(HermesEndpoint("http://b:1/p/coding", "named"), connection.activeEndpoint.value)
+        assertEquals("coding", repo.state.value.activeRoute)
+        assertTrue(made.none { it.endpoint.baseUrl == "http://b:1" })
+    }
     /** How each address answers; anything not listed is unreachable. */
     private val behaviour = mutableMapOf<String, (HermesEndpoint) -> FakeHermesApi>()
     private val made = mutableListOf<FakeHermesApi>()

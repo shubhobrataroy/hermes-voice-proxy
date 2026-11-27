@@ -4,6 +4,7 @@ import com.russhwolf.settings.MapSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
@@ -14,6 +15,26 @@ class ServerRepositoryTest {
     private var ids = 0
 
     private fun repo() = ServerRepository(PrefsServerStore(prefs), keys, newId = { "id${++ids}" })
+
+    @Test
+    fun profileKeysAndSelectionsAreScopedToServerAndRoute() = runTest {
+        val r = repo()
+        r.load(null) { null }
+        val home = r.save(null, "Home", "http://home", "root-key")
+        val office = r.save(null, "Office", "http://office", "office-key")
+        r.saveProfile(home.id, "coding", "Coding", "home-coding")
+        r.saveProfile(office.id, "coding", "Coding", "office-coding")
+        r.setActive(home.id, "coding")
+        assertEquals("home-coding", r.key(home.id, "coding"))
+        assertEquals("office-coding", r.key(office.id, "coding"))
+        assertEquals("root-key", r.key(home.id))
+        assertEquals("coding", r.state.value.activeRoute)
+        r.adopt("http://home/p/coding", "home-coding")
+        assertEquals("root-key", r.key(home.id))
+        val reloaded = repo()
+        reloaded.load(null) { null }
+        assertEquals("coding", reloaded.state.value.activeRoute)
+    }
 
     @Test
     fun migratesTheOneSavedServerAsActiveWithItsKey() = runTest {
@@ -78,14 +99,39 @@ class ServerRepositoryTest {
     }
 
     @Test
-    fun editingAnAddressOntoAnotherServerMergesThem() = runTest {
+    fun editingOntoAnotherHostIsRejectedWithoutChangingAnyProfilesOrKeys() = runTest {
         val r = repo()
         r.load(null) { null }
-        val home = r.save(null, "Home", "http://h:1", "")
-        val office = r.save(null, "Office", "http://o:1", "k")
-        r.save(home.id, "Home", "http://o:1", "")
-        assertEquals(listOf(home.id), r.state.value.servers.map { it.id })
-        assertNull(r.key(office.id))
+        val home = r.save(null, "Home", "http://h:1", "home-root")
+        val office = r.save(null, "Office", "http://o:1", "office-root")
+        r.saveProfile(office.id, "coding", "Coding", "office-coding")
+        assertFailsWith<IllegalArgumentException> { r.save(home.id, "Home", "http://o:1", "new-key") }
+        assertEquals(listOf(home.id, office.id), r.state.value.servers.map { it.id })
+        assertEquals("home-root", r.key(home.id))
+        assertEquals("office-root", r.key(office.id))
+        assertEquals("office-coding", r.key(office.id, "coding"))
+    }
+
+    @Test
+    fun legacyNamedUrlMigratesIntoNamedSlotOnly() = runTest {
+        val r = repo()
+        r.load("http://h:1/p/coding") { "coding-key" }
+        val server = r.state.value.active!!
+        assertEquals("http://h:1", server.baseUrl)
+        assertEquals("coding", r.state.value.activeRoute)
+        assertNull(r.key(server.id))
+        assertEquals("coding-key", r.key(server.id, "coding"))
+        assertEquals("coding", repo().also { it.load(null) { null } }.state.value.activeRoute)
+    }
+
+    @Test
+    fun saveRejectsProfileUrlsBeforeChangingRootKey() = runTest {
+        val r = repo()
+        r.load(null) { null }
+        val server = r.save(null, "Home", "http://h:1", "root-key")
+        assertFailsWith<IllegalArgumentException> { r.save(server.id, "Home", "http://h:1/p/coding", "coding-key") }
+        assertEquals("root-key", r.key(server.id))
+        assertNull(r.key(server.id, "coding"))
     }
 
     @Test

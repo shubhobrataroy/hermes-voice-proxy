@@ -172,13 +172,22 @@ class HermesHttpClientTest {
     // ---- normalizeServerUrl ------------------------------------------------
 
     @Test
-    fun normalizeAddsSchemeTrimsStripsPaths() {
+    fun normalizeAddsSchemeAndPreservesProfileRoute() {
         assertEquals("http://192.168.1.5:8642", normalizeServerUrl("  192.168.1.5:8642 "))
         assertEquals("http://localhost:8642", normalizeServerUrl("localhost:8642/"))
-        assertEquals("http://host:8642", normalizeServerUrl("http://host:8642/v1"))
-        assertEquals("https://example.com", normalizeServerUrl("https://example.com/v1/"))
+        assertNull(normalizeServerUrl("http://host:8642/v1"))
+        assertEquals("https://example.com/p/coding", normalizeServerUrl("https://example.com/p/coding/"))
         assertEquals("http://host:1", normalizeServerUrl("HTTP://Host:1//"))
         assertEquals("http://myhost", normalizeServerUrl("myhost"))
+    }
+
+    @Test
+    fun parsedProfileUrlSeparatesHostAndRoute() {
+        val parsed = parseServerUrl("HTTPS://Example.com:8443/p/coding/")!!
+        assertEquals("https://example.com:8443", parsed.baseUrl)
+        assertEquals("coding", parsed.route)
+        assertEquals("https://example.com:8443/p/coding", parsed.url)
+        assertEquals("", parseServerUrl("https://example.com")!!.route)
     }
 
     @Test
@@ -189,6 +198,76 @@ class HermesHttpClientTest {
         assertNull(normalizeServerUrl("http://"))
         assertNull(normalizeServerUrl("has space"))
         assertNull(normalizeServerUrl("host:99999"))
+    }
+
+    @Test
+    fun namedProfileRoutesEveryRequestAndKeepsItsBearer() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { request ->
+                requests += request
+                when (request.url.encodedPath.substringAfterLast('/')) {
+                    "health" -> jsonResp(200, """{"status":"ok"}""")
+                    "models" -> jsonResp(200, """{"data":[]}""")
+                    "capabilities" -> jsonResp(200, """{"features":{}}""")
+                    else -> sse("data: [DONE]\n\n")
+                }
+            }
+        }))
+        val c = HermesHttpClient(HermesEndpoint("$BASE/p/coding", "coding-key"), http)
+        c.health()
+        c.checkAuth()
+        c.capabilities()
+        c.streamChat(listOf(ChatTurnMessage("user", "synthetic"))).toList()
+        assertEquals(listOf("/p/coding/health", "/p/coding/v1/models", "/p/coding/v1/capabilities", "/p/coding/v1/chat/completions"), requests.map { it.url.encodedPath })
+        requests.forEach { assertEquals("Bearer coding-key", it.headers["Authorization"]) }
+        http.close()
+    }
+
+    @Test
+    fun invalidProfileRoutesCannotBecomeRootRequests() {
+        for (path in listOf("/p/-coding", "/p/_coding", "/p/Coding", "/p/default", "/p/a/b", "/p/%2e%2e", "/p/" + "a".repeat(65), "/other")) {
+            assertNull(normalizeServerUrl(BASE + path), path)
+        }
+    }
+
+    @Test
+    fun namedProfileFailuresNeverRetryAtRoot() = runTest {
+        for (status in listOf(401, 403, 404)) {
+            val requests = mutableListOf<String>()
+            val http = HttpClient(MockEngine(MockEngineConfig().apply {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    requests += request.url.encodedPath
+                    jsonResp(status, "{}")
+                }
+            }))
+            val result = dev.hermesvoice.connection.ServerProbe({ endpoint -> HermesHttpClient(endpoint, http) })
+                .probe("$BASE/p/missing", "synthetic-key")
+            assertFalse(result.ok)
+            assertEquals(listOf("/p/missing/health"), requests)
+            http.close()
+        }
+    }
+
+    @Test
+    fun rejectedProfileKeyStopsAfterAuthenticatedModelsCheck() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { request ->
+                requests += request
+                if (request.url.encodedPath.endsWith("/health")) jsonResp(200, """{"status":"ok"}""")
+                else jsonResp(401, "{}")
+            }
+        }))
+        val result = dev.hermesvoice.connection.ServerProbe({ endpoint -> HermesHttpClient(endpoint, http) })
+            .probe("$BASE/p/coding", "wrong-key")
+        assertTrue(result.needsKey)
+        assertEquals(listOf("/p/coding/health", "/p/coding/v1/models"), requests.map { it.url.encodedPath })
+        requests.forEach { assertEquals("Bearer wrong-key", it.headers["Authorization"]) }
+        http.close()
     }
 
     // ---- GET endpoints -----------------------------------------------------

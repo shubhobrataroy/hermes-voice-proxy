@@ -10,6 +10,23 @@ import kotlin.time.Instant
 import kotlinx.coroutines.test.runTest
 
 class ConversationStoreTest {
+    @Test
+    fun scopedConversationsSurviveReloadWithoutSharingSessionOrMessages() = runTest {
+        val settings = MapSettings()
+        fun store(server: String, host: String, route: String) = PrefsConversationStore(
+            settings, PrefsConversationStore.scopedKey(server, host, route),
+        )
+        val a = store("s1", "http://host", "")
+        val b = store("s1", "http://host", "coding")
+        a.save(ConversationState(messages = listOf(msg(1)), sessionId = "same"))
+        b.save(ConversationState(messages = listOf(msg(2)), sessionId = "same"))
+        assertEquals(listOf(msg(1)), store("s1", "http://host", "").load()?.messages)
+        assertEquals(listOf(msg(2)), store("s1", "http://host", "coding").load()?.messages)
+        assertNull(store("s2", "http://host", "").load())
+        assertNull(store("s1", "http://other", "").load())
+        b.save(ConversationState())
+        assertEquals(listOf(msg(1)), a.load()?.messages)
+    }
     private fun msg(
         i: Int,
         role: MessageRole = MessageRole.user,

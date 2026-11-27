@@ -26,8 +26,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.hermesvoice.servers.HermesProfile
 import dev.hermesvoice.servers.DiscoveredServer
 import dev.hermesvoice.servers.ServerCapabilities
 import dev.hermesvoice.servers.ServerHealth
@@ -63,6 +65,7 @@ class ServersScreenTest {
         onRemove = { calls += "remove:$it" },
         onAdd = { calls += "add:${it?.name}" },
         onAutoSwitch = { calls += "auto:$it" },
+        onSelectProfile = { id, route -> calls += "profile:$id:$route" },
     )
 
     private fun ComposeUiTest.pump(
@@ -81,6 +84,44 @@ class ServersScreenTest {
     }
 
     private val isRadio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+
+    @Test
+    fun connectingDisablesBackAndProfileHasFullTouchHeight() = runComposeUiTest {
+        val server = home.copy(profiles = listOf(HermesProfile(route = "coding", label = "Coding")))
+        setContent {
+            AppTheme {
+                Box(Modifier.size(390.dp, 1400.dp)) {
+                    ServersScreen(
+                        ServerList(listOf(server), activeId = server.id),
+                        health,
+                        emptyList(),
+                        switchBlocked = true,
+                        actions = actions,
+                        connecting = true,
+                    )
+                }
+            }
+        }
+        onNodeWithTag("profile-connecting").assertExists()
+        onNodeWithTag("servers-back").assertIsNotEnabled()
+        onNodeWithTag("profile-home-coding").assertHeightIsAtLeast(48.dp).assertIsNotEnabled()
+    }
+
+    @Test
+    fun profilesAreGroupedAndSelectionRespectsBusyState() = runComposeUiTest {
+        val server = home.copy(profiles = listOf(HermesProfile(route = "", label = "Personal"), HermesProfile(route = "coding", label = "Coding")))
+        pump(servers = ServerList(listOf(server), activeId = server.id))
+        onNodeWithTag("profile-home-").assertIsSelected()
+        onNodeWithTag("profile-home-coding").performClick()
+        assertEquals(listOf("profile:home:coding"), calls)
+    }
+
+    @Test
+    fun profileSelectionIsDisabledDuringTurn() = runComposeUiTest {
+        val server = home.copy(profiles = listOf(HermesProfile(route = "coding", label = "Coding")))
+        pump(blocked = true, servers = ServerList(listOf(server), activeId = server.id))
+        onNodeWithTag("profile-home-coding").assertIsNotEnabled()
+    }
 
     @Test
     fun showsTheServerInUseExpandedWithWhatItCanDo() = runComposeUiTest {
@@ -180,7 +221,7 @@ class ServersScreenTest {
         found = listOf(DiscoveredServer("hermes-pi", "http://192.168.1.20:8642"))
         waitForIdle()
         onNodeWithText("Found on this Wi‑Fi").assertExists()
-        onNodeWithContentDescription("Add hermes-pi").performClick()
+        onNodeWithContentDescription("Add hermes-pi").performScrollTo().performClick()
         waitForIdle()
         assertEquals(listOf("add:hermes-pi"), calls)
     }
@@ -195,7 +236,7 @@ class ServersScreenTest {
             }
         }
         waitForIdle()
-        onNodeWithTag("servers-auto-switch").assertIsOff().performClick()
+        onNodeWithTag("servers-auto-switch").performScrollTo().assertIsOff().performClick()
         waitForIdle()
         onNodeWithTag("servers-auto-switch").assertIsOn()
     }

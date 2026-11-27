@@ -51,7 +51,7 @@ import kotlinx.coroutines.sync.withLock
 class ConversationController(
     initial: ConversationState,
     private val api: () -> HermesApi?,
-    private val store: ConversationStore,
+    private var store: ConversationStore,
     private val scope: CoroutineScope,
     private val clock: Clock = Clock.System,
     newId: ((String) -> String)? = null,
@@ -89,6 +89,29 @@ class ConversationController(
 
     private val saveLock = Mutex()
 
+    /** Blocks new sends while a profile switch is staged. */
+    var switching: Boolean = false
+        private set
+
+    fun beginSwitch(): Boolean {
+        if (switching || _state.value.busy) return false
+        switching = true
+        return true
+    }
+
+    fun endSwitch() { switching = false }
+
+    suspend fun loadForSwitch(store: ConversationStore): ConversationState =
+        saveLock.withLock { store.load() ?: ConversationState() }
+
+    /** Install an already-loaded conversation while sends are gated. */
+    fun activate(store: ConversationStore, initial: ConversationState) {
+        check(switching && !_state.value.busy)
+        turn++
+        this.store = store
+        _state.value = initial.copy(busy = false)
+    }
+
     private val newId: (String) -> String = newId ?: { prefix ->
         val now = clock.now()
         val micros = now.epochSeconds * 1_000_000L + now.nanosecondsOfSecond / 1000
@@ -99,7 +122,7 @@ class ConversationController(
 
     override fun send(text: String, origin: MessageOrigin): Flow<String> {
         val trimmed = text.trim()
-        if (trimmed.isEmpty()) return emptyFlow()
+        if (trimmed.isEmpty() || switching) return emptyFlow()
 
         abortNow()
 
@@ -144,6 +167,7 @@ class ConversationController(
     }
 
     override suspend fun newConversation() {
+        if (switching) return
         val running = abortNow()
         _state.value = ConversationState()
         save()
@@ -155,6 +179,7 @@ class ConversationController(
      * Returns the new reply flow, or an empty flow when nothing applies.
      */
     fun retryLast(): Flow<String> {
+        if (switching) return emptyFlow()
         val messages = _state.value.messages
         if (_state.value.busy || messages.isEmpty()) return emptyFlow()
         val last = messages.last()
@@ -368,14 +393,15 @@ class ConversationController(
     /** Persistence is best effort; the in-memory conversation is intact. */
     private fun persist() {
         val snapshot = _state.value
-        scope.launch(start = CoroutineStart.UNDISPATCHED) { saveSnapshot(snapshot) }
+        val destination = store
+        scope.launch(start = CoroutineStart.UNDISPATCHED) { saveSnapshot(snapshot, destination) }
     }
 
     private suspend fun save() = saveSnapshot(_state.value)
 
-    private suspend fun saveSnapshot(snapshot: ConversationState) {
+    private suspend fun saveSnapshot(snapshot: ConversationState, destination: ConversationStore = store) {
         try {
-            saveLock.withLock { store.save(snapshot) }
+            saveLock.withLock { destination.save(snapshot) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

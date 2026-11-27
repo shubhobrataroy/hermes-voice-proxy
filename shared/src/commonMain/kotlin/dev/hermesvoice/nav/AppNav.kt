@@ -151,6 +151,7 @@ fun AppNav(
     finder: @Composable (key: FinderKey, navigator: FinderNavigator) -> Unit = { _, _ -> },
     servers: @Composable (navigator: ServersNavigator) -> Unit = {},
     serverEditor: @Composable (key: ServerEditKey, done: () -> Unit) -> Unit = { _, _ -> },
+    canLeaveServers: () -> Boolean = { true },
 ) {
     val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
     val tabState = rememberSaveableStateHolder()
@@ -263,7 +264,11 @@ fun AppNav(
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
-        onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
+        onBack = {
+            if (backStack.size > 1 && (backStack.lastOrNull() != ServersKey || canLeaveServers())) {
+                backStack.removeLastOrNull()
+            }
+        },
         transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
         popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
         predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },

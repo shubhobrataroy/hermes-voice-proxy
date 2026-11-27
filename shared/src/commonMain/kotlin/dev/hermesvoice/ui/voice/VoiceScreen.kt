@@ -101,10 +101,16 @@ fun VoiceScreen(
     connection: ServerConnectionState,
     actions: VoiceScreenActions,
     modifier: Modifier = Modifier,
+    profileLabel: String? = null,
+    profileName: String? = null,
+    serverName: String? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         Header(
             connection = connection,
+            profileLabel = profileLabel,
+            profileName = profileName,
+            serverName = serverName,
             onOpenConnection = actions.onOpenConnection,
             onOpenTranscript = actions.onOpenTranscript,
             modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
@@ -155,6 +161,9 @@ private fun Modifier.scaleDownToFit(): Modifier = layout { measurable, constrain
 @Composable
 private fun Header(
     connection: ServerConnectionState,
+    profileLabel: String?,
+    profileName: String?,
+    serverName: String?,
     onOpenConnection: () -> Unit,
     onOpenTranscript: () -> Unit,
     modifier: Modifier = Modifier,
@@ -165,7 +174,7 @@ private fun Header(
         ConnectionStatus.disconnected -> AppColors.danger to "Not connected"
         ConnectionStatus.failed -> AppColors.danger to "Connection failed"
     }
-    val host = connection.hostLabel.ifEmpty { "No server" }
+    val host = profileLabel ?: connection.hostLabel.ifEmpty { "No server" }
 
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -192,13 +201,24 @@ private fun Header(
             ) {
                 Box(modifier = Modifier.size(8.dp).background(dot, CircleShape))
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    text = host,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = AppText.mono(13.sp),
-                    modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(
+                        text = profileName ?: host,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = AppText.mono(13.sp),
+                        modifier = Modifier.testTag("voice-profile-name"),
+                    )
+                    if (profileName != null && serverName != null) {
+                        Text(
+                            text = serverName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = AppText.caption,
+                            modifier = Modifier.testTag("voice-server-name"),
+                        )
+                    }
+                }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = word,
