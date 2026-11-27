@@ -46,6 +46,17 @@ data object ModelsKey : NavKey
 @Serializable
 data object SettingsKey : NavKey
 
+/** The Servers screen, full screen above the screen it was opened from. */
+@Serializable
+data object ServersKey : NavKey
+
+/**
+ * Connect opened from Servers. [serverId] edits that saved server; without it a new one is
+ * added, prefilled with [url] and [name] when it was found on the network.
+ */
+@Serializable
+data class ServerEditKey(val serverId: String? = null, val url: String? = null, val name: String? = null) : NavKey
+
 /** The steps of "Find the right model". */
 enum class FinderStep { device, use, results, compare }
 
@@ -80,9 +91,19 @@ private val navConfig = SavedStateConfiguration {
             subclass(ModelsKey::class)
             subclass(SettingsKey::class)
             subclass(FinderKey::class)
+            subclass(ServersKey::class)
+            subclass(ServerEditKey::class)
         }
     }
 }
+
+/** What the Servers screen can ask the navigation to do. */
+class ServersNavigator(
+    /** Back to the screen Servers was opened from. */
+    val back: () -> Unit,
+    /** Opens Connect for a saved server or a new one; saving returns to Servers. */
+    val edit: (ServerEditKey) -> Unit,
+)
 
 /** What a screen shown by [AppNav] can ask the navigation to do. */
 class AppNavigator(
@@ -93,6 +114,8 @@ class AppNavigator(
     val openModels: () -> Unit,
     /** Starts "Find the right model" above the Models tab. */
     val openFinder: () -> Unit = {},
+    /** Opens Servers on top of the current screen; back returns to it. */
+    val openServers: () -> Unit = {},
 )
 
 /** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
@@ -111,7 +134,8 @@ val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) 
  *
  * Screens come in as slots. [connect] reports a successful connect through its first callback
  * and a tap on "Choose models" through its second. [settings] gets "change server" (opens
- * Connect on top, back returns to Settings) and "open the Models tab". [finder] draws one step
+ * Servers on top, back returns to Settings) and "open the Models tab". [servers] and
+ * [serverEditor] are full screen with no bottom bar; saving in the editor returns to Servers. [finder] draws one step
  * of "Find the right model"; its steps have no bottom bar and sit above the Models tab, so
  * leaving the journey lands there.
  */
@@ -125,6 +149,8 @@ fun AppNav(
     settings: @Composable (onChangeServer: () -> Unit, onOpenModels: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     finder: @Composable (key: FinderKey, navigator: FinderNavigator) -> Unit = { _, _ -> },
+    servers: @Composable (navigator: ServersNavigator) -> Unit = {},
+    serverEditor: @Composable (key: ServerEditKey, done: () -> Unit) -> Unit = { _, _ -> },
 ) {
     val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
     val tabState = rememberSaveableStateHolder()
@@ -174,6 +200,19 @@ fun AppNav(
         }
     }
 
+    /** A screen with no bottom bar, inside the safe area. */
+    @Composable
+    fun FullScreen(content: @Composable () -> Unit) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            content()
+        }
+    }
+
     fun leaveFinder() {
         while (backStack.lastOrNull() is FinderKey) backStack.removeLastOrNull()
         if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
@@ -195,6 +234,17 @@ fun AppNav(
         )
     }
 
+    fun openServers() {
+        if (backStack.lastOrNull() != ServersKey) backStack.add(ServersKey)
+    }
+
+    val serversNavigator = remember(backStack) {
+        ServersNavigator(
+            back = { if (backStack.size > 1) backStack.removeLastOrNull() },
+            edit = { key -> backStack.add(key) },
+        )
+    }
+
     val navigator = remember(backStack) {
         AppNavigator(
             openConnect = { if (backStack.lastOrNull() != ConnectKey) backStack.add(ConnectKey) },
@@ -205,6 +255,7 @@ fun AppNav(
                 if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
                 backStack.add(FinderKey(FinderStep.device))
             },
+            openServers = ::openServers,
         )
     }
 
@@ -222,18 +273,22 @@ fun AppNav(
             entry<ChatKey> { Tab(ChatKey, chat) }
             entry<ModelsKey> { Tab(ModelsKey, models) }
             entry<FinderKey> { key ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .imePadding()
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
-                ) {
-                    finder(key, finderNavigator)
-                }
+                FullScreen { finder(key, finderNavigator) }
             }
             entry<SettingsKey> {
                 Tab(SettingsKey) {
-                    settings({ backStack.add(ConnectKey) }, { selectTab(ModelsKey) })
+                    settings({ openServers() }, { selectTab(ModelsKey) })
+                }
+            }
+            entry<ServersKey> {
+                FullScreen { servers(serversNavigator) }
+            }
+            entry<ServerEditKey> { key ->
+                FullScreen {
+                    serverEditor(key) {
+                        // Back to Servers, below the form.
+                        if (backStack.lastOrNull() is ServerEditKey) backStack.removeLastOrNull()
+                    }
                 }
             }
         },

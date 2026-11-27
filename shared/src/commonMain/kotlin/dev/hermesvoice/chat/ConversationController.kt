@@ -66,6 +66,14 @@ class ConversationController(
     )
     override val activity: SharedFlow<AgentActivity> = _activity.asSharedFlow()
 
+    private val _failures = MutableSharedFlow<Throwable>(
+        extraBufferCapacity = 16,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+
+    /** The error that ended each failed turn, after the turn is marked failed. */
+    val failures: SharedFlow<Throwable> = _failures.asSharedFlow()
+
     private var job: Job? = null
     private var out: Channel<String>? = null
 
@@ -285,6 +293,7 @@ class ConversationController(
         updateAssistant { it.copy(status = MessageStatus.failed, error = message) }
         endTurn()?.close(error)
         persist()
+        _failures.tryEmit(error)
     }
 
     /**

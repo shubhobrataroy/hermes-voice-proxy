@@ -85,6 +85,9 @@ object AppColors {
     /** Resting bars of the voice orb, and the faint end of a "working" dot row. */
     val idleBar = Color(0xFFC9C8D6)
 
+    /** Dashed outline of a server that is offline, and its empty radio. */
+    val lineDashed = Color(0xFFC9CDE0)
+
     /** Tint of card shadows. */
     val shadow = Color(0xFF3A3F7A)
 
@@ -119,6 +122,9 @@ object AppAlpha {
     /** The second and third dot of a "working" dot row, drawn in the accent. */
     const val dotMid = 0.5f
     const val dotFaint = 0.22f
+
+    /** Fill opacity of a row whose server is offline; its text keeps full contrast. */
+    const val offlineRow = 0.6f
 
     /** Card shadow strength (ambient and spot). */
     const val shadowAmbient = 0.06f
