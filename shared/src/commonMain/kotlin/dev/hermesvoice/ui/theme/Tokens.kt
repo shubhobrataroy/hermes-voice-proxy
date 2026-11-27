@@ -69,6 +69,13 @@ object AppColors {
     /** Something needs attention but is not broken. */
     val warning = Color(0xFF8A5300)
 
+    /** Tinted fill of a note that needs attention, and the text on it. */
+    val warningSoft = Color(0xFFFFF4E5)
+    val onWarningSoft = Color(0xFF6B4300)
+
+    /** The unfilled part of a step bar or size bar. */
+    val track = Color(0xFFD9D8E4)
+
     val danger = Color(0xFFC0342B)
     val dangerSoft = Color(0xFFFCE9E7)
 

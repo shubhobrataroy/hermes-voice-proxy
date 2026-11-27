@@ -1,5 +1,7 @@
 package dev.hermesvoice.platform
 
+import dev.hermesvoice.models.finder.DeviceProfile
+
 import com.russhwolf.settings.PreferencesSettings
 import com.russhwolf.settings.Settings
 import dev.hermesvoice.settings.ApiKeyStore
@@ -70,6 +72,17 @@ class DesktopPlatformServices : PlatformServices {
     override val gemma: GemmaBackend = UnsupportedGemmaBackend
     override val lfm3: Lfm3Backend = UnsupportedLfm3Backend
     override val runsModels: Boolean = false
+
+    override val deviceProfile: DeviceProfile by lazy {
+        val os = java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+        val memory = (os as? com.sun.management.OperatingSystemMXBean)?.totalMemorySize
+        DeviceProfile(
+            name = "This computer",
+            memoryBytes = memory,
+            chip = System.getProperty("os.arch"),
+            accelerator = null,
+        )
+    }
 
     override suspend fun requestMicPermission(): Boolean = false
 

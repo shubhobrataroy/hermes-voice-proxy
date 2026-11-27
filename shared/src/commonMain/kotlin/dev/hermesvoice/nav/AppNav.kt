@@ -46,6 +46,28 @@ data object ModelsKey : NavKey
 @Serializable
 data object SettingsKey : NavKey
 
+/** The steps of "Find the right model". */
+enum class FinderStep { device, use, results, compare }
+
+/**
+ * One step of "Find the right model", shown full screen above the Models tab. [compareId] is
+ * the model compared with the best match on the [FinderStep.compare] step.
+ */
+@Serializable
+data class FinderKey(val step: FinderStep, val compareId: String? = null) : NavKey
+
+/** What a "Find the right model" step can ask the navigation to do. */
+class FinderNavigator(
+    /** Opens [step] on top of this one; back returns here. */
+    val go: (step: FinderStep, compareId: String?) -> Unit,
+    /** Back one step; from the first step, back to Models. */
+    val back: () -> Unit,
+    /** Leaves the journey and shows the Models tab. */
+    val done: () -> Unit,
+    /** Goes back to [step] if it is below on the stack, else opens it. */
+    val backTo: (step: FinderStep) -> Unit = {},
+)
+
 /** The four tabs in bottom-bar order. */
 private val tabKeys: List<NavKey> = listOf(VoiceKey, ChatKey, ModelsKey, SettingsKey)
 
@@ -57,6 +79,7 @@ private val navConfig = SavedStateConfiguration {
             subclass(ChatKey::class)
             subclass(ModelsKey::class)
             subclass(SettingsKey::class)
+            subclass(FinderKey::class)
         }
     }
 }
@@ -68,6 +91,8 @@ class AppNavigator(
     val openVoice: () -> Unit,
     val openChat: () -> Unit,
     val openModels: () -> Unit,
+    /** Starts "Find the right model" above the Models tab. */
+    val openFinder: () -> Unit = {},
 )
 
 /** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
@@ -86,7 +111,9 @@ val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) 
  *
  * Screens come in as slots. [connect] reports a successful connect through its first callback
  * and a tap on "Choose models" through its second. [settings] gets "change server" (opens
- * Connect on top, back returns to Settings) and "open the Models tab".
+ * Connect on top, back returns to Settings) and "open the Models tab". [finder] draws one step
+ * of "Find the right model"; its steps have no bottom bar and sit above the Models tab, so
+ * leaving the journey lands there.
  */
 @Composable
 fun AppNav(
@@ -97,6 +124,7 @@ fun AppNav(
     models: @Composable () -> Unit,
     settings: @Composable (onChangeServer: () -> Unit, onOpenModels: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    finder: @Composable (key: FinderKey, navigator: FinderNavigator) -> Unit = { _, _ -> },
 ) {
     val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
     val tabState = rememberSaveableStateHolder()
@@ -146,12 +174,37 @@ fun AppNav(
         }
     }
 
+    fun leaveFinder() {
+        while (backStack.lastOrNull() is FinderKey) backStack.removeLastOrNull()
+        if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
+    }
+
+    val finderNavigator = remember(backStack) {
+        FinderNavigator(
+            go = { step, id -> backStack.add(FinderKey(step, id)) },
+            back = { if (backStack.size > 1) backStack.removeLastOrNull() },
+            done = { leaveFinder() },
+            backTo = { step ->
+                val at = backStack.indexOfLast { it is FinderKey && it.step == step }
+                if (at >= 0) {
+                    while (backStack.lastIndex > at) backStack.removeLastOrNull()
+                } else {
+                    backStack.add(FinderKey(step))
+                }
+            },
+        )
+    }
+
     val navigator = remember(backStack) {
         AppNavigator(
             openConnect = { if (backStack.lastOrNull() != ConnectKey) backStack.add(ConnectKey) },
             openVoice = { selectTab(VoiceKey) },
             openChat = { selectTab(ChatKey) },
             openModels = { selectTab(ModelsKey) },
+            openFinder = {
+                if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
+                backStack.add(FinderKey(FinderStep.device))
+            },
         )
     }
 
@@ -168,6 +221,16 @@ fun AppNav(
             entry<VoiceKey> { Tab(VoiceKey, voice) }
             entry<ChatKey> { Tab(ChatKey, chat) }
             entry<ModelsKey> { Tab(ModelsKey, models) }
+            entry<FinderKey> { key ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .imePadding()
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                ) {
+                    finder(key, finderNavigator)
+                }
+            }
             entry<SettingsKey> {
                 Tab(SettingsKey) {
                     settings({ backStack.add(ConnectKey) }, { selectTab(ModelsKey) })
