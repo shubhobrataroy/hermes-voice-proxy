@@ -147,6 +147,25 @@ object AppIcons {
     fun speaker(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("speaker", strokeWidth, "M4 9v6h4l5 4V5L8 9z", "M16.5 9a4 4 0 0 1 0 6")
 
+    /** Two stacked rack units: the Hermes server. */
+    fun server(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon(
+            "server",
+            strokeWidth,
+            "M6 4h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+            "M6 13h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z",
+            "M8 7.5h.01M8 16.5h.01",
+        )
+
+    /** Crossing arrows: the route is picked automatically. */
+    fun route(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon(
+            "route",
+            strokeWidth,
+            "M4 7h4l8 10h4M4 17h4l2.5-3M13.5 10L16 7h4",
+            "M18 5l2 2-2 2M18 15l2 2-2 2",
+        )
+
     /** A stopwatch: timing a test. */
     fun timer(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("timer", strokeWidth, "M20 13a8 8 0 1 1-16 0a8 8 0 1 1 16 0z", "M12 9v4l2 2M10 2h4")

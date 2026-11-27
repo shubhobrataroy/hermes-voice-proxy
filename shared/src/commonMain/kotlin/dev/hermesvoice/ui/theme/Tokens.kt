@@ -113,6 +113,9 @@ object AppAlpha {
     /** Opacity of a control that has no action right now. */
     const val disabled = 0.45f
 
+    /** A see-through card for something that is not on offer (the server's voice). */
+    const val ghostCard = 0.55f
+
     /** Text selection highlight drawn over the accent. */
     const val selection = 0.25f
 

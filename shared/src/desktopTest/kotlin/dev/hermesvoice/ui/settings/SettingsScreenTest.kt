@@ -43,11 +43,17 @@ class SettingsScreenTest {
         summary = "Companion",
     )
 
-    private class Rig(val store: MemorySettingsStore, var changeServer: Int = 0, var openModels: Int = 0)
+    private class Rig(
+        val store: MemorySettingsStore,
+        var changeServer: Int = 0,
+        var openModels: Int = 0,
+        var openVoice: Int = 0,
+    )
 
     private fun ComposeUiTest.pump(
         companion: ModelSpec? = null,
         initial: AppSettings = AppSettings(),
+        voiceName: String = "Phone voice",
     ): Rig {
         val store = MemorySettingsStore(initial)
         val settings = SettingsController(initial, store)
@@ -63,6 +69,8 @@ class SettingsScreenTest {
                         onChangeServer = { rig.changeServer++ },
                         modelName = { if (it == "gemma-4-e2b") "Gemma 4 E2B" else null },
                         onOpenModels = { rig.openModels++ },
+                        voiceName = voiceName,
+                        onOpenVoice = { rig.openVoice++ },
                     )
                 }
             }
@@ -132,14 +140,26 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun serverAndModelRowsNavigate() = runComposeUiTest {
-        val rig = pump(initial = AppSettings(ttsModelId = "gemma-4-e2b"))
-        onAllNodesWithText("Gemma 4 E2B · Phone recogniser").assertCountEquals(1)
+    fun serverVoiceAndModelRowsNavigate() = runComposeUiTest {
+        val rig = pump(initial = AppSettings(sttModelId = "gemma-4-e2b"), voiceName = "Piper · Lessac")
+        // "Voice models" names the recogniser only; the voice has its own row.
+        onAllNodesWithText("Gemma 4 E2B").assertCountEquals(1)
+        onAllNodesWithText("Piper · Lessac").assertCountEquals(1)
         onAllNodesWithText("Who does the talking").assertCountEquals(1)
         onAllNodesWithText("Voice models").assertCountEquals(1)
+        onAllNodesWithText("Voice").assertCountEquals(1)
         onNodeWithTag("row-server").performScrollTo().performClick()
+        onNodeWithTag("row-voice").performScrollTo().performClick()
         onNodeWithTag("row-model").performScrollTo().performClick()
         assertEquals(1, rig.changeServer)
+        assertEquals(1, rig.openVoice)
         assertEquals(1, rig.openModels)
+    }
+
+    @Test
+    fun voiceModelsShowsThePhoneRecogniserWhenNoneIsChosen() = runComposeUiTest {
+        pump()
+        onAllNodesWithText("Phone recogniser").assertCountEquals(1)
+        onAllNodesWithText("Phone voice").assertCountEquals(1)
     }
 }

@@ -46,6 +46,10 @@ data object ModelsKey : NavKey
 @Serializable
 data object SettingsKey : NavKey
 
+/** "How Hermes sounds": the voice picker, full screen above Settings or Models. */
+@Serializable
+data object VoicePickerKey : NavKey
+
 /** The steps of "Find the right model". */
 enum class FinderStep { device, use, results, compare }
 
@@ -80,6 +84,7 @@ private val navConfig = SavedStateConfiguration {
             subclass(ModelsKey::class)
             subclass(SettingsKey::class)
             subclass(FinderKey::class)
+            subclass(VoicePickerKey::class)
         }
     }
 }
@@ -93,6 +98,19 @@ class AppNavigator(
     val openModels: () -> Unit,
     /** Starts "Find the right model" above the Models tab. */
     val openFinder: () -> Unit = {},
+    /** Opens the voice picker above the current tab; back returns to it. */
+    val openVoicePicker: () -> Unit = {},
+    val openSettings: () -> Unit = {},
+)
+
+/** What the voice picker can ask the navigation to do. */
+class VoicePickerNavigator(
+    /** Back to the tab it was opened from. */
+    val back: () -> Unit,
+    /** Leaves the picker for the Models tab (to download a voice). */
+    val openModels: () -> Unit,
+    /** Leaves the picker for Settings (to change who does the talking). */
+    val openSettings: () -> Unit,
 )
 
 /** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
@@ -113,7 +131,9 @@ val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) 
  * and a tap on "Choose models" through its second. [settings] gets "change server" (opens
  * Connect on top, back returns to Settings) and "open the Models tab". [finder] draws one step
  * of "Find the right model"; its steps have no bottom bar and sit above the Models tab, so
- * leaving the journey lands there.
+ * leaving the journey lands there. [voicePicker] draws "How Hermes sounds", opened with
+ * [AppNavigator.openVoicePicker] from Settings or Models; it has no bottom bar either and
+ * back returns to the tab below it.
  */
 @Composable
 fun AppNav(
@@ -125,6 +145,7 @@ fun AppNav(
     settings: @Composable (onChangeServer: () -> Unit, onOpenModels: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     finder: @Composable (key: FinderKey, navigator: FinderNavigator) -> Unit = { _, _ -> },
+    voicePicker: @Composable (navigator: VoicePickerNavigator) -> Unit = {},
 ) {
     val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
     val tabState = rememberSaveableStateHolder()
@@ -195,6 +216,19 @@ fun AppNav(
         )
     }
 
+    fun leavePicker(then: NavKey) {
+        while (backStack.lastOrNull() == VoicePickerKey) backStack.removeLastOrNull()
+        selectTab(then)
+    }
+
+    val pickerNavigator = remember(backStack) {
+        VoicePickerNavigator(
+            back = { if (backStack.size > 1) backStack.removeLastOrNull() },
+            openModels = { leavePicker(ModelsKey) },
+            openSettings = { leavePicker(SettingsKey) },
+        )
+    }
+
     val navigator = remember(backStack) {
         AppNavigator(
             openConnect = { if (backStack.lastOrNull() != ConnectKey) backStack.add(ConnectKey) },
@@ -205,6 +239,10 @@ fun AppNav(
                 if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
                 backStack.add(FinderKey(FinderStep.device))
             },
+            openVoicePicker = {
+                if (backStack.lastOrNull() != VoicePickerKey) backStack.add(VoicePickerKey)
+            },
+            openSettings = { selectTab(SettingsKey) },
         )
     }
 
@@ -229,6 +267,15 @@ fun AppNav(
                         .windowInsetsPadding(WindowInsets.safeDrawing),
                 ) {
                     finder(key, finderNavigator)
+                }
+            }
+            entry<VoicePickerKey> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                ) {
+                    voicePicker(pickerNavigator)
                 }
             }
             entry<SettingsKey> {
