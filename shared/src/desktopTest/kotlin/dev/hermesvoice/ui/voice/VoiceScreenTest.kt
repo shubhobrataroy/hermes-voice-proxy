@@ -115,10 +115,32 @@ class VoiceScreenTest {
             onAllNodesWithText("what is still open", substring = true, useUnmergedTree = true)
                 .fetchSemanticsNodes().size,
         )
-        assertText("ASR")
-        assertText("Hermes agent")
-        assertText("TTS")
+        // The on-device route is one line until it is opened.
         assertText("On-device voice")
+        assertText("Your voice stays on this phone")
+        assertNoText("Phone listens")
+    }
+
+    @Test
+    fun onDeviceRouteCardOpensAndClosesOnTap() = runComposeUiTest {
+        showScreen(VoiceSessionState())
+        assertNoText("Phone listens")
+        assertNoText("only text goes to Hermes", substring = true)
+
+        onNodeWithTag("voice-route-toggle").performClick()
+        waitForIdle()
+        assertText("Phone listens")
+        assertText("Hermes answers")
+        assertText("Phone speaks")
+        assertEquals(
+            1,
+            onAllNodesWithText("only text goes to Hermes", substring = true, useUnmergedTree = true)
+                .fetchSemanticsNodes().size,
+        )
+
+        onNodeWithTag("voice-route-toggle").performClick()
+        waitForIdle()
+        assertNoText("Phone listens")
     }
 
     @Test
@@ -212,8 +234,11 @@ class VoiceScreenTest {
     @Test
     fun textOnlyRouteShowsTextOnly() = runComposeUiTest {
         showScreen(VoiceSessionState(), route = ActiveVoiceRoute.textOnly)
+        // A route that needs attention starts open.
         assertText("Text only")
+        assertText("Voice is off for this server")
         assertText("Keyboard")
+        assertText("Hermes answers")
     }
 
     @Test

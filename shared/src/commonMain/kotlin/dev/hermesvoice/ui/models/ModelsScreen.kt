@@ -19,6 +19,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.models.ModelIds
@@ -29,8 +31,10 @@ import dev.hermesvoice.models.ModelRuntime
 import dev.hermesvoice.models.ModelSpec
 import dev.hermesvoice.models.ModelStatus
 import dev.hermesvoice.settings.SettingsController
+import dev.hermesvoice.ui.components.Pill
 import dev.hermesvoice.ui.components.SectionLabel
 import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -43,7 +47,10 @@ private val OMNI_IDS = listOf(ModelIds.lfm3Omni, ModelIds.lfm3OmniVoice)
 /** A free-space figure at or above 1 PiB is a sentinel for "unknown". */
 private const val UNKNOWN_FREE_SPACE = 1L shl 50
 
-private val SCREEN_PADDING = PaddingValues(start = 20.dp, top = 24.dp, end = 20.dp, bottom = 24.dp)
+private val SCREEN_PADDING =
+    PaddingValues(start = AppSpacing.screen, top = 20.dp, end = AppSpacing.screen, bottom = 24.dp)
+private val CARD_GAP = 10.dp
+private val SECTION_GAP = 18.dp
 
 /**
  * On-device voice models: choose, download, pause, delete.
@@ -203,27 +210,28 @@ fun ModelsScreen(
             .verticalScroll(rememberScrollState())
             .padding(SCREEN_PADDING),
     ) {
-        Text("On-device voice", style = AppText.screenTitle)
+        Text("On-device voice", style = AppText.screenTitle, modifier = Modifier.semantics { heading() })
         Spacer(Modifier.height(6.dp))
         Text(
-            "Used when the Hermes server has no voice model. Models run on this phone and " +
-                "work offline.",
+            "Used when the Hermes server has no voice of its own. Models run on this phone " +
+                "and work offline.",
             style = AppText.bodyMuted,
         )
         if (free != null) {
-            Spacer(Modifier.height(6.dp))
-            Text(
+            Spacer(Modifier.height(CARD_GAP))
+            Pill(
                 "${formatBytes(free)} free on this phone",
-                style = AppText.caption,
+                color = AppColors.muted,
+                background = AppColors.surface,
                 modifier = Modifier.testTag("free-space"),
             )
         }
         if (hasOmni) {
             // LFM3 Omni's two parts are listed with the other voices and recognisers, so its
             // voice can be picked on its own; the card here picks both.
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(SECTION_GAP))
             SectionLabel("One model for listening and speaking")
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(CARD_GAP))
             OmniCard(
                 specs = omniSpecs,
                 statuses = statuses,
@@ -257,9 +265,9 @@ fun ModelsScreen(
                 },
             )
         }
-        Spacer(Modifier.height(18.dp))
-        SectionLabel("Voice · how Hermes sounds")
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(SECTION_GAP))
+        SectionLabel("How Hermes sounds")
+        Spacer(Modifier.height(CARD_GAP))
         BuiltInRow(
             tag = "builtin-tts",
             title = "Phone voice",
@@ -268,12 +276,12 @@ fun ModelsScreen(
             onTap = { scope.launch { settings.update { it.copy(ttsModelId = null) } } },
         )
         for (m in of(ModelKind.tts)) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(CARD_GAP))
             Card(m, current.ttsModelId)
         }
-        Spacer(Modifier.height(18.dp))
-        SectionLabel("Listening · speech to text")
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(SECTION_GAP))
+        SectionLabel("How Hermes hears you")
+        Spacer(Modifier.height(CARD_GAP))
         BuiltInRow(
             tag = "builtin-stt",
             title = "Phone speech recognition",
@@ -282,15 +290,18 @@ fun ModelsScreen(
             onTap = { scope.launch { settings.update { it.copy(sttModelId = null) } } },
         )
         for (m in of(ModelKind.stt)) {
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(CARD_GAP))
             Card(m, current.sttModelId)
         }
-        Spacer(Modifier.height(18.dp))
-        SectionLabel("Omni · hears and speaks")
-        Spacer(Modifier.height(8.dp))
-        for (m in of(ModelKind.omni)) {
-            Card(m, null)
-            Spacer(Modifier.height(8.dp))
+        // The catalogue has no single-file omni models today; the heading shows only with one.
+        val omni = of(ModelKind.omni)
+        if (omni.isNotEmpty()) {
+            Spacer(Modifier.height(SECTION_GAP))
+            SectionLabel("Models that hear and speak")
+            for (m in omni) {
+                Spacer(Modifier.height(CARD_GAP))
+                Card(m, null)
+            }
         }
     }
 

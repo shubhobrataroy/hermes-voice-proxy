@@ -138,7 +138,8 @@ class ModelsScreenTest {
     @Test
     fun listsEveryCatalogueModel() = runComposeUiTest {
         show()
-        onNodeWithText("VOICE · HOW HERMES SOUNDS").assertExists()
+        onNodeWithText("How Hermes sounds").assertExists()
+        onNodeWithText("How Hermes hears you").assertExists()
         onNodeWithTag("builtin-tts").assertExists()
         for (m in defaultModelCatalog) {
             assertTextCount(m.name, 1)
@@ -326,7 +327,7 @@ class ModelsScreenTest {
         show(freeSpace = 12_400_000_000)
         val specs = defaultModelCatalog.filter { it.id == base || it.id == voice }
         val total = specs.sumOf { it.downloadBytes }
-        assertTextCount("ONE MODEL FOR LISTENING AND SPEAKING", 1)
+        assertTextCount("One model for listening and speaking", 1)
         assertTextCount("Both parts: ${formatBytes(total)}", 1)
         assertTextCount("LFM3 Omni 2B", 1)
         assertTextCount("LFM3 Omni 2B voice", 1)

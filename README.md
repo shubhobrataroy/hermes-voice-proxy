@@ -101,7 +101,7 @@ shared/                      all logic and all UI (Kotlin Multiplatform)
   src/androidHostTest/               tests for Android-only helpers
 androidApp/                  Android application (MainActivity, manifest)
 iosApp/                      Xcode project hosting the shared framework
-design/                      the approved design (HTML boards)
+design/                      the approved light design (six HTML artboards + canvas.json)
 ```
 
 Adding a companion model later: implement `CompanionModel` (text in, streamed text out), mark its catalogue entry `writesText = true`, and return it from `VoiceEngines.companionModel`.

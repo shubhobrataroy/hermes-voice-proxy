@@ -42,10 +42,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.phonetools.PhoneToolsStatus
 import dev.hermesvoice.phonetools.ScheduledEntry
-import dev.hermesvoice.ui.components.OutlineAmberButton
 import dev.hermesvoice.ui.components.PrimaryButton
+import dev.hermesvoice.ui.components.SecondaryButton
 import dev.hermesvoice.ui.components.SectionLabel
 import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
 import dev.hermesvoice.ui.theme.AppText
 import kotlinx.coroutines.launch
@@ -123,7 +124,7 @@ private fun Sheet(tag: String, onDismiss: () -> Unit, content: @Composable () ->
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = AppColors.surface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = RoundedCornerShape(topStart = AppRadius.card, topEnd = AppRadius.card),
         dragHandle = null,
     ) {
         Column(
@@ -143,7 +144,7 @@ private fun Sheet(tag: String, onDismiss: () -> Unit, content: @Composable () ->
 @Composable
 private fun ConnectContent(status: PhoneToolsStatus, tools: PhoneTools) {
     var copied by remember { mutableStateOf(false) }
-    val boxShape = RoundedCornerShape(10.dp)
+    val boxShape = RoundedCornerShape(AppRadius.field)
 
     SectionLabel("Connect Hermes")
     Spacer(Modifier.height(10.dp))
@@ -187,7 +188,7 @@ private fun ConnectContent(status: PhoneToolsStatus, tools: PhoneTools) {
         },
     )
     Spacer(Modifier.height(10.dp))
-    OutlineAmberButton(
+    SecondaryButton(
         label = "New access key",
         modifier = Modifier.testTag("new-key"),
         onPressed = {
@@ -235,7 +236,7 @@ private fun ScheduledContent(items: List<ScheduledEntry>, onCancel: (String) -> 
             ) {
                 Text(
                     "Cancel",
-                    style = AppText.body.copy(color = AppColors.danger, fontWeight = FontWeight.SemiBold),
+                    style = AppText.body.copy(color = AppColors.onDangerSoft, fontWeight = FontWeight.SemiBold),
                 )
             }
         }

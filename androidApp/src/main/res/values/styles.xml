@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Window background shown before the first Compose frame: the app's dark background. -->
-    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+    <!-- Window background shown before the first Compose frame: the app's light page colour. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/app_background</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
-    <color name="app_background">#0B0D10</color>
+    <color name="app_background">#F7F6FB</color>
 </resources>
