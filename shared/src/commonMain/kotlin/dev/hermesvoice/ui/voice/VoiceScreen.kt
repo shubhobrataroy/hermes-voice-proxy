@@ -245,7 +245,8 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
             session.lastUserText
         }
 
-    val hasReply = session.error != null || session.lastReplyText.isNotEmpty()
+    val reply = session.lastReplyText.trim()
+    val hasReply = session.error != null || reply.isNotEmpty()
     val thinking = phase == VoicePhase.thinking
     val hasThinking = thinking &&
         (thinkingView.steps.isNotEmpty() || thinkingView.reasoning.isNotEmpty() || session.holdingLine.isNotEmpty())
@@ -310,8 +311,8 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
                             style = lineStyle(AppColors.danger),
                             modifier = Modifier.testTag("voice-error"),
                         )
-                    } else if (session.lastReplyText.isNotEmpty()) {
-                        TranscriptLine(name = "Hermes", nameColor = AppColors.accent, text = session.lastReplyText)
+                    } else if (reply.isNotEmpty()) {
+                        TranscriptLine(name = "Hermes", nameColor = AppColors.accent, text = reply)
                     }
                 }
             }
