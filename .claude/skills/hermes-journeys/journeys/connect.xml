@@ -1,0 +1,17 @@
+<journey name="Connect to Hermes">
+  <description>
+    First run of a fresh install of the side-by-side build (Hermes Voice KMP). Needs a Hermes
+    server reachable at {{SERVER_URL}}. If the server needs an API key, it is entered outside
+    this journey.
+  </description>
+  <actions>
+    <action>Launch the Hermes Voice KMP app</action>
+    <action>Verify that the Connect screen is shown with a server address field and an API key field</action>
+    <action>Tap the server address field and enter {{SERVER_URL}}</action>
+    <action>Tap the button that tests the connection</action>
+    <action>Verify that the check results show the server as reachable</action>
+    <action>Verify that the screen says how voice will be handled (on this phone or by Hermes)</action>
+    <action>Tap the button that starts the voice session</action>
+    <action>Verify that the Voice screen is shown and the bottom bar has Voice, Chat, Models and Settings</action>
+  </actions>
+</journey>

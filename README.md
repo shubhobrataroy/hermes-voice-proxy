@@ -100,3 +100,7 @@ LFM3 on a debug build can be driven over adb; see the comment at the top of `and
 - The API key is never written to preferences, logs or source.
 - The Android app keeps the application id of the earlier Flutter build. Installed over it, it finds the downloaded models again and imports the settings and chat history once; the API key has to be entered again.
 - sherpa-onnx's Android library is fetched by Gradle from the project's GitHub releases (see `settings.gradle.kts`).
+
+## Contributing
+
+Pull requests follow [CONTRIBUTING.md](CONTRIBUTING.md): screenshots for every UI change, a diagram for every logic change. Agent notes are in [AGENTS.md](AGENTS.md); project skills (raising a PR, running on Android with the `android` CLI, device journeys, the on-device models, and Google's official Android skills) are in `.claude/skills/`.
