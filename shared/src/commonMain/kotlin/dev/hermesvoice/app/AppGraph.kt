@@ -65,11 +65,15 @@ class AppGraphLoader(private val platform: PlatformServices) {
         val connection = ConnectionController(settings, platform.apiKeyStore, apiFactory)
         val activeApi = ActiveApi(connection, apiFactory)
 
+        // The voice controller is built below; the conversation asks it what
+        // the app does with each turn so Hermes can be told (GatewayContext).
+        lateinit var voice: VoiceSessionController
         val conversation = ConversationController(
             initial = initialConversation,
             api = activeApi::current,
             store = conversationStore,
             scope = scope,
+            gatewayContext = { origin -> voice.gatewayContext(origin) },
         )
 
         val models = FileModelManager(
@@ -83,7 +87,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
         models.init()
 
         val engines = VoiceEngines(platform, models, scope)
-        val voice = VoiceSessionController(
+        voice = VoiceSessionController(
             settings = settings,
             connection = connection,
             api = activeApi::current,
@@ -94,6 +98,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
             requestMicPermission = platform::requestMicPermission,
             scope = scope,
             log = { println("HermesVoice: $it") },
+            platformName = platform.platformName,
         )
 
         // Reconnect to the saved server in the background; the UI shows "Connecting…" until

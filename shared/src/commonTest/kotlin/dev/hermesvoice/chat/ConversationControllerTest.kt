@@ -6,6 +6,7 @@ import dev.hermesvoice.hermes.HermesHttpError
 import dev.hermesvoice.hermes.HermesTimeout
 import dev.hermesvoice.hermes.HermesUnauthorized
 import dev.hermesvoice.hermes.HermesUnreachable
+import dev.hermesvoice.gateway.GatewayContext
 import dev.hermesvoice.testing.FakeClock
 import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.InMemoryConversationStore
@@ -31,12 +32,14 @@ class ConversationControllerTest {
     private fun TestScope.make(
         api: FakeHermesApi? = this@ConversationControllerTest.api,
         initial: ConversationState = ConversationState(),
+        gatewayContext: (MessageOrigin) -> GatewayContext? = { null },
     ) = ConversationController(
         initial = initial,
         api = { api },
         store = store,
         scope = backgroundScope,
         clock = FakeClock(),
+        gatewayContext = gatewayContext,
     )
 
     private fun ConversationState.roles() = messages.map { it.role }
@@ -79,6 +82,43 @@ class ConversationControllerTest {
             api.last.messages.map { "${it.role}:${it.content}" },
         )
         assertEquals(MessageOrigin.spoken, ctl.state.value.messages[2].origin)
+        api.last.done()
+        runCurrent()
+    }
+
+    @Test
+    fun gatewayContextGoesFirstAsSystemNoteAndAsMetadata() = runTest {
+        val asked = mutableListOf<MessageOrigin>()
+        val ctl = make(
+            gatewayContext = { origin ->
+                asked += origin
+                GatewayContext("Android", GatewayContext.Input.Typed, GatewayContext.Output.Screen)
+            },
+        )
+        backgroundScope.record(ctl.send("Hello", MessageOrigin.typed))
+        val first = api.last
+        assertEquals(listOf("system", "user"), first.messages.map { it.role })
+        assertTrue(first.messages.first().content.startsWith("[hermes-voice-proxy"))
+        assertEquals("typed", first.metadata["input_mode"])
+        first.open("sess-1")
+        first.delta("Hi")
+        first.done()
+        runCurrent()
+
+        backgroundScope.record(ctl.send("Again", MessageOrigin.spoken))
+        // One note per request, built for the newest user message; old notes are never kept.
+        assertEquals(listOf("system", "user", "assistant", "user"), api.last.messages.map { it.role })
+        assertEquals(listOf(MessageOrigin.typed, MessageOrigin.spoken), asked)
+        api.last.done()
+        runCurrent()
+    }
+
+    @Test
+    fun aFailingGatewayContextDoesNotStopTheTurn() = runTest {
+        val ctl = make(gatewayContext = { error("boom") })
+        backgroundScope.record(ctl.send("Hello", MessageOrigin.typed))
+        assertEquals(listOf("user:Hello"), api.last.messages.map { "${it.role}:${it.content}" })
+        assertTrue(api.last.metadata.isEmpty())
         api.last.done()
         runCurrent()
     }

@@ -83,6 +83,7 @@ class DesktopPlatformServices : PlatformServices {
             accelerator = null,
         )
     }
+    override val platformName: String = "desktop"
 
     override suspend fun requestMicPermission(): Boolean = false
 
