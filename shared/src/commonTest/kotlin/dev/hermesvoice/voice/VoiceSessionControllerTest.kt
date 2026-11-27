@@ -1,0 +1,353 @@
+package dev.hermesvoice.voice
+
+import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.hermes.HermesHttpError
+import dev.hermesvoice.hermes.HermesTimeout
+import dev.hermesvoice.hermes.HermesUnauthorized
+import dev.hermesvoice.hermes.HermesUnreachable
+import dev.hermesvoice.models.ModelIds
+import dev.hermesvoice.models.ModelPhase
+import dev.hermesvoice.models.ModelStatus
+import dev.hermesvoice.models.defaultModelCatalog
+import dev.hermesvoice.settings.AppSettings
+import dev.hermesvoice.settings.SettingsController
+import dev.hermesvoice.settings.VoiceRoutePreference
+import dev.hermesvoice.testing.FakeConversation
+import dev.hermesvoice.testing.FakeHermesApi
+import dev.hermesvoice.testing.FakeModelManager
+import dev.hermesvoice.testing.FakeTts
+import dev.hermesvoice.testing.FakePlatformServices
+import dev.hermesvoice.testing.MemoryApiKeyStore
+import dev.hermesvoice.testing.MemorySettingsStore
+import dev.hermesvoice.testing.ScriptedStt
+import dev.hermesvoice.testing.nativeVoiceCaps
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+private class ControllerRig(
+    test: TestScope,
+    initial: AppSettings = AppSettings(),
+    installed: List<String> = emptyList(),
+    micPermission: Boolean = true,
+) {
+    val stt = ScriptedStt()
+    val platform = FakePlatformServices(systemSpeechToText = stt, micPermission = micPermission)
+    val manager = FakeModelManager(
+        defaultModelCatalog,
+        initial = installed.associateWith { ModelStatus(phase = ModelPhase.installed) },
+    )
+    val settings = SettingsController(initial, MemorySettingsStore(initial))
+    val connection = ConnectionController(settings, MemoryApiKeyStore()) { FakeHermesApi(it, caps = nativeVoiceCaps) }
+    val conversation = FakeConversation()
+    val engines = VoiceEngines(platform, manager, test.backgroundScope, test.testScheduler.timeSource)
+    val controller = VoiceSessionController(
+        settings = settings,
+        connection = connection,
+        api = { null },
+        conversation = conversation,
+        engines = engines,
+        manager = manager,
+        setKeepAwake = platform::setKeepAwake,
+        requestMicPermission = platform::requestMicPermission,
+        scope = test.backgroundScope,
+        timeSource = test.testScheduler.timeSource,
+    )
+    val state: VoiceSessionState get() = controller.state.value
+}
+
+class VoiceSessionControllerTest {
+    @Test
+    fun theSessionIsRebuiltWhenTheSelectedRecognitionModelChanges() = runTest {
+        val r = ControllerRig(this, installed = listOf(ModelIds.moonshineTiny))
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+        assertEquals(1, r.stt.listenCount)
+        val before = r.stt.cancelCount
+
+        r.settings.update { it.copy(sttModelId = ModelIds.moonshineTiny) }
+        runCurrent()
+        // The old session was disposed (its microphone released) and the new one is idle.
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertTrue(r.stt.cancelCount > before)
+
+        // The chosen model's engine is in use now, not the phone's recogniser.
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(1, r.stt.listenCount)
+        assertTrue(r.state.error!!.startsWith("Could not load"))
+    }
+
+    @Test
+    fun theSessionIsRebuiltWhenTheChosenModelBecomesInstalled() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(sttModelId = ModelIds.moonshineTiny))
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+        val before = r.stt.cancelCount
+
+        // A model nobody chose installing changes nothing.
+        r.manager.setStatus(ModelIds.piperLessac, ModelStatus(phase = ModelPhase.installed))
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+
+        r.manager.setStatus(ModelIds.moonshineTiny, ModelStatus(phase = ModelPhase.installed))
+        runCurrent()
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertTrue(r.stt.cancelCount > before)
+    }
+
+    @Test
+    fun theSessionIsRebuiltWhenTheChosenVoiceChanges() = runTest {
+        val r = ControllerRig(this, installed = listOf(ModelIds.piperLessac))
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+
+        r.settings.update { it.copy(ttsModelId = ModelIds.piperLessac) }
+        runCurrent()
+        assertEquals(VoicePhase.idle, r.state.phase)
+    }
+
+    @Test
+    fun theSessionIsNotRebuiltWhenUnrelatedSettingsChange() = runTest {
+        val r = ControllerRig(this)
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+        val cancelsBefore = r.stt.cancelCount
+
+        r.settings.update {
+            it.copy(
+                handsFree = false,
+                narrateThinking = false,
+                keepScreenAwake = true,
+                spokenLanguage = "bn-BD",
+                rewriteReplies = false,
+                interruptBySpeaking = false,
+            )
+        }
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+        assertEquals(cancelsBefore, r.stt.cancelCount)
+        assertEquals(1, r.stt.listenCount)
+    }
+
+    @Test
+    fun keepAwakeFollowsActiveAndTheKeepScreenAwakeSetting() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(keepScreenAwake = true))
+        assertTrue(r.platform.keepAwakeCalls.isEmpty())
+
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(listOf(true), r.platform.keepAwakeCalls)
+
+        r.controller.end()
+        runCurrent()
+        assertEquals(listOf(true, false), r.platform.keepAwakeCalls)
+    }
+
+    @Test
+    fun keepAwakeStaysOffWhenTheSettingIsOff() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(keepScreenAwake = false))
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+        r.controller.end()
+        runCurrent()
+        assertTrue(r.platform.keepAwakeCalls.isEmpty())
+    }
+
+    @Test
+    fun keepAwakeIsReleasedWhenTheSessionIsRebuilt() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(keepScreenAwake = true), installed = listOf(ModelIds.moonshineTiny))
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(listOf(true), r.platform.keepAwakeCalls)
+        r.settings.update { it.copy(sttModelId = ModelIds.moonshineTiny) }
+        runCurrent()
+        assertEquals(listOf(true, false), r.platform.keepAwakeCalls)
+    }
+
+    @Test
+    fun aTextOnlyRouteSaysSoAndDoesNotStart() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(voiceRoute = VoiceRoutePreference.hermes))
+        assertFalse(r.controller.voiceAvailable)
+        assertEquals(ActiveVoiceRoute.textOnly, r.controller.activeRoute.value)
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(
+            "This server has no voice model. Use the Chat tab, or change the voice route in Settings.",
+            r.state.error,
+        )
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertEquals(0, r.platform.micPermissionRequests)
+        assertEquals(0, r.stt.listenCount)
+    }
+
+    @Test
+    fun hermesNativeVoiceIsNotSupportedYet() = runTest {
+        val r = ControllerRig(this)
+        assertTrue(r.connection.connect("http://192.168.1.10:8642", ""))
+        runCurrent()
+        assertEquals(ActiveVoiceRoute.hermesNative, r.controller.activeRoute.value)
+        assertFalse(r.controller.voiceAvailable)
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(
+            "Hermes native voice is not supported by this build yet. Choose \"Always on-device\" in Settings.",
+            r.state.error,
+        )
+        assertEquals(0, r.stt.listenCount)
+
+        r.settings.update { it.copy(voiceRoute = VoiceRoutePreference.onDevice) }
+        runCurrent()
+        assertTrue(r.controller.voiceAvailable)
+    }
+
+    @Test
+    fun aDeniedMicrophoneSetsThePermissionMessageAndDoesNotStart() = runTest {
+        val r = ControllerRig(this, micPermission = false)
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals("Microphone permission is needed to listen.", r.state.error)
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertEquals(1, r.platform.micPermissionRequests)
+        assertEquals(0, r.stt.listenCount)
+
+        // Granted later: it starts, and the message is cleared.
+        r.platform.micPermission = true
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+        assertNull(r.state.error)
+        assertEquals(2, r.platform.micPermissionRequests)
+    }
+
+    @Test
+    fun theMicrophoneIsOnlyRequestedWhenStartingFromIdle() = runTest {
+        val r = ControllerRig(this)
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(1, r.platform.micPermissionRequests)
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(1, r.platform.micPermissionRequests)
+    }
+
+    @Test
+    fun toggleMuteMutesAndUnmutes() = runTest {
+        val r = ControllerRig(this)
+        r.controller.toggleMute()
+        runCurrent()
+        assertTrue(r.state.muted)
+        r.controller.toggleMute()
+        runCurrent()
+        assertFalse(r.state.muted)
+    }
+
+    @Test
+    fun speakOnceSpeaksThroughTheSystemVoiceAndEndsIdle() = runTest {
+        val r = ControllerRig(this)
+        val tts = r.platform.systemTextToSpeech as FakeTts
+        val job = backgroundScope.launch { r.controller.speakOnce("Hello there.") }
+        runCurrent()
+        assertEquals(VoicePhase.speaking, r.state.phase)
+        tts.finishSentence()
+        runCurrent()
+        assertTrue(job.isCompleted)
+        assertEquals(listOf("Hello there."), tts.spoken)
+        assertEquals(VoicePhase.idle, r.state.phase)
+    }
+
+    @Test
+    fun theCompanionIsCreatedOncePerSelectionAndDisposedWhenItChanges() = runTest {
+        val r = ControllerRig(this, installed = listOf(ModelIds.gemmaE2b))
+        val first = r.controller.currentCompanion()
+        assertNotNull(first)
+        assertSame(first, r.controller.currentCompanion())
+
+        r.settings.update { it.copy(rewriteReplies = false) }
+        assertNull(r.controller.currentCompanion())
+
+        r.settings.update { it.copy(rewriteReplies = true) }
+        val second = r.controller.currentCompanion()
+        assertNotNull(second)
+        assertNotSame(first, second)
+        assertSame(second, r.controller.currentCompanion())
+    }
+
+    @Test
+    fun withoutAnInstalledModelThereIsNoCompanion() = runTest {
+        val r = ControllerRig(this)
+        assertNull(r.controller.currentCompanion())
+    }
+
+    @Test
+    fun lfm3HelpersFollowTheInstalledParts() = runTest {
+        val none = ControllerRig(this)
+        assertFalse(none.controller.lfm3VoiceReady())
+        assertNull(none.controller.lfm3SpeedRtf())
+        assertNull(none.controller.lfm3FirstSoundMs())
+        val failure = assertFailsWith<IllegalStateException> { none.controller.lfm3Benchmark() }
+        assertEquals("LFM3 Omni is not fully downloaded.", failure.message)
+
+        val both = ControllerRig(this, installed = listOf(ModelIds.lfm3Omni, ModelIds.lfm3OmniVoice))
+        assertTrue(both.controller.lfm3VoiceReady())
+    }
+
+    @Test
+    fun disposeReleasesTheScreenWakeAndStopsWatching() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(keepScreenAwake = true), installed = listOf(ModelIds.moonshineTiny))
+        r.controller.talkPressed()
+        runCurrent()
+        val before = r.stt.cancelCount
+        r.controller.dispose()
+        runCurrent()
+        assertEquals(listOf(true, false), r.platform.keepAwakeCalls)
+        assertTrue(r.stt.cancelCount > before)
+
+        // Nothing rebuilds after dispose.
+        r.settings.update { it.copy(sttModelId = ModelIds.moonshineTiny) }
+        runCurrent()
+        assertEquals(listOf(true, false), r.platform.keepAwakeCalls)
+    }
+}
+
+class DescribeVoiceErrorTest {
+    @Test
+    fun speechEngineErrorsKeepTheirMessage() {
+        assertEquals("no voice", describeVoiceError(SpeechEngineException("no voice")))
+    }
+
+    @Test
+    fun hermesErrorsAreWordedForTheUser() {
+        assertEquals(
+            "Hermes rejected the API key. Check it on the Connect screen.",
+            describeVoiceError(HermesUnauthorized()),
+        )
+        assertEquals(
+            "Could not reach Hermes. Check the server and your network.",
+            describeVoiceError(HermesUnreachable()),
+        )
+        assertEquals("Hermes stopped responding.", describeVoiceError(HermesTimeout()))
+        assertEquals("HTTP 500 it is", describeVoiceError(HermesHttpError(500, "HTTP 500 it is")))
+    }
+
+    @Test
+    fun aStateErrorKeepsItsMessageAndAnythingElseIsWrapped() {
+        assertEquals("Could not answer that on the phone.", describeVoiceError(IllegalStateException("Could not answer that on the phone.")))
+        assertEquals("Something went wrong: ${RuntimeException("x")}", describeVoiceError(RuntimeException("x")))
+    }
+}
