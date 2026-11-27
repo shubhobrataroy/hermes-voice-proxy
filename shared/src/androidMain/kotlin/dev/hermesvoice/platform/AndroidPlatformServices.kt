@@ -10,6 +10,8 @@ import dev.hermesvoice.lfm3.Lfm3Bridge
 import dev.hermesvoice.mcp.AndroidPhoneTools
 import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.phonetools.PhoneTools
+import dev.hermesvoice.servers.ServerDiscovery
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -42,6 +44,8 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     }
 
     override val apiKeyStore: ApiKeyStore = KeystoreApiKeyStore(app)
+    override val serverKeyStore: ServerKeyStore = KeystoreServerKeyStore(app)
+    override val serverDiscovery: ServerDiscovery = NsdServerDiscovery(app)
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 
