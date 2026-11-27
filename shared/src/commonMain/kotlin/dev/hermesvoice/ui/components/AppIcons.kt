@@ -18,15 +18,14 @@ import dev.hermesvoice.ui.theme.AppColors
 import dev.hermesvoice.ui.theme.AppIconStroke
 import dev.hermesvoice.ui.theme.AppSizes
 
-// Path data copied from the design HTML (24x24 grid). Each rect and circle of the
-// original SVG is written as the equivalent path.
+// Path data on a 24x24 grid. Rects and circles are written as the equivalent path.
 private const val MIC_CAPSULE = "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"
 private const val MIC_CRADLE = "M5 11a7 7 0 0 0 14 0M12 18v3"
 private const val MIC_SLASH = "M4 4l16 16"
 private const val ROUNDED_SQUARE = "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
 
 /**
- * Icons used by the design, drawn as stroked paths on a 24x24 grid with round caps and joins.
+ * Icons of the design, drawn as stroked paths on a 24x24 grid with round caps and joins.
  * Each function returns the icon with the given stroke width. Tint the drawn icon with
  * [AppIconView]; the stroke colour inside the vector is only a placeholder.
  */
@@ -85,11 +84,38 @@ object AppIcons {
     fun stop(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("stop", strokeWidth, ROUNDED_SQUARE)
 
+    fun chevronDown(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("chevronDown", strokeWidth, "M6 9l6 6 6-6")
+
+    /** A phone: speech handled on this device. */
+    fun phone(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon(
+            "phone",
+            strokeWidth,
+            "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+            "M11 18h2",
+        )
+
+    /** A four-point spark: Hermes itself. */
+    /** Four-point star, the mark of anything Hermes. [filled] draws it solid, as in the app name. */
+    fun spark(strokeWidth: Float = AppIconStroke.regular, filled: Boolean = false): ImageVector =
+        icon(
+            if (filled) "spark-filled" else "spark",
+            strokeWidth,
+            "M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z",
+            filled = filled,
+        )
+
     fun send(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("send", strokeWidth, "M21 3L10 14", "M21 3l-7 18-4-7-7-4z")
 }
 
-private fun icon(name: String, strokeWidth: Float, vararg pathData: String): ImageVector {
+private fun icon(
+    name: String,
+    strokeWidth: Float,
+    vararg pathData: String,
+    filled: Boolean = false,
+): ImageVector {
     val builder = ImageVector.Builder(
         name = name,
         defaultWidth = AppSizes.iconGrid,
@@ -100,7 +126,8 @@ private fun icon(name: String, strokeWidth: Float, vararg pathData: String): Ima
     for (d in pathData) {
         builder.addPath(
             pathData = addPathNodes(d),
-            // Fill is none, as in the SVG, so the path has no fill brush.
+            // Fill is none unless asked for, as in the SVG.
+            fill = if (filled) SolidColor(AppColors.text) else null,
             stroke = SolidColor(AppColors.text),
             strokeLineWidth = strokeWidth,
             strokeLineCap = StrokeCap.Round,

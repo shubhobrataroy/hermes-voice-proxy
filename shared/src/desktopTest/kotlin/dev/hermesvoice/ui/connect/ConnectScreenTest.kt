@@ -69,6 +69,10 @@ class ConnectScreenTest {
     @Test
     fun initialStateDashesAndDisabledStartButton() = runComposeUiTest {
         pump()
+        onAllNodesWithText("Server reachable").assertCountEquals(1)
+        onAllNodesWithText("Agent chat").assertCountEquals(1)
+        onAllNodesWithText("Voice on the server").assertCountEquals(1)
+        onAllNodesWithText("Start talking").assertCountEquals(1)
         onAllNodesWithText("—").assertCountEquals(3)
         onAllNodesWithText("On-device voice will be used").assertCountEquals(0)
         onNodeWithTag("connect-start").assertIsNotEnabled()

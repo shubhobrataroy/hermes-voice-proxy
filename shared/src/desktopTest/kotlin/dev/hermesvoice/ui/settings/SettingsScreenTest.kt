@@ -135,6 +135,8 @@ class SettingsScreenTest {
     fun serverAndModelRowsNavigate() = runComposeUiTest {
         val rig = pump(initial = AppSettings(ttsModelId = "gemma-4-e2b"))
         onAllNodesWithText("Gemma 4 E2B · Phone recogniser").assertCountEquals(1)
+        onAllNodesWithText("Who does the talking").assertCountEquals(1)
+        onAllNodesWithText("Voice models").assertCountEquals(1)
         onNodeWithTag("row-server").performScrollTo().performClick()
         onNodeWithTag("row-model").performScrollTo().performClick()
         assertEquals(1, rig.changeServer)

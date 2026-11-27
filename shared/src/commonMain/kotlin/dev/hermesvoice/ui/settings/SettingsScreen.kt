@@ -44,7 +44,9 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,9 +60,12 @@ import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
 import dev.hermesvoice.ui.components.AppSwitch
 import dev.hermesvoice.ui.components.SectionLabel
+import dev.hermesvoice.ui.components.cardShadow
 import dev.hermesvoice.ui.theme.AppAlpha
 import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
+import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
 import kotlinx.coroutines.launch
 
@@ -86,7 +91,7 @@ private val routeOptions = listOf(
     RouteOption(
         VoiceRoutePreference.automatic,
         "Automatic",
-        "Hermes voice when the server has it, on-device otherwise",
+        "Hermes voice when the server has it, this phone otherwise",
         "route-automatic",
     ),
     RouteOption(
@@ -98,19 +103,22 @@ private val routeOptions = listOf(
     RouteOption(
         VoiceRoutePreference.hermes,
         "Always Hermes",
-        "Fall back to text chat if the server has no voice",
+        "Falls back to text chat if the server has no voice",
         "route-hermes",
     ),
 )
 
-private val groupShape = RoundedCornerShape(14.dp)
+private val groupShape = RoundedCornerShape(AppRadius.cardSmall)
+private val rowInset = 16.dp
+private val radioSize = 20.dp
+private val radioGap = 12.dp
 private val rowMinHeight = 50.dp
 
 /**
  * Settings tab content. The app shell supplies navigation and safe area.
  *
  * [companionSpec] is the installed model that can word spoken updates and rewrite replies (or
- * null). [modelName] resolves a catalogue id to its display name for the "On-device model" row;
+ * null). [modelName] resolves a catalogue id to its display name for the "Voice models" row;
  * ids it does not know show the phone's built-in names. [onChangeServer] opens Connect;
  * [onOpenModels] opens the Models tab. [phoneTools] is the phone's MCP server for Hermes; the
  * "Hermes on this phone" section is left out where there is none.
@@ -136,15 +144,15 @@ fun SettingsScreen(
     }
 
     Column(modifier = modifier.verticalScroll(rememberScrollState())) {
-        Box(Modifier.padding(start = 20.dp, top = 24.dp, end = 20.dp)) {
+        Box(Modifier.padding(start = AppSpacing.screen, top = 20.dp, end = AppSpacing.screen)) {
             Text("Settings", style = AppText.screenTitle, modifier = Modifier.semantics { heading() })
         }
-        Column(Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp, bottom = 20.dp)) {
-            SectionLabel("Voice route")
+        Column(Modifier.padding(start = AppSpacing.screen, top = 12.dp, end = AppSpacing.screen, bottom = 20.dp)) {
+            SectionLabel("Who does the talking")
             Spacer(Modifier.height(8.dp))
             Group {
                 routeOptions.forEachIndexed { i, o ->
-                    if (i > 0) GroupDivider()
+                    if (i > 0) GroupDivider(inset = rowInset + radioSize + radioGap)
                     RadioRow(
                         title = o.title,
                         caption = o.caption,
@@ -160,7 +168,7 @@ fun SettingsScreen(
             Group {
                 SwitchRow(
                     title = "Hands-free",
-                    caption = "Detect when you start and stop speaking",
+                    caption = "Notices when you start and stop speaking",
                     value = current.handsFree,
                     tag = "switch-hands-free",
                     onChanged = { v -> change { it.copy(handsFree = v) } },
@@ -184,7 +192,7 @@ fun SettingsScreen(
                 GroupDivider()
                 SwitchRow(
                     title = "Keep me company while Hermes works",
-                    caption = "Short spoken updates and what the agent is doing",
+                    caption = "Short spoken updates on what it is doing",
                     value = current.narrateThinking,
                     tag = "switch-narrate",
                     onChanged = { v -> change { it.copy(narrateThinking = v) } },
@@ -215,7 +223,7 @@ fun SettingsScreen(
                 )
                 GroupDivider()
                 NavRow(
-                    title = "On-device model",
+                    title = "Voice models",
                     value = speechSummary(current, modelName),
                     tag = "row-model",
                     onTap = onOpenModels,
@@ -259,7 +267,7 @@ private fun LanguageSheet(current: String?, onPicked: (String?) -> Unit, onDismi
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = AppColors.surface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        shape = RoundedCornerShape(topStart = AppRadius.card, topEnd = AppRadius.card),
         dragHandle = null,
     ) {
         Column(
@@ -296,7 +304,7 @@ private fun LanguageSheet(current: String?, onPicked: (String?) -> Unit, onDismi
                         modifier = Modifier.weight(1f),
                     )
                     if (isCurrent) {
-                        AppIconView(AppIcons.check(2.2f), size = 18.dp, color = AppColors.amber)
+                        AppIconView(AppIcons.check(2.2f), size = 18.dp, color = AppColors.accent)
                     }
                 }
             }
@@ -305,23 +313,30 @@ private fun LanguageSheet(current: String?, onPicked: (String?) -> Unit, onDismi
     }
 }
 
-/** Bordered card whose children are separated by 1px lines. */
+/** White card whose children are separated by hairlines. */
 @Composable
 internal fun Group(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(groupShape)
+            .cardShadow(groupShape)
             .background(AppColors.surface, groupShape)
-            .border(AppSizes.borderWidth, AppColors.line, groupShape),
+            .clip(groupShape),
     ) {
         content()
     }
 }
 
+/** Hairline between two rows of a [Group], starting [inset] in so it lines up with the text. */
 @Composable
-internal fun GroupDivider() {
-    Box(Modifier.fillMaxWidth().height(AppSizes.borderWidth).background(AppColors.line))
+internal fun GroupDivider(inset: Dp = rowInset) {
+    Box(
+        Modifier
+            .padding(start = inset)
+            .fillMaxWidth()
+            .height(AppSizes.borderWidth)
+            .background(AppColors.line),
+    )
 }
 
 @Composable
@@ -338,16 +353,16 @@ private fun RadioRow(title: String, caption: String, selected: Boolean, tag: Str
                 indication = null,
                 onClick = onTap,
             )
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .padding(horizontal = rowInset, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
-                .background(if (selected) AppColors.background else AppColors.transparent, CircleShape)
-                .border(if (selected) 6.dp else 2.dp, if (selected) AppColors.amber else AppColors.muted, CircleShape),
+                .size(radioSize)
+                .background(AppColors.surface, CircleShape)
+                .border(if (selected) 6.dp else 2.dp, if (selected) AppColors.accent else AppColors.muted, CircleShape),
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(radioGap))
         Column(Modifier.weight(1f)) {
             Text(title, style = AppText.body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.height(2.dp))
@@ -362,7 +377,7 @@ internal fun SwitchRow(title: String, caption: String, value: Boolean, tag: Stri
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (onChanged == null) AppAlpha.disabled else 1f)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = rowInset, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The switch carries the spoken label; the visible texts are not read a second time.
@@ -395,26 +410,24 @@ internal fun NavRow(title: String, value: String, tag: String, onTap: () -> Unit
                 indication = null,
                 onClick = onTap,
             )
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = rowInset),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
     ) {
-        Text(
-            title,
-            style = AppText.body.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium),
-            modifier = Modifier.weight(1f),
-        )
+        Text(title, style = AppText.body.copy(fontSize = 15.sp, fontWeight = FontWeight.Medium))
         Spacer(Modifier.width(12.dp))
+        // The value takes the rest of the row and sits against the chevron.
         Text(
             value,
             overflow = TextOverflow.Ellipsis,
             maxLines = 1,
+            textAlign = TextAlign.End,
             style = if (mono) {
                 AppText.mono(12.sp, color = AppColors.muted)
             } else {
                 AppText.bodyMuted.copy(fontSize = 13.sp)
             },
-            modifier = Modifier.weight(1f, fill = false),
+            modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(12.dp))
         AppIconView(AppIcons.chevronRight(2f), size = 16.dp, color = AppColors.muted)

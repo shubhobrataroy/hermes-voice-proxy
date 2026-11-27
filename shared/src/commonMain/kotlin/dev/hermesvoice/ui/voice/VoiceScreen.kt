@@ -3,7 +3,6 @@ package dev.hermesvoice.ui.voice
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -14,13 +13,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,13 +30,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.liveRegion
@@ -56,10 +59,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.hermesvoice.connection.ConnectionStatus
 import dev.hermesvoice.connection.ServerConnectionState
+import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
 import dev.hermesvoice.ui.components.CircleIconButton
+import dev.hermesvoice.ui.components.cardShadow
+import dev.hermesvoice.ui.theme.AppBrushes
 import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
 import dev.hermesvoice.ui.theme.AppText
 import dev.hermesvoice.voice.ActiveVoiceRoute
@@ -72,7 +79,7 @@ import kotlin.math.min
  * What the Voice screen can ask for. The orchestrator wires these to the voice session
  * controller and to navigation.
  *
- * @property onTalk the big amber button (start talking, done talking, interrupt).
+ * @property onTalk the big round button (start talking, done talking, interrupt).
  * @property onToggleMute the mute button.
  * @property onEnd the end-session button; only enabled while a session is active.
  * @property onOpenConnection the host chip in the header (opens the Connect screen).
@@ -95,16 +102,16 @@ fun VoiceScreen(
     actions: VoiceScreenActions,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize().background(AppColors.background)) {
+    Column(modifier = modifier.fillMaxSize()) {
         Header(
             connection = connection,
             onOpenConnection = actions.onOpenConnection,
             onOpenTranscript = actions.onOpenTranscript,
-            modifier = Modifier.padding(start = 20.dp, top = 20.dp, end = 20.dp),
+            modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
         )
         RouteCard(
             route = route,
-            modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
+            modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp),
         )
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             Middle(
@@ -115,7 +122,7 @@ fun VoiceScreen(
         Controls(
             session = session,
             actions = actions,
-            modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 18.dp),
+            modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 6.dp),
         )
     }
 }
@@ -153,7 +160,7 @@ private fun Header(
     modifier: Modifier = Modifier,
 ) {
     val (dot, word) = when (connection.status) {
-        ConnectionStatus.connected -> AppColors.amber to "Connected"
+        ConnectionStatus.connected -> AppColors.device to "Connected"
         ConnectionStatus.checking -> AppColors.muted to "Connecting…"
         ConnectionStatus.disconnected -> AppColors.danger to "Not connected"
         ConnectionStatus.failed -> AppColors.danger to "Connection failed"
@@ -162,23 +169,25 @@ private fun Header(
 
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            val shape = RoundedCornerShape(22.dp)
+            val shape = CircleShape
             Row(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .testTag("voice-connection-chip")
                     .heightIn(min = 44.dp)
                     .semantics(mergeDescendants = true) {
                         contentDescription = "Connection: $host, $word. Open connection settings"
                     }
+                    .cardShadow(shape, elevation = 4.dp)
                     .background(AppColors.surface, shape)
-                    .border(AppSizes.borderWidth, AppColors.line, shape)
+                    .clip(shape)
                     .clickable(
                         role = Role.Button,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onOpenConnection,
                     )
-                    .padding(horizontal = 14.dp),
+                    .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.size(8.dp).background(dot, CircleShape))
@@ -188,7 +197,7 @@ private fun Header(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = AppText.mono(13.sp),
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
@@ -205,6 +214,7 @@ private fun Header(
             icon = AppIcons.chat(),
             semanticLabel = "Open transcript",
             onPressed = onOpenTranscript,
+            raised = true,
             modifier = Modifier.testTag("voice-open-transcript"),
         )
     }
@@ -235,11 +245,16 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
             session.lastUserText
         }
 
+    val hasReply = session.error != null || session.lastReplyText.isNotEmpty()
+    val thinking = phase == VoicePhase.thinking
+    val hasThinking = thinking &&
+        (thinkingView.steps.isNotEmpty() || thinkingView.reasoning.isNotEmpty() || session.holdingLine.isNotEmpty())
+
     Column(modifier = modifier.fillMaxWidth()) {
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             VoiceOrb(phase = phase, level = session.level)
         }
-        Spacer(Modifier.size(18.dp))
+        Spacer(Modifier.size(6.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -254,37 +269,54 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
                 style = AppText.h1,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.size(4.dp))
-            if (phase == VoicePhase.thinking) {
+            Spacer(Modifier.size(6.dp))
+            if (thinking) {
                 ThinkingHint(base = hint)
             } else {
                 HintText(hint)
             }
         }
-        Spacer(Modifier.size(18.dp))
-        if (phase == VoicePhase.thinking) {
-            ThinkingActivity(
-                view = thinkingView,
-                holdingLine = session.holdingLine,
-                modifier = Modifier.padding(bottom = 14.dp),
-            )
-        }
-        if (userText.isNotEmpty()) {
-            TranscriptLine(name = "You", nameColor = AppColors.text, text = userText)
-        }
-        if (userText.isNotEmpty() && (session.error != null || session.lastReplyText.isNotEmpty())) {
-            Spacer(Modifier.size(8.dp))
-        }
-        if (session.error != null) {
-            Text(
-                text = session.error,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis,
-                style = lineStyle(AppColors.danger),
-                modifier = Modifier.testTag("voice-error"),
-            )
-        } else if (session.lastReplyText.isNotEmpty()) {
-            TranscriptLine(name = "Hermes", nameColor = AppColors.amber, text = session.lastReplyText)
+        // What was just said, in one card: the agent's steps, the user's words, the reply.
+        if (hasThinking || userText.isNotEmpty() || hasReply) {
+            Spacer(Modifier.size(18.dp))
+            AppCard(modifier = Modifier.fillMaxWidth(), radius = AppRadius.cardSmall) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (thinking) {
+                        // Always composed while thinking, so its tag exists even before the
+                        // first step arrives.
+                        ThinkingActivity(view = thinkingView, holdingLine = session.holdingLine)
+                        if (hasThinking && (userText.isNotEmpty() || hasReply)) {
+                            // A hairline between what the agent is doing and what was said.
+                            Box(
+                                Modifier
+                                    .padding(vertical = 10.dp)
+                                    .fillMaxWidth()
+                                    .height(AppSizes.borderWidth)
+                                    .background(AppColors.line),
+                            )
+                        }
+                    }
+                    if (userText.isNotEmpty()) {
+                        TranscriptLine(name = "You", nameColor = AppColors.text, text = userText)
+                    }
+                    if (userText.isNotEmpty() && hasReply) {
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    if (session.error != null) {
+                        Text(
+                            text = session.error,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                            style = lineStyle(AppColors.danger),
+                            modifier = Modifier.testTag("voice-error"),
+                        )
+                    } else if (session.lastReplyText.isNotEmpty()) {
+                        TranscriptLine(name = "Hermes", nameColor = AppColors.accent, text = session.lastReplyText)
+                    }
+                }
+            }
+        } else if (thinking) {
+            ThinkingActivity(view = thinkingView, holdingLine = session.holdingLine)
         }
     }
 }
@@ -298,7 +330,7 @@ private fun HintText(text: String) {
     Text(
         text = text,
         textAlign = TextAlign.Center,
-        style = AppText.body.copy(fontSize = 13.sp, color = AppColors.muted),
+        style = AppText.bodyMuted,
         modifier = Modifier.fillMaxWidth(),
     )
 }
@@ -362,57 +394,67 @@ private fun Controls(
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Bottom,
     ) {
         RoundButton(
             tag = "voice-mute",
-            size = 52.dp,
+            size = 56.dp,
             label = if (muted) "Unmute microphone" else "Mute microphone",
+            caption = if (muted) "Unmute" else "Mute",
             icon = AppIcons.micOff(),
             iconColor = if (muted) AppColors.danger else AppColors.text,
-            borderColor = if (muted) AppColors.danger else AppColors.line,
+            fill = SolidColor(if (muted) AppColors.dangerSoft else AppColors.surface),
             onTap = actions.onToggleMute,
         )
-        Spacer(Modifier.width(28.dp))
+        Spacer(Modifier.width(24.dp))
         RoundButton(
             tag = "voice-talk",
-            size = 76.dp,
+            size = 80.dp,
             label = talkLabel,
-            icon = if (busy) AppIcons.stop() else AppIcons.mic(),
-            iconSize = 30.dp,
-            iconColor = AppColors.onAmber,
-            fill = AppColors.amber,
-            borderColor = null,
+            caption = when (phase) {
+                VoicePhase.idle -> "Tap to talk"
+                VoicePhase.listening -> "Done"
+                VoicePhase.thinking, VoicePhase.speaking -> "Interrupt"
+            },
+            icon = if (busy) AppIcons.stop(2.2f) else AppIcons.mic(),
+            iconSize = 32.dp,
+            iconColor = AppColors.onPrimary,
+            // The button turns to the accent gradient while the microphone is live.
+            fill = if (phase == VoicePhase.listening) AppBrushes.accent else SolidColor(AppColors.primary),
             scaleOnPress = true,
+            emphasised = true,
             onTap = actions.onTalk,
         )
-        Spacer(Modifier.width(28.dp))
+        Spacer(Modifier.width(24.dp))
         RoundButton(
             tag = "voice-end",
-            size = 52.dp,
+            size = 56.dp,
             label = "End session",
+            caption = "End",
             icon = AppIcons.close(),
             iconColor = AppColors.danger,
-            borderColor = AppColors.line,
+            fill = SolidColor(AppColors.surface),
             onTap = if (idle) null else actions.onEnd,
             modifier = Modifier.alpha(if (idle) 0.4f else 1f),
         )
     }
 }
 
+/** A round button with a short visible caption under it. [label] is what a screen reader says. */
 @Composable
 private fun RoundButton(
     tag: String,
     size: Dp,
     label: String,
+    caption: String,
     icon: ImageVector,
     iconColor: Color,
-    borderColor: Color?,
+    fill: Brush,
     onTap: (() -> Unit)?,
     modifier: Modifier = Modifier,
     iconSize: Dp = 22.dp,
-    fill: Color = AppColors.surface,
     scaleOnPress: Boolean = false,
+    emphasised: Boolean = false,
 ) {
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -421,31 +463,42 @@ private fun RoundButton(
         animationSpec = tween(90),
         label = "voice-round-button-scale",
     )
-    Box(
-        modifier = modifier
-            .testTag(tag)
-            .semantics(mergeDescendants = true) {
-                contentDescription = label
-                if (onTap == null) disabled()
-            }
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            }
-            .size(size)
-            .background(fill, CircleShape)
-            .then(
-                if (borderColor == null) Modifier
-                else Modifier.border(AppSizes.borderWidth, borderColor, CircleShape),
-            )
-            .clickable(
-                enabled = onTap != null,
-                role = Role.Button,
-                interactionSource = source,
-                indication = null,
-            ) { onTap?.invoke() },
-        contentAlignment = Alignment.Center,
-    ) {
-        AppIconView(icon = icon, size = iconSize, color = iconColor)
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .testTag(tag)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = label
+                    if (onTap == null) disabled()
+                }
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .size(size)
+                .cardShadow(CircleShape, elevation = if (emphasised) 10.dp else 4.dp)
+                .background(fill, CircleShape)
+                .clip(CircleShape)
+                .clickable(
+                    enabled = onTap != null,
+                    role = Role.Button,
+                    interactionSource = source,
+                    indication = null,
+                ) { onTap?.invoke() },
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIconView(icon = icon, size = iconSize, color = iconColor)
+        }
+        Spacer(Modifier.size(6.dp))
+        // The button already carries the spoken label.
+        Text(
+            text = caption,
+            maxLines = 1,
+            style = AppText.caption.copy(
+                fontWeight = if (emphasised) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (emphasised) AppColors.text else AppColors.muted,
+            ),
+            modifier = Modifier.clearAndSetSemantics { },
+        )
     }
 }

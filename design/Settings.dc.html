@@ -8,121 +8,125 @@
 <body>
 <x-dc>
 <helmet>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
 body{margin:0}
-a{color:#9BA4B5}a:hover{color:#EEF1F6}
-button{font-family:inherit;cursor:pointer}
+a{color:#121317}a:hover{color:#121317}
 </style>
 </helmet>
-<div style="width: 390px; height: 844px; box-sizing: border-box; background: #0B0D12; color: #EEF1F6; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; color: #121317; background: linear-gradient(180deg, #EDE9FC 0%, #F7F6FB 45%, #E6F4F0 100%)">
 
-<header style="padding: 24px 20px 0">
-<h1 style="margin: 0; font-family: 'Space Grotesk', sans-serif; font-size: 26px; font-weight: 600; letter-spacing: -0.01em">Settings</h1>
-</header>
+<main style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 8px; padding: 20px 20px 0">
 
-<main style="flex-grow: 1; display: flex; flex-direction: column; gap: 18px; padding: 16px 20px 0; overflow: hidden">
+<h1 style="margin: 0 0 4px; font-size: 28px; font-weight: 400; letter-spacing: -0.4px; line-height: 1.2">Settings</h1>
 
-<section style="display: flex; flex-direction: column; gap: 8px">
-<h2 style="margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #9BA4B5">Voice route</h2>
-<div role="radiogroup" aria-label="Voice route" style="border: 1px solid #2A3140; border-radius: 14px; background: #141821; display: flex; flex-direction: column">
-<button role="radio" aria-checked="true" style="display: flex; align-items: center; gap: 12px; padding: 13px 14px; border: none; border-bottom: 1px solid #2A3140; background: transparent; color: #EEF1F6; text-align: left">
-<span style="flex-shrink: 0; width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 6px solid #F5B83D; background: #0B0D12"></span>
+<h2 style="margin: 4px 0 0; font-size: 13px; font-weight: 600; color: #5F6470">Who does the talking</h2>
+<fieldset style="margin: 0; padding: 0; border: 0; border-radius: 20px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(58, 63, 122, 0.10); display: flex; flex-direction: column">
+<legend style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Voice route</legend>
+<label style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer">
+<input type="radio" name="route" checked style="width: 20px; height: 20px; margin: 0; flex: none; accent-color: {{accent}}">
 <span style="display: flex; flex-direction: column; gap: 2px">
 <span style="font-size: 15px; font-weight: 600">Automatic</span>
-<span style="font-size: 12px; color: #9BA4B5">Hermes voice when the server has it, on-device otherwise</span>
+<span style="font-size: 13px; line-height: 1.35; color: #5F6470">Hermes voice when the server has it, this phone otherwise</span>
 </span>
-</button>
-<button role="radio" aria-checked="false" style="display: flex; align-items: center; gap: 12px; padding: 13px 14px; border: none; border-bottom: 1px solid #2A3140; background: transparent; color: #EEF1F6; text-align: left">
-<span style="flex-shrink: 0; width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 2px solid #9BA4B5"></span>
+</label>
+<div style="height: 1px; margin-left: 48px; background: #E2E1EB"></div>
+<label style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer">
+<input type="radio" name="route" style="width: 20px; height: 20px; margin: 0; flex: none; accent-color: {{accent}}">
 <span style="display: flex; flex-direction: column; gap: 2px">
 <span style="font-size: 15px; font-weight: 600">Always on-device</span>
-<span style="font-size: 12px; color: #9BA4B5">Audio never leaves the phone; only text is sent</span>
+<span style="font-size: 13px; line-height: 1.35; color: #5F6470">Audio never leaves the phone; only text is sent</span>
 </span>
-</button>
-<button role="radio" aria-checked="false" style="display: flex; align-items: center; gap: 12px; padding: 13px 14px; border: none; background: transparent; color: #EEF1F6; text-align: left">
-<span style="flex-shrink: 0; width: 20px; height: 20px; box-sizing: border-box; border-radius: 10px; border: 2px solid #9BA4B5"></span>
+</label>
+<div style="height: 1px; margin-left: 48px; background: #E2E1EB"></div>
+<label style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; cursor: pointer">
+<input type="radio" name="route" style="width: 20px; height: 20px; margin: 0; flex: none; accent-color: {{accent}}">
 <span style="display: flex; flex-direction: column; gap: 2px">
 <span style="font-size: 15px; font-weight: 600">Always Hermes</span>
-<span style="font-size: 12px; color: #9BA4B5">Fall back to text chat if the server has no voice</span>
+<span style="font-size: 13px; line-height: 1.35; color: #5F6470">Falls back to text chat if the server has no voice</span>
 </span>
-</button>
+</label>
+</fieldset>
+
+<h2 style="margin: 10px 0 0; font-size: 13px; font-weight: 600; color: #5F6470">Conversation</h2>
+<section style="border-radius: 20px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(58, 63, 122, 0.10); display: flex; flex-direction: column">
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 500">Hands-free</span>
+<span style="font-size: 13px; color: #5F6470">Notices when you start and stop speaking</span>
+</span>
+<button role="switch" aria-checked="true" aria-label="Hands-free" style="width: 52px; height: 30px; padding: 0; flex: none; border: 0; border-radius: 15px; background: {{accent}}; display: flex; align-items: center; justify-content: flex-end; cursor: pointer"><span style="width: 22px; height: 22px; margin: 0 4px; border-radius: 11px; background: #FFFFFF"></span></button>
+</div>
+<div style="height: 1px; margin-left: 16px; background: #E2E1EB"></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 500">Keep screen awake</span>
+<span style="font-size: 13px; color: #5F6470">During a voice session</span>
+</span>
+<button role="switch" aria-checked="true" aria-label="Keep screen awake" style="width: 52px; height: 30px; padding: 0; flex: none; border: 0; border-radius: 15px; background: {{accent}}; display: flex; align-items: center; justify-content: flex-end; cursor: pointer"><span style="width: 22px; height: 22px; margin: 0 4px; border-radius: 11px; background: #FFFFFF"></span></button>
+</div>
+<div style="height: 1px; margin-left: 16px; background: #E2E1EB"></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 500">Keep me company while Hermes works</span>
+<span style="font-size: 13px; color: #5F6470">Short spoken updates on what it is doing</span>
+</span>
+<button role="switch" aria-checked="false" aria-label="Keep me company while Hermes works" style="width: 52px; height: 30px; padding: 0; flex: none; box-sizing: border-box; border: 2px solid #5F6470; border-radius: 15px; background: #FFFFFF; display: flex; align-items: center; justify-content: flex-start; cursor: pointer"><span style="width: 18px; height: 18px; margin: 0 4px; border-radius: 9px; background: #5F6470"></span></button>
+</div>
+<div style="height: 1px; margin-left: 16px; background: #E2E1EB"></div>
+<div style="display: flex; align-items: center; gap: 12px; padding: 10px 16px">
+<span style="flex: 1; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 500">Rewrite replies for listening</span>
+<span style="font-size: 13px; color: #5F6470">On-device, by Gemma 4 E2B</span>
+</span>
+<button role="switch" aria-checked="true" aria-label="Rewrite replies for listening" style="width: 52px; height: 30px; padding: 0; flex: none; border: 0; border-radius: 15px; background: {{accent}}; display: flex; align-items: center; justify-content: flex-end; cursor: pointer"><span style="width: 22px; height: 22px; margin: 0 4px; border-radius: 11px; background: #FFFFFF"></span></button>
 </div>
 </section>
 
-<section style="display: flex; flex-direction: column; gap: 8px">
-<h2 style="margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #9BA4B5">Conversation</h2>
-<div style="border: 1px solid #2A3140; border-radius: 14px; background: #141821; display: flex; flex-direction: column">
-<div style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #2A3140">
-<span style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
-<span id="s1" style="font-size: 15px; font-weight: 500">Hands-free</span>
-<span style="font-size: 12px; color: #9BA4B5">Detect when you start and stop speaking</span>
-</span>
-<button role="switch" aria-checked="true" aria-labelledby="s1" style="flex-shrink: 0; width: 52px; height: 44px; padding: 0; border: none; background: transparent; display: flex; align-items: center">
-<span style="width: 52px; height: 30px; box-sizing: border-box; border-radius: 15px; background: #F5B83D; padding: 3px; display: flex; justify-content: flex-end"><span style="width: 24px; height: 24px; border-radius: 12px; background: #1A1300"></span></span>
-</button>
-</div>
-<div style="display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #2A3140">
-<span style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
-<span id="s2" style="font-size: 15px; font-weight: 500">Interrupt by speaking</span>
-<span style="font-size: 12px; color: #9BA4B5">Talking over Hermes stops the reply</span>
-</span>
-<button role="switch" aria-checked="true" aria-labelledby="s2" style="flex-shrink: 0; width: 52px; height: 44px; padding: 0; border: none; background: transparent; display: flex; align-items: center">
-<span style="width: 52px; height: 30px; box-sizing: border-box; border-radius: 15px; background: #F5B83D; padding: 3px; display: flex; justify-content: flex-end"><span style="width: 24px; height: 24px; border-radius: 12px; background: #1A1300"></span></span>
-</button>
-</div>
-<div style="display: flex; align-items: center; gap: 12px; padding: 10px 14px">
-<span style="flex-grow: 1; display: flex; flex-direction: column; gap: 2px">
-<span id="s3" style="font-size: 15px; font-weight: 500">Keep screen awake</span>
-<span style="font-size: 12px; color: #9BA4B5">During a voice session</span>
-</span>
-<button role="switch" aria-checked="false" aria-labelledby="s3" style="flex-shrink: 0; width: 52px; height: 44px; padding: 0; border: none; background: transparent; display: flex; align-items: center">
-<span style="width: 52px; height: 30px; box-sizing: border-box; border-radius: 15px; border: 2px solid #9BA4B5; padding: 3px; display: flex; justify-content: flex-start"><span style="width: 20px; height: 20px; border-radius: 10px; background: #9BA4B5"></span></span>
-</button>
-</div>
-</div>
-</section>
-
-<section style="display: flex; flex-direction: column; gap: 8px">
-<h2 style="margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #9BA4B5">Server and speech</h2>
-<div style="border: 1px solid #2A3140; border-radius: 14px; background: #141821; display: flex; flex-direction: column">
-<a href="Connect.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; border-bottom: 1px solid #2A3140; text-decoration: none; color: #EEF1F6">
-<span style="flex-grow: 1; font-size: 15px; font-weight: 500">Hermes server</span>
-<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #9BA4B5">hermes.home.arpa</span>
-<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9BA4B5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+<h2 style="margin: 10px 0 0; font-size: 13px; font-weight: 600; color: #5F6470">Server and speech</h2>
+<section style="border-radius: 20px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(58, 63, 122, 0.10); display: flex; flex-direction: column">
+<a href="Connect.dc.html" style="min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-decoration: none">
+<span style="flex: 1; font-size: 15px; font-weight: 500; color: #121317">Hermes server</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5F6470">192.168.1.10:8642</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F6470" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
 </a>
-<a href="Models.dc.html" style="display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; border-bottom: 1px solid #2A3140; text-decoration: none; color: #EEF1F6">
-<span style="flex-grow: 1; font-size: 15px; font-weight: 500">On-device model</span>
-<span style="font-size: 13px; color: #9BA4B5">LFM 3 Omni</span>
-<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9BA4B5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+<div style="height: 1px; margin-left: 16px; background: #E2E1EB"></div>
+<a href="Models.dc.html" style="min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-decoration: none">
+<span style="flex: 1; font-size: 15px; font-weight: 500; color: #121317">Voice models</span>
+<span style="font-size: 13px; color: #5F6470">Piper · Gemma 4 E2B</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F6470" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
 </a>
-<button style="display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 0 14px; border: none; background: transparent; color: #EEF1F6; text-align: left">
-<span style="flex-grow: 1; font-size: 15px; font-weight: 500">Spoken language</span>
-<span style="font-size: 13px; color: #9BA4B5">Auto-detect</span>
-<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9BA4B5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+<div style="height: 1px; margin-left: 16px; background: #E2E1EB"></div>
+<button style="min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 16px; border: 0; background: transparent; font-family: Inter, system-ui, sans-serif; text-align: left; cursor: pointer">
+<span style="flex: 1; font-size: 15px; font-weight: 500; color: #121317">Spoken language</span>
+<span style="font-size: 13px; color: #5F6470">Auto-detect</span>
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5F6470" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
 </button>
-</div>
 </section>
 
 </main>
 
-<nav style="display: flex; border-top: 1px solid #2A3140; padding: 8px 12px 14px">
-<a href="Main.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none">
-<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</a>
-<a href="Chat.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none">
-<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</a>
-<a href="Models.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none">
-<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>Models</a>
-<a href="Settings.dc.html" style="flex: 1; min-height: 48px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 600; text-decoration: none; color: #F5B83D">
-<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a>
+<nav aria-label="Tabs" style="display: flex; padding: 8px 12px 14px">
+<a href="Main.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; font-size: 12px; font-weight: 500; color: #5F6470">
+<span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6470" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
+Voice</a>
+<a href="Chat.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; font-size: 12px; font-weight: 500; color: #5F6470">
+<span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6470" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg></span>
+Chat</a>
+<a href="Models.dc.html" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; font-size: 12px; font-weight: 500; color: #5F6470">
+<span style="width: 56px; height: 32px; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#5F6470" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span>
+Models</a>
+<a href="Settings.dc.html" aria-current="page" style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; text-decoration: none; font-size: 12px; font-weight: 600; color: #121317">
+<span style="width: 56px; height: 32px; border-radius: 16px; background: #121317; display: flex; align-items: center; justify-content: center"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><path d="M18 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0z"/><path d="M10 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0z"/></svg></span>
+Settings</a>
 </nav>
 
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#4A5FD6","options":["#4A5FD6","#0B7D70","#121317"]},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
 renderVals() {
-return {};
+return { accent: this.props.accent ?? '#4A5FD6' };
 }
 }
 </script>

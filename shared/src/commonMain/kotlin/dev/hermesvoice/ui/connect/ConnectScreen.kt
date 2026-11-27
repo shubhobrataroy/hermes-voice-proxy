@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -63,14 +65,14 @@ import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
-import dev.hermesvoice.ui.components.OutlineAmberButton
 import dev.hermesvoice.ui.components.PrimaryButton
-import dev.hermesvoice.ui.components.SectionLabel
+import dev.hermesvoice.ui.components.SecondaryButton
 import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppIconStroke
 import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
+import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
-import dev.hermesvoice.ui.theme.AppTypeScale
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,7 +84,7 @@ private const val checkIconStroke = 2.2f
 
 /**
  * First-run screen: enter the server, test it, then start a voice session. [onConnected] is
- * called when "Start voice session" is tapped, which is only possible while the last successful
+ * called when "Start talking" is tapped, which is only possible while the last successful
  * test still describes what is typed. [onChooseModels] opens the Models tab from the
  * "Choose models" link.
  */
@@ -130,7 +132,6 @@ fun ConnectScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(AppColors.background)
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Column(
@@ -138,48 +139,49 @@ fun ConnectScreen(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, top = 36.dp, end = 20.dp, bottom = 12.dp),
+                .padding(start = AppSpacing.screen, top = 28.dp, end = AppSpacing.screen, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Header()
-            Spacer(Modifier.height(22.dp))
-            Field(
-                label = "Server URL",
-                value = url,
-                onValueChange = { url = it },
-                hint = "http://192.168.1.10:8642",
-                semanticLabel = "Server URL",
-                tag = "connect-url",
-                keyboardType = KeyboardType.Uri,
-                obscure = false,
-            )
-            Spacer(Modifier.height(14.dp))
-            Field(
-                label = "API key",
-                optional = true,
-                value = key,
-                onValueChange = { key = it },
-                hint = "Paste key",
-                semanticLabel = "API key, optional",
-                tag = "connect-key",
-                keyboardType = KeyboardType.Password,
-                obscure = true,
-                helper = "Stored in the phone's secure keystore.",
-                onDone = { focus.clearFocus() },
-            )
-            Spacer(Modifier.height(14.dp))
-            OutlineAmberButton(
-                label = "Test connection",
-                busy = checking,
-                onPressed = if (checking) null else ::test,
-                modifier = Modifier.testTag("connect-test"),
-            )
-            Spacer(Modifier.height(22.dp))
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field(
+                        label = "Server address",
+                        value = url,
+                        onValueChange = { url = it },
+                        hint = "http://192.168.1.10:8642",
+                        semanticLabel = "Server address",
+                        tag = "connect-url",
+                        keyboardType = KeyboardType.Uri,
+                        obscure = false,
+                    )
+                    Field(
+                        label = "API key",
+                        optional = true,
+                        value = key,
+                        onValueChange = { key = it },
+                        hint = "Paste key",
+                        semanticLabel = "API key, optional",
+                        tag = "connect-key",
+                        keyboardType = KeyboardType.Password,
+                        obscure = true,
+                        helper = "Kept in the phone's secure keystore.",
+                        onDone = { focus.clearFocus() },
+                    )
+                    SecondaryButton(
+                        label = "Test connection",
+                        busy = checking,
+                        onPressed = if (checking) null else ::test,
+                        modifier = Modifier.testTag("connect-test"),
+                    )
+                }
+            }
             ServerCheckCard(conn = conn, keyEntered = testedWithKey, onChooseModels = onChooseModels)
         }
         // Pinned: always reachable without scrolling.
-        Box(Modifier.padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 24.dp)) {
+        Box(Modifier.padding(start = AppSpacing.screen, top = 10.dp, end = AppSpacing.screen, bottom = 24.dp)) {
             PrimaryButton(
-                label = "Start voice session",
+                label = "Start talking",
                 trailingIcon = AppIcons.arrowRight(),
                 onPressed = if (canStart) onConnected else null,
                 modifier = Modifier.testTag("connect-start"),
@@ -203,7 +205,7 @@ private fun Field(
     onDone: () -> Unit = {},
 ) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(AppRadius.outlineButton)
+    val shape = RoundedCornerShape(AppRadius.field)
     Column(horizontalAlignment = Alignment.Start) {
         Text(
             text = buildAnnotatedString {
@@ -214,7 +216,7 @@ private fun Field(
                     }
                 }
             },
-            style = AppText.body.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+            style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = AppColors.text),
         )
         Spacer(Modifier.height(6.dp))
         BasicTextField(
@@ -222,7 +224,7 @@ private fun Field(
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = AppText.mono(14.sp),
-            cursorBrush = SolidColor(AppColors.amber),
+            cursorBrush = SolidColor(AppColors.accent),
             visualTransformation = if (obscure) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
                 keyboardType = keyboardType,
@@ -236,8 +238,8 @@ private fun Field(
                 .testTag(tag)
                 .semantics { contentDescription = semanticLabel }
                 .onFocusChanged { focused = it.isFocused }
-                .background(AppColors.surface, shape)
-                .border(AppSizes.borderWidth, if (focused) AppColors.amber else AppColors.line, shape),
+                .background(AppColors.background, shape)
+                .border(AppSizes.borderWidth, if (focused) AppColors.accent else AppColors.line, shape),
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier
@@ -260,17 +262,27 @@ private fun Field(
 @Composable
 private fun Header() {
     Column {
-        Text("HERMES VOICE PROXY", style = AppText.eyebrow.copy(color = AppColors.amber))
-        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AppIconView(AppIcons.spark(1.6f, filled = true), size = 18.dp, color = AppColors.accent)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Hermes Voice",
+                style = AppText.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
         Text(
-            "Connect to your Hermes server",
-            style = AppText.h1.copy(lineHeight = AppTypeScale.h1 * 1.15f),
+            text = buildAnnotatedString {
+                append("Connect to your ")
+                withStyle(SpanStyle(color = AppColors.accent)) { append("Hermes server") }
+            },
+            style = AppText.h1,
             modifier = Modifier.semantics { heading() },
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
-            "The app checks what the server can do, then picks the voice route for you.",
-            style = AppText.bodyMuted.copy(lineHeight = AppTypeScale.bodyMuted * 1.5f),
+            "Enter where Hermes runs. The app checks what it can do and sets up voice for you.",
+            style = AppText.bodyMuted,
         )
     }
 }
@@ -301,20 +313,13 @@ private fun ServerCheckCard(conn: ServerConnectionState, keyEntered: Boolean, on
 
     AppCard(
         modifier = Modifier.fillMaxWidth().testTag("connect-check-card"),
-        padding = PaddingValues(0.dp),
+        padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Box(Modifier.padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 6.dp)) {
-                SectionLabel("Server check")
-            }
-            CheckRow("Reachable", reachText, reachTone, "check-reachable")
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            CheckRow("Server reachable", reachText, reachTone, "check-reachable")
             CheckRow("Agent chat", chatText, chatTone, "check-chat")
-            CheckRow("Native voice model", voiceText, voiceTone, "check-voice")
-            if (checked) {
-                Outcome(conn, onChooseModels)
-            } else {
-                Spacer(Modifier.height(6.dp))
-            }
+            CheckRow("Voice on the server", voiceText, voiceTone, "check-voice")
+            if (checked) Outcome(conn, onChooseModels)
         }
     }
 }
@@ -322,7 +327,7 @@ private fun ServerCheckCard(conn: ServerConnectionState, keyEntered: Boolean, on
 @Composable
 private fun CheckRow(label: String, value: String, tone: RowTone, tag: String) {
     val (icon, color) = when (tone) {
-        RowTone.good -> AppIcons.check(checkIconStroke) to AppColors.amber
+        RowTone.good -> AppIcons.check(checkIconStroke) to AppColors.device
         RowTone.neutral -> AppIcons.dash(checkIconStroke) to AppColors.muted
         RowTone.bad -> AppIcons.close(checkIconStroke) to AppColors.danger
     }
@@ -330,8 +335,7 @@ private fun CheckRow(label: String, value: String, tone: RowTone, tag: String) {
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)
-            .semantics(mergeDescendants = true) { contentDescription = "$label: $value" }
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .semantics(mergeDescendants = true) { contentDescription = "$label: $value" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AppIconView(icon, size = checkIconSize, color = color)
@@ -339,8 +343,7 @@ private fun CheckRow(label: String, value: String, tone: RowTone, tag: String) {
         Text(label, style = AppText.body, modifier = Modifier.weight(1f))
         Text(
             value,
-            style = AppText.body.copy(
-                fontSize = 13.sp,
+            style = AppText.caption.copy(
                 color = if (tone == RowTone.bad) AppColors.danger else AppColors.muted,
             ),
         )
@@ -352,44 +355,50 @@ private fun Outcome(conn: ServerConnectionState, onChooseModels: () -> Unit) {
     val failed = conn.status == ConnectionStatus.failed
     val native = conn.capabilities?.hasNativeVoice ?: false
 
-    val color: Color
+    val tint: Color
+    val titleColor: Color
+    val bodyColor: Color
     val title: String
     val caption: String
     if (failed) {
-        color = AppColors.danger
+        tint = AppColors.dangerSoft
+        titleColor = AppColors.onDangerSoft
+        bodyColor = AppColors.text
         title = "Could not connect"
         caption = conn.error ?: "Something went wrong."
     } else if (native) {
-        color = AppColors.amber
+        tint = AppColors.accentSoft
+        titleColor = AppColors.onAccentSoft
+        bodyColor = AppColors.text
         title = "Hermes native voice is available"
         caption = "Audio can stream straight to the server's voice model."
     } else {
-        color = AppColors.teal
+        tint = AppColors.deviceSoft
+        titleColor = AppColors.onDeviceSoft
+        bodyColor = AppColors.onDeviceSoftBody
         title = "On-device voice will be used"
-        caption = "Speech recognition and speech output run on this phone."
+        caption = "This phone will listen and speak. Only text goes to Hermes."
     }
 
-    val shape = RoundedCornerShape(AppRadius.outlineButton)
     Column(
         modifier = Modifier
-            .padding(start = 12.dp, top = 6.dp, end = 12.dp, bottom = 12.dp)
             .fillMaxWidth()
             .testTag("connect-outcome")
-            .border(AppSizes.borderWidth, color, shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .background(tint, RoundedCornerShape(AppRadius.field))
+            .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = if (!failed && !native) 0.dp else 12.dp),
     ) {
         Text(
             title,
-            style = AppText.body.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color),
+            style = AppText.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = titleColor),
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         Spacer(Modifier.height(4.dp))
-        Text(caption, style = AppText.caption.copy(lineHeight = AppTypeScale.caption * 1.45f))
+        Text(caption, style = AppText.caption.copy(color = bodyColor))
         if (!failed && !native) {
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = AppSizes.minTouchTarget)
                     .testTag("connect-choose-models")
                     .semantics(mergeDescendants = true) { contentDescription = "Choose models" }
                     .clickable(
@@ -398,12 +407,14 @@ private fun Outcome(conn: ServerConnectionState, onChooseModels: () -> Unit) {
                         indication = null,
                         onClick = onChooseModels,
                     ),
-                contentAlignment = Alignment.CenterStart,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     "Choose models",
-                    style = AppText.body.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = AppColors.amber),
+                    style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = titleColor),
                 )
+                Spacer(Modifier.width(4.dp))
+                AppIconView(AppIcons.chevronRight(AppIconStroke.bold), size = 14.dp, color = titleColor)
             }
         }
     }
