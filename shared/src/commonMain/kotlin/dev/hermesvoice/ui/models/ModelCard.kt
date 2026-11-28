@@ -9,14 +9,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,7 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -46,8 +48,14 @@ import dev.hermesvoice.models.ModelPhase
 import dev.hermesvoice.models.ModelSpec
 import dev.hermesvoice.models.ModelStatus
 import dev.hermesvoice.ui.components.AppCard
+import dev.hermesvoice.ui.components.AppIconView
+import dev.hermesvoice.ui.components.AppIcons
+import dev.hermesvoice.ui.components.Pill
 import dev.hermesvoice.ui.theme.AppAlpha
+import dev.hermesvoice.ui.theme.AppBrushes
 import dev.hermesvoice.ui.theme.AppColors
+import dev.hermesvoice.ui.theme.AppIconStroke
+import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
 import dev.hermesvoice.ui.theme.AppText
 import kotlinx.coroutines.CancellationException
@@ -58,13 +66,13 @@ import kotlin.math.roundToLong
 internal const val BIG_DOWNLOAD_BYTES: Long = 500L * 1000 * 1000
 
 private const val UNAVAILABLE_ALPHA = 0.6f
-private val CARD_RADIUS = 14.dp
-private val BUTTON_RADIUS = 12.dp
-private val BUTTON_MIN_SIZE = 44.dp
-private val BUTTON_PADDING = 16.dp
-private val PROGRESS_HEIGHT = 4.dp
-private val PROGRESS_RADIUS = 2.dp
+private val CARD_RADIUS = AppRadius.cardSmall
+private val CARD_PADDING = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+private val BUTTON_PADDING = 18.dp
+private val BUTTON_ICON = 14.dp
+private val PROGRESS_HEIGHT = 6.dp
 private val ROW_GAP = 8.dp
+private val LINE_GAP = 6.dp
 
 /** A number with [decimals] places, rounded half up. */
 internal fun fixed(value: Double, decimals: Int): String {
@@ -83,6 +91,16 @@ fun formatBytes(bytes: Long): String {
     if (bytes >= 1000L * 1000) return "${(bytes / 1e6).roundToLong()} MB"
     if (bytes >= 1000L) return "${(bytes / 1e3).roundToLong()} KB"
     return "$bytes B"
+}
+
+/** "55 of 132 MB" / "1.1 of 2.6 GB": how much of a download has arrived. */
+internal fun downloadAmounts(spec: ModelSpec, status: ModelStatus): String {
+    val total = if (status.totalBytes > 0) status.totalBytes else spec.downloadBytes
+    return if (total >= 1_000_000_000L) {
+        "${fixed(status.receivedBytes / 1e9, 1)} of ${formatBytes(total)}"
+    } else {
+        "${(status.receivedBytes / 1e6).roundToLong()} of ${formatBytes(total)}"
+    }
 }
 
 /** "Download 3.2 GB, plus about 5.2 GB written on first use." */
@@ -115,11 +133,7 @@ fun describeLfm3Benchmark(r: Map<String, Any?>): String {
 }
 
 internal val titleStyle: TextStyle
-    @Composable get() = AppText.body.copy(
-        fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = AppColors.text,
-    )
+    @Composable get() = AppText.title
 
 /** What the confirmation dialog is asking, and what to do on yes. */
 internal class ConfirmRequest(
@@ -129,15 +143,33 @@ internal class ConfirmRequest(
     val onConfirm: () -> Unit,
 )
 
+/** What a card's tag says about its model. */
+internal enum class TagTone { inUse, recommended, quiet }
+
 @Composable
-internal fun Tag(text: String, color: Color, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = color),
-        modifier = modifier,
-    )
+internal fun Tag(text: String, tone: TagTone, modifier: Modifier = Modifier) {
+    when (tone) {
+        TagTone.inUse -> Pill(
+            text,
+            color = AppColors.onDeviceSoft,
+            background = AppColors.deviceSoft,
+            icon = AppIcons.check(2.4f),
+            modifier = modifier,
+        )
+        TagTone.recommended -> Pill(
+            text,
+            color = AppColors.onAccentSoft,
+            background = AppColors.accentSoft,
+            modifier = modifier,
+        )
+        TagTone.quiet -> Pill(text, color = AppColors.muted, background = AppColors.surface2, modifier = modifier)
+    }
 }
 
+/**
+ * Pill button inside a card. [primary] is the dark filled one, [danger] is plain red text;
+ * otherwise it is white with a hairline outline.
+ */
 @Composable
 internal fun SmallButton(
     label: String,
@@ -146,16 +178,30 @@ internal fun SmallButton(
     primary: Boolean = false,
     danger: Boolean = false,
     enabled: Boolean = true,
+    icon: ImageVector? = null,
 ) {
-    val color = if (danger) AppColors.danger else AppColors.amber
-    val shape = RoundedCornerShape(BUTTON_RADIUS)
-    Box(
+    val color = when {
+        primary -> AppColors.onPrimary
+        danger -> AppColors.onDangerSoft
+        else -> AppColors.text
+    }
+    Row(
         modifier = Modifier
             .alpha(if (enabled) 1f else AppAlpha.disabled)
-            .defaultMinSize(minHeight = BUTTON_MIN_SIZE, minWidth = BUTTON_MIN_SIZE)
-            .clip(shape)
-            .background(if (primary) AppColors.amber else AppColors.transparent, shape)
-            .border(AppSizes.borderWidth, if (primary) AppColors.amber else color, shape)
+            .defaultMinSize(minHeight = AppSizes.cardButtonHeight, minWidth = AppSizes.cardButtonHeight)
+            .clip(CircleShape)
+            .background(
+                when {
+                    primary -> AppColors.primary
+                    danger -> AppColors.transparent
+                    else -> AppColors.surface
+                },
+                CircleShape,
+            )
+            .then(
+                if (primary || danger) Modifier
+                else Modifier.border(AppSizes.borderWidth, AppColors.line, CircleShape),
+            )
             .testTag(tag)
             .semantics(mergeDescendants = true) {}
             .clickable(
@@ -166,15 +212,16 @@ internal fun SmallButton(
                 onClick = onPressed,
             )
             .padding(horizontal = BUTTON_PADDING),
-        contentAlignment = Alignment.Center,
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            AppIconView(icon = icon, size = BUTTON_ICON, color = color)
+            Spacer(Modifier.width(LINE_GAP))
+        }
         Text(
             label,
-            style = AppText.body.copy(
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (primary) AppColors.onAmber else color,
-            ),
+            style = AppText.body.copy(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = color),
         )
     }
 }
@@ -182,11 +229,10 @@ internal fun SmallButton(
 /** Determinate ([fraction] given) or indeterminate progress bar. */
 @Composable
 internal fun DownloadProgress(fraction: Double?) {
-    val shape = RoundedCornerShape(PROGRESS_RADIUS)
     val modifier = Modifier
         .fillMaxWidth()
         .height(PROGRESS_HEIGHT)
-        .clip(shape)
+        .clip(CircleShape)
         .semantics {
             contentDescription = "Download progress"
             if (fraction != null) stateDescription = "${(fraction * 100).roundToLong()}%"
@@ -194,19 +240,20 @@ internal fun DownloadProgress(fraction: Double?) {
     if (fraction == null) {
         LinearProgressIndicator(
             modifier = modifier,
-            color = AppColors.amber,
+            color = AppColors.accent,
             trackColor = AppColors.line,
             gapSize = 0.dp,
         )
     } else {
-        LinearProgressIndicator(
-            progress = { fraction.toFloat() },
-            modifier = modifier,
-            color = AppColors.amber,
-            trackColor = AppColors.line,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
+        // Drawn by hand so the filled part can carry the accent gradient.
+        Box(modifier = modifier.background(AppColors.line)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction.toFloat().coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .background(AppBrushes.accent, CircleShape),
+            )
+        }
     }
 }
 
@@ -221,7 +268,8 @@ internal fun BuiltInRow(
 ) {
     AppCard(
         radius = CARD_RADIUS,
-        borderColor = if (selected) AppColors.teal else null,
+        padding = CARD_PADDING,
+        borderColor = if (selected) AppColors.device else null,
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag)
@@ -240,10 +288,20 @@ internal fun BuiltInRow(
                 Text(caption, style = AppText.caption)
             }
             Spacer(Modifier.width(12.dp))
-            Tag(
-                if (selected) "In use" else "Use",
-                color = if (selected) AppColors.teal else AppColors.muted,
-            )
+            if (selected) {
+                Tag("In use", TagTone.inUse)
+            } else {
+                // Looks like the card buttons; the whole row is the tap target.
+                Box(
+                    modifier = Modifier
+                        .height(AppSizes.actionPillHeight)
+                        .border(AppSizes.borderWidth, AppColors.line, CircleShape)
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("Use", style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = AppColors.text))
+                }
+            }
         }
     }
 }
@@ -268,12 +326,7 @@ internal fun ModelCard(
 ) {
     val id = spec.id
     val unavailable = spec.unavailableReason != null
-    val total = if (status.totalBytes > 0) status.totalBytes else spec.downloadBytes
-    val amounts = if (total >= 1_000_000_000L) {
-        "${fixed(status.receivedBytes / 1e9, 1)} of ${formatBytes(total)}"
-    } else {
-        "${(status.receivedBytes / 1e6).roundToLong()} of ${formatBytes(total)}"
-    }
+    val amounts = downloadAmounts(spec, status)
     val pct = "${(status.progress * 100).roundToLong()}%"
 
     var showProgress = false
@@ -283,11 +336,15 @@ internal fun ModelCard(
     val buttons = mutableListOf<@Composable () -> Unit>()
 
     if (unavailable) {
-        tag = { Tag("Not available", color = AppColors.muted) }
+        tag = { Tag("Not available", TagTone.quiet) }
     } else {
         when (status.phase) {
             ModelPhase.notInstalled -> buttons.add {
-                SmallButton("Download", onDownload, "model-download-$id", primary = true)
+                SmallButton(
+                    "Download", onDownload, "model-download-$id",
+                    primary = true,
+                    icon = AppIcons.download(AppIconStroke.bold),
+                )
             }
 
             ModelPhase.downloading -> {
@@ -317,8 +374,8 @@ internal fun ModelCard(
 
             ModelPhase.installed -> {
                 tag = {
-                    if (selected) Tag("In use", color = AppColors.teal)
-                    else Tag("Installed", color = AppColors.muted)
+                    if (selected) Tag("In use", TagTone.inUse)
+                    else Tag("Installed", TagTone.quiet)
                 }
                 if (!selected) {
                     buttons.add {
@@ -330,7 +387,12 @@ internal fun ModelCard(
                     }
                 }
                 if (selected && spec.kind == ModelKind.tts) {
-                    buttons.add { SmallButton("Preview", onPreview, "model-preview-$id") }
+                    buttons.add {
+                        SmallButton(
+                            "Preview", onPreview, "model-preview-$id",
+                            icon = AppIcons.play(AppIconStroke.bold),
+                        )
+                    }
                 }
                 if (spec.kind == ModelKind.stt) {
                     buttons.add { SmallButton("Test", onTest, "model-test-$id") }
@@ -340,35 +402,45 @@ internal fun ModelCard(
         }
     }
 
-    val meta = "${spec.languages} · ${formatBytes(spec.downloadBytes)}"
+    val meta = if (!unavailable || spec.files.isNotEmpty()) {
+        "${spec.languages} · ${formatBytes(spec.downloadBytes)}"
+    } else {
+        spec.languages
+    }
+    // The size sits beside the name until a tag needs that corner; then it moves down a line.
+    val metaBesideName = tag == null
 
     AppCard(
         radius = CARD_RADIUS,
-        borderColor = if (selected && !unavailable) AppColors.teal else null,
+        padding = CARD_PADDING,
+        borderColor = if (selected && !unavailable) AppColors.device else null,
         modifier = modifier
             .fillMaxWidth()
             .alpha(if (unavailable) UNAVAILABLE_ALPHA else 1f),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Row(verticalAlignment = Alignment.Top) {
-                Text(spec.name, style = titleStyle, modifier = Modifier.weight(1f))
-                if (tag != null) {
-                    Spacer(Modifier.width(ROW_GAP))
-                    tag()
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(spec.name, style = titleStyle, modifier = Modifier.padding(end = ROW_GAP))
+                if (tag != null) tag() else Text(meta, style = AppText.caption)
+            }
+            if (recommended || !metaBesideName) {
+                Spacer(Modifier.height(LINE_GAP))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (recommended) Tag("Recommended", TagTone.recommended)
+                    if (!metaBesideName) Text(meta, style = AppText.caption)
                 }
             }
-            if (recommended) {
-                Spacer(Modifier.height(2.dp))
-                Tag("Recommended", color = AppColors.teal)
-            }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(LINE_GAP))
             Text(spec.summary, style = AppText.caption)
-            Spacer(Modifier.height(2.dp))
-            if (!unavailable || spec.files.isNotEmpty()) {
-                Text(meta, style = AppText.caption)
-            } else {
-                Text(spec.languages, style = AppText.caption)
-            }
             if (spec.workingBytes > 0 && !unavailable && status.phase != ModelPhase.installed) {
                 Spacer(Modifier.height(2.dp))
                 Text(
@@ -389,23 +461,33 @@ internal fun ModelCard(
                 Spacer(Modifier.height(10.dp))
                 DownloadProgress(progressFraction)
             }
+            // While downloading, the one button (Pause) sits beside the progress line.
+            val inlineButton = line != null && status.phase == ModelPhase.downloading && buttons.size == 1
             line?.let {
-                Spacer(Modifier.height(6.dp))
-                Text(it, style = AppText.caption)
+                Spacer(Modifier.height(LINE_GAP))
+                if (inlineButton) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(it, style = AppText.caption, modifier = Modifier.weight(1f))
+                        Spacer(Modifier.width(ROW_GAP))
+                        buttons.single()()
+                    }
+                } else {
+                    Text(it, style = AppText.caption)
+                }
             }
             if (status.error != null && !unavailable) {
                 Spacer(Modifier.height(6.dp))
-                Text(status.error, style = AppText.caption.copy(color = AppColors.amber))
+                Text(status.error, style = AppText.caption.copy(color = AppColors.warning))
             }
             if (blockedReason != null && !unavailable && status.phase == ModelPhase.installed) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     blockedReason,
-                    style = AppText.caption.copy(color = AppColors.amber),
+                    style = AppText.caption.copy(color = AppColors.warning),
                     modifier = Modifier.testTag("model-requires-$id"),
                 )
             }
-            if (buttons.isNotEmpty()) {
+            if (buttons.isNotEmpty() && !inlineButton) {
                 Spacer(Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(ROW_GAP),
@@ -440,15 +522,16 @@ internal fun OmniCard(
 
     AppCard(
         radius = CARD_RADIUS,
-        borderColor = if (selected) AppColors.teal else null,
+        padding = CARD_PADDING,
+        borderColor = if (selected) AppColors.device else null,
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("LFM3 Omni, both parts", style = titleStyle, modifier = Modifier.weight(1f))
-                if (selected) Tag("In use", color = AppColors.teal)
+                if (selected) Tag("In use", TagTone.inUse)
             }
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(LINE_GAP))
             Text(
                 "One model hears you and speaks the replies. English only.",
                 style = AppText.caption,
@@ -478,6 +561,7 @@ internal fun OmniCard(
                         { onDownloadBoth(toFetch, remaining) },
                         "lfm3-omni-download-both",
                         primary = true,
+                        icon = AppIcons.download(AppIconStroke.bold),
                         enabled = toFetch.isNotEmpty(),
                     )
                 }
@@ -537,7 +621,7 @@ internal fun Lfm3VoicePanel(
             else ->
                 "On this phone: ${fixed(rtf, 2)} s of work per second of speech, slower than " +
                     "real time. Each sentence is held back before it plays so it does not pause " +
-                    "in the middle; expect a wait before every sentence. Piper is the " +
+                    "in the middle; expect a wait before every sentence. Kokoro is the " +
                     "recommended voice on this phone."
         }
     }

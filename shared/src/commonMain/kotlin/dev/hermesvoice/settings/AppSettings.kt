@@ -16,6 +16,19 @@ enum class VoiceRoutePreference {
     hermes,
 }
 
+/** Whether the app talks to a Hermes server or answers on the phone. */
+enum class ServerMode {
+    /** Turns go to the active Hermes server. */
+    server,
+
+    /**
+     * "No server — use this phone only" (onboarding): turns are answered by the on-device model,
+     * there is no remote tier, and the app does not try to reach a server. Connecting a server
+     * switches back to [server].
+     */
+    phoneOnly,
+}
+
 /**
  * Everything persisted in plain preferences. The API key is NOT here; it
  * lives in [ApiKeyStore] (secure storage).
@@ -56,7 +69,10 @@ data class AppSettings(
      * are read as written and the updates are stock lines.
      */
     val rewriteReplies: Boolean = true,
+    val serverMode: ServerMode = ServerMode.server,
 ) {
+    val phoneOnly: Boolean get() = serverMode == ServerMode.phoneOnly
+
     fun toJson(): JsonObject = JsonObject(
         mapOf(
             "serverUrl" to jsonString(serverUrl),
@@ -69,6 +85,7 @@ data class AppSettings(
             "ttsModelId" to jsonString(ttsModelId),
             "narrateThinking" to JsonPrimitive(narrateThinking),
             "rewriteReplies" to JsonPrimitive(rewriteReplies),
+            "serverMode" to JsonPrimitive(serverMode.name),
         ),
     )
 
@@ -86,6 +103,8 @@ data class AppSettings(
             ttsModelId = json.stringOrNull("ttsModelId"),
             narrateThinking = json.boolOrNull("narrateThinking") ?: true,
             rewriteReplies = json.boolOrNull("rewriteReplies") ?: true,
+            serverMode = ServerMode.entries.firstOrNull { it.name == json.stringOrNull("serverMode") }
+                ?: ServerMode.server,
         )
     }
 }

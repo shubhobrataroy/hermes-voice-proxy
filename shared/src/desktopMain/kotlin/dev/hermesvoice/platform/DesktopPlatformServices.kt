@@ -1,7 +1,12 @@
 package dev.hermesvoice.platform
 
+import dev.hermesvoice.models.finder.DeviceProfile
+
 import com.russhwolf.settings.PreferencesSettings
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.chat.PrefsConversationStore
+import dev.hermesvoice.servers.InMemoryServerKeyStore
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.InMemoryApiKeyStore
 import dev.hermesvoice.voice.SpeechEngineException
@@ -19,6 +24,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.File
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.prefs.Preferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,9 +41,20 @@ class DesktopPlatformServices : PlatformServices {
     override val settings: Settings =
         PreferencesSettings(Preferences.userRoot().node("dev/hermesvoice"))
 
+    override fun conversationStore(key: String) = desktopConversationStore(
+        settings, File(System.getProperty("user.home"), ".hermesvoice/${conversationFileName(key)}").toPath(), key,
+    )
+
+    private fun conversationFileName(key: String): String {
+        if (key == PrefsConversationStore.KEY) return "conversation_v1.json"
+        val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        return "conversation_${HexFormat.of().formatHex(hash)}.json"
+    }
+
     // Deliberately not written to disk: a development aid should not leave the key lying
     // around in plain text, so it is asked for again on each launch.
     override val apiKeyStore: ApiKeyStore = InMemoryApiKeyStore()
+    override val serverKeyStore: ServerKeyStore = InMemoryServerKeyStore()
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 
@@ -71,9 +89,27 @@ class DesktopPlatformServices : PlatformServices {
     override val lfm3: Lfm3Backend = UnsupportedLfm3Backend
     override val runsModels: Boolean = false
 
+    override val deviceProfile: DeviceProfile by lazy {
+        val os = java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+        val memory = (os as? com.sun.management.OperatingSystemMXBean)?.totalMemorySize
+        DeviceProfile(
+            name = "This computer",
+            memoryBytes = memory,
+            chip = System.getProperty("os.arch"),
+            accelerator = null,
+        )
+    }
     override val platformName: String = "desktop"
 
     override suspend fun requestMicPermission(): Boolean = false
+
+    // The JVM default locale is what Compose resources read; a change shows on the next launch.
+    override val appLocale: AppLocale by lazy {
+        val system = java.util.Locale.getDefault()
+        StoredAppLocale(settings) { tag ->
+            java.util.Locale.setDefault(tag?.let(java.util.Locale::forLanguageTag) ?: system)
+        }
+    }
 
     override fun setKeepAwake(on: Boolean) {}
 }

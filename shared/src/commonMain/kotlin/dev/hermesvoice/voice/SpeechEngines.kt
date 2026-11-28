@@ -85,6 +85,13 @@ interface TextToSpeech {
      */
     suspend fun speak(text: String, locale: String? = null)
 
+    /**
+     * Speaks a preview and reports when playback starts. Engines without a playback-start
+     * signal leave the preview in its preparing state until [speak] returns.
+     * The callback may be called on the audio thread.
+     */
+    suspend fun speakPreview(text: String, onPlaybackStarted: () -> Unit) = speak(text)
+
     /** Stops playback immediately; any pending [speak] returns. */
     suspend fun stop()
 
@@ -111,4 +118,11 @@ interface VoiceLanguages {
 interface PrefetchingTextToSpeech {
     /** Hint only; must never throw. */
     fun prefetch(text: String)
+
+    /**
+     * How many sentences after the one being spoken are worth prefetching.
+     * One for a voice that drops anything further ahead (LFM3); more for a
+     * voice that queues them and can work ahead of playback.
+     */
+    val lookAhead: Int get() = 1
 }

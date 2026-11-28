@@ -2,6 +2,7 @@ package dev.hermesvoice.platform
 
 import com.russhwolf.settings.NSUserDefaultsSettings
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -51,6 +52,7 @@ class IosPlatformServices : PlatformServices {
     override val settings: Settings = NSUserDefaultsSettings(NSUserDefaults.standardUserDefaults)
 
     override val apiKeyStore: ApiKeyStore = KeychainApiKeyStore()
+    override val serverKeyStore: ServerKeyStore = KeychainServerKeyStore()
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 
@@ -95,6 +97,12 @@ class IosPlatformServices : PlatformServices {
     override suspend fun requestMicPermission(): Boolean = suspendCoroutine { continuation ->
         AVAudioSession.sharedInstance().requestRecordPermission { granted -> continuation.resume(granted) }
     }
+
+    override val permissions: AppPermissions by lazy { MicOnlyPermissions(::requestMicPermission) }
+
+    // TODO(ios): apply the choice through the AppleLanguages user default; for now it is only
+    // remembered.
+    override val appLocale: AppLocale by lazy { StoredAppLocale(settings) }
 
     override fun setKeepAwake(on: Boolean) {
         dispatch_async(dispatch_get_main_queue()) {

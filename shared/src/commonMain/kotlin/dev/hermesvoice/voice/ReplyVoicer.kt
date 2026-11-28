@@ -223,11 +223,11 @@ class ReplyVoicer(
     suspend fun warmUp() {
         val model = companion() ?: return
         try {
-            model.prepare()
+            if (!model.prepare()) log("voicer: warmup unavailable model=${model.id}")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            // Best effort.
+            log("voicer: warmup failed model=${model.id} type=${e::class.simpleName}")
         }
     }
 
@@ -280,10 +280,9 @@ class ReplyVoicer(
             asWritten()
             return@flow
         }
-        val written = StringBuilder()
         val builder = newScript()
         var any = false
-        var failed = false
+        var failure: Throwable? = null
 
         val request = scriptRequest(
             userText = userText,
@@ -297,9 +296,8 @@ class ReplyVoicer(
         )
         model.generate(request)
             .timeout(tokenGap)
-            .catch { failed = true }
+            .catch { failure = it }
             .collect { delta ->
-                written.append(delta)
                 val sentences = builder.add(delta)
                 if (sentences.isNotEmpty()) any = true
                 for (sentence in sentences) emit(sentence)
@@ -307,11 +305,9 @@ class ReplyVoicer(
 
         // The reply is read as written when the model fails, unless part of
         // its script has been spoken already: saying it twice would be worse.
-        if (failed) {
-            log(
-                "voicer: ${model.id} failed after \"${written.toString().trim()}\"" +
-                    if (any) "" else ", reply read as written",
-            )
+        val error = failure
+        if (error != null) {
+            log("voicer: rewrite failed model=${model.id} type=${error::class.simpleName} fallback=${!any}")
             try {
                 model.cancel()
             } catch (e: CancellationException) {
@@ -320,12 +316,15 @@ class ReplyVoicer(
                 // Best effort.
             }
         } else {
-            log("voicer: ${model.id} script: ${written.toString().trim()}")
             val rest = builder.flush()
             if (rest.isNotEmpty()) any = true
             for (sentence in rest) emit(sentence)
+            log("voicer: rewrite completed model=${model.id} has_speech=$any")
         }
-        if (!any) asWritten()
+        if (!any) {
+            log("voicer: reading original reply model=${model.id}")
+            asWritten()
+        }
     }
 
     /**

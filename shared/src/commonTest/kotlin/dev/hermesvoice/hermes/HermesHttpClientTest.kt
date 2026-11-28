@@ -1,5 +1,11 @@
 package dev.hermesvoice.hermes
 
+import dev.hermesvoice.chat.ConversationController
+import dev.hermesvoice.chat.ConversationState
+import dev.hermesvoice.chat.a2ui.ReplyComponent
+import dev.hermesvoice.chat.a2ui.ReplySurface
+import dev.hermesvoice.testing.InMemoryConversationStore
+import kotlinx.coroutines.test.runCurrent
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -140,16 +146,86 @@ private suspend fun awaitTrue(what: String, cond: () -> Boolean) {
 }
 
 class HermesHttpClientTest {
+    @Test
+    fun selectedChoiceTravelsThroughHttpWithSessionAndProducesFollowUp() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val surface = ReplySurface("times", "2:30 PM", listOf(
+            ReplyComponent.Column("root", listOf("choice")),
+            ReplyComponent.Button("choice", "label", "select", mapOf("slot" to "14:30")),
+            ReplyComponent.Text("label", "2:30 PM"),
+        ), ReplySurface.CHOICES_CATALOG)
+        val client = clientFor { request ->
+            requests += request
+            val answer = if (requests.size == 1) "Two openings.\n```a2ui\n${surface.encode()}\n```\n"
+                else "What would you like to schedule?"
+            sse(chunk(answer) + chunk("", "stop") + "data: [DONE]\n\n", mapOf("X-Hermes-Session-Id" to "session"))
+        }
+        val controller = ConversationController(ConversationState(), { client }, InMemoryConversationStore(), backgroundScope)
+        controller.send("Openings?")
+        runCurrent()
+        val card = controller.state.value.messages.last()
+        assertEquals("Two openings.\n", card.text)
+        controller.selectReplyChoice(card.id, "choice")
+        runCurrent()
+        assertEquals(2, requests.size)
+        assertEquals("session", requests[1].headers["X-Hermes-Session-Id"])
+        val content = requests[1].bodyJson()["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonPrimitive.content
+        val action = Json.parseToJsonElement(content).jsonObject["action"]!!.jsonObject
+        assertEquals("choice", action["sourceComponentId"]!!.jsonPrimitive.content)
+        assertEquals("14:30", action["context"]!!.jsonObject["slot"]!!.jsonPrimitive.content)
+        assertEquals("What would you like to schedule?", controller.state.value.messages.last().text)
+        controller.dispose()
+        client.close()
+    }
+
+    @Test
+    fun diagnosticsIdentifyFailuresWithoutExposingSecrets() = runTest {
+        val logs = mutableListOf<String>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { throw IOException("secret private-message") }
+        }))
+        val client = HermesHttpClient(ep(), http, log = logs::add)
+        try { client.health() } catch (_: HermesUnreachable) { }
+        assertTrue(logs.any { it.contains("/health") && it.contains("IOException") })
+        assertTrue(logs.none { it.contains("secret") || it.contains("private-message") })
+        http.close()
+    }
+
+    @Test
+    fun diagnosticsReportStreamTerminationWithoutLoggingMessages() = runTest {
+        val logs = mutableListOf<String>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { sse("data: [DONE]\n\n") }
+        }))
+        val client = HermesHttpClient(ep(), http, log = { logs.add(it) })
+        client.streamChat(listOf(ChatTurnMessage("user", "private-message"))).toList()
+        assertTrue(logs.any { it.contains("status=200") })
+        assertTrue(logs.any { it.contains("marker=DONE") })
+        assertTrue(logs.none { it.contains("secret") || it.contains("private-message") })
+        http.close()
+    }
+
     // ---- normalizeServerUrl ------------------------------------------------
 
     @Test
-    fun normalizeAddsSchemeTrimsStripsPaths() {
+    fun normalizeAddsSchemeAndPreservesProfileRoute() {
         assertEquals("http://192.168.1.5:8642", normalizeServerUrl("  192.168.1.5:8642 "))
         assertEquals("http://localhost:8642", normalizeServerUrl("localhost:8642/"))
-        assertEquals("http://host:8642", normalizeServerUrl("http://host:8642/v1"))
-        assertEquals("https://example.com", normalizeServerUrl("https://example.com/v1/"))
+        assertNull(normalizeServerUrl("http://host:8642/v1"))
+        assertEquals("https://example.com/p/coding", normalizeServerUrl("https://example.com/p/coding/"))
         assertEquals("http://host:1", normalizeServerUrl("HTTP://Host:1//"))
         assertEquals("http://myhost", normalizeServerUrl("myhost"))
+    }
+
+    @Test
+    fun parsedProfileUrlSeparatesHostAndRoute() {
+        val parsed = parseServerUrl("HTTPS://Example.com:8443/p/coding/")!!
+        assertEquals("https://example.com:8443", parsed.baseUrl)
+        assertEquals("coding", parsed.route)
+        assertEquals("https://example.com:8443/p/coding", parsed.url)
+        assertEquals("", parseServerUrl("https://example.com")!!.route)
     }
 
     @Test
@@ -160,6 +236,76 @@ class HermesHttpClientTest {
         assertNull(normalizeServerUrl("http://"))
         assertNull(normalizeServerUrl("has space"))
         assertNull(normalizeServerUrl("host:99999"))
+    }
+
+    @Test
+    fun namedProfileRoutesEveryRequestAndKeepsItsBearer() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { request ->
+                requests += request
+                when (request.url.encodedPath.substringAfterLast('/')) {
+                    "health" -> jsonResp(200, """{"status":"ok"}""")
+                    "models" -> jsonResp(200, """{"data":[]}""")
+                    "capabilities" -> jsonResp(200, """{"features":{}}""")
+                    else -> sse("data: [DONE]\n\n")
+                }
+            }
+        }))
+        val c = HermesHttpClient(HermesEndpoint("$BASE/p/coding", "coding-key"), http)
+        c.health()
+        c.checkAuth()
+        c.capabilities()
+        c.streamChat(listOf(ChatTurnMessage("user", "synthetic"))).toList()
+        assertEquals(listOf("/p/coding/health", "/p/coding/v1/models", "/p/coding/v1/capabilities", "/p/coding/v1/chat/completions"), requests.map { it.url.encodedPath })
+        requests.forEach { assertEquals("Bearer coding-key", it.headers["Authorization"]) }
+        http.close()
+    }
+
+    @Test
+    fun invalidProfileRoutesCannotBecomeRootRequests() {
+        for (path in listOf("/p/-coding", "/p/_coding", "/p/Coding", "/p/default", "/p/a/b", "/p/%2e%2e", "/p/" + "a".repeat(65), "/other")) {
+            assertNull(normalizeServerUrl(BASE + path), path)
+        }
+    }
+
+    @Test
+    fun namedProfileFailuresNeverRetryAtRoot() = runTest {
+        for (status in listOf(401, 403, 404)) {
+            val requests = mutableListOf<String>()
+            val http = HttpClient(MockEngine(MockEngineConfig().apply {
+                dispatcher = StandardTestDispatcher(testScheduler)
+                addHandler { request ->
+                    requests += request.url.encodedPath
+                    jsonResp(status, "{}")
+                }
+            }))
+            val result = dev.hermesvoice.connection.ServerProbe({ endpoint -> HermesHttpClient(endpoint, http) })
+                .probe("$BASE/p/missing", "synthetic-key")
+            assertFalse(result.ok)
+            assertEquals(listOf("/p/missing/health"), requests)
+            http.close()
+        }
+    }
+
+    @Test
+    fun rejectedProfileKeyStopsAfterAuthenticatedModelsCheck() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val http = HttpClient(MockEngine(MockEngineConfig().apply {
+            dispatcher = StandardTestDispatcher(testScheduler)
+            addHandler { request ->
+                requests += request
+                if (request.url.encodedPath.endsWith("/health")) jsonResp(200, """{"status":"ok"}""")
+                else jsonResp(401, "{}")
+            }
+        }))
+        val result = dev.hermesvoice.connection.ServerProbe({ endpoint -> HermesHttpClient(endpoint, http) })
+            .probe("$BASE/p/coding", "wrong-key")
+        assertTrue(result.needsKey)
+        assertEquals(listOf("/p/coding/health", "/p/coding/v1/models"), requests.map { it.url.encodedPath })
+        requests.forEach { assertEquals("Bearer wrong-key", it.headers["Authorization"]) }
+        http.close()
     }
 
     // ---- GET endpoints -----------------------------------------------------
@@ -560,7 +706,9 @@ class HermesHttpClientTest {
         HermesHttpClient(ep(), owned, ownsClient = true).close()
         assertFalse(owned.isActive)
         val built = mutableListOf<HttpClient>()
-        val api = hermesApiFactory { HttpClient(MockEngine { jsonResp(200, "{}") }).also { built.add(it) } }(ep())
+        val api = hermesApiFactory { configure ->
+            HttpClient(MockEngine { jsonResp(200, "{}") }, configure).also { built.add(it) }
+        }(ep())
         api.close()
         assertEquals(1, built.size)
         assertFalse(built.single().isActive)

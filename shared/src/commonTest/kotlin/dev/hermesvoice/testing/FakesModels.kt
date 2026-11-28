@@ -1,15 +1,31 @@
 package dev.hermesvoice.testing
 
+import dev.hermesvoice.models.ModelIds
 import dev.hermesvoice.models.ModelManager
 import dev.hermesvoice.models.ModelPhase
 import dev.hermesvoice.models.ModelSpec
 import dev.hermesvoice.models.ModelStatus
+import dev.hermesvoice.models.defaultModelCatalog
 import dev.hermesvoice.platform.ArchiveExtractor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okio.FileSystem
 import okio.Path
+
+/** Id of [testVoice]. */
+const val TEST_VOICE_ID = "test-voice"
+
+/**
+ * A second downloadable voice that exists only in tests, so a test can switch
+ * between two installed voices. The catalogue has one (Kokoro) since Piper
+ * Lessac was retired.
+ */
+val testVoice: ModelSpec = defaultModelCatalog.first { it.id == ModelIds.kokoro }
+    .copy(id = TEST_VOICE_ID, name = "Test Voice")
+
+/** [defaultModelCatalog] plus [testVoice]. */
+val catalogWithTestVoice: List<ModelSpec> = defaultModelCatalog + testVoice
 
 /**
  * In-memory [ModelManager] that records calls. Tests script it with
