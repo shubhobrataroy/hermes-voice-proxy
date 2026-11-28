@@ -24,6 +24,12 @@ class PermissionRequester(private val activity: ComponentActivity, private val p
         waiting?.complete(granted)
     }
 
+    /** Answers a waiting [request] with false: its Activity is going away. Main thread only. */
+    fun cancel() {
+        pending?.complete(false)
+        pending = null
+    }
+
     /**
      * True when the permission is (or becomes) granted. Returns at once when already granted;
      * concurrent calls share one dialog.

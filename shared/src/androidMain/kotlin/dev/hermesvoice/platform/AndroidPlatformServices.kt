@@ -97,6 +97,7 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     override val phoneTools: PhoneTools = androidPhoneTools
     override val platformName: String = "Android"
 
+    private var activity: ComponentActivity? = null
     private val androidPermissions = AndroidAppPermissions(app, prefs)
     override val permissions: AppPermissions = androidPermissions
 
@@ -114,18 +115,26 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
 
     /** Call from `Activity.onCreate`, before the activity is started. */
     fun attach(activity: ComponentActivity) {
+        micPermission?.cancel()
+        this.activity = activity
         micPermission = MicPermissionRequester(activity)
         androidPermissions.attach(activity)
         keepAwake = KeepAwake(activity).also { it.set(wantAwake) }
         androidPhoneTools.attach(activity)
     }
 
-    /** Call from `Activity.onDestroy`. */
-    fun detach() {
+    /**
+     * Call from `Activity.onDestroy`. Android may create the next Activity before it destroys
+     * the old one, so this does nothing unless [activity] is still the one attached.
+     */
+    fun detach(activity: ComponentActivity) {
+        if (this.activity !== activity) return
+        micPermission?.cancel()
+        this.activity = null
         micPermission = null
         androidPermissions.detach()
         keepAwake = null
-        androidPhoneTools.detach()
+        androidPhoneTools.detach(activity)
     }
 
     override suspend fun requestMicPermission(): Boolean = micPermission?.request() ?: false

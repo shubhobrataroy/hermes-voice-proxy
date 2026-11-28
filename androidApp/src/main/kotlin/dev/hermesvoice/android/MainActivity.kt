@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        app.platform.detach()
+        app.platform.detach(this)
         super.onDestroy()
     }
 }

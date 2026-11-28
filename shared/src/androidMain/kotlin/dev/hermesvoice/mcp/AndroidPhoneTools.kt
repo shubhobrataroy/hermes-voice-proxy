@@ -50,15 +50,18 @@ class AndroidPhoneTools(context: Context) : PhoneTools {
 
     /** Call from `Activity.onCreate`, before the activity is started. */
     fun attach(activity: ComponentActivity) {
+        notifications?.cancel()
         this.activity = activity
         if (Build.VERSION.SDK_INT >= 33) {
             notifications = PermissionRequester(activity, Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    /** Call from `Activity.onDestroy`. */
-    fun detach() {
-        activity = null
+    /** Call from `Activity.onDestroy`. Ignored unless [activity] is the one attached. */
+    fun detach(activity: ComponentActivity) {
+        if (this.activity !== activity) return
+        notifications?.cancel()
+        this.activity = null
         notifications = null
     }
 
