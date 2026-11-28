@@ -257,7 +257,6 @@ class Lfm3Engine(private val bundle: File, private val workDir: File) : AutoClos
     val prompt = "<|startoftext|><|im_start|>system\n$system<|im_end|>\n<|im_start|>user\n$text<|im_end|>\n" +
       "<|im_start|>assistant\n<think></think><|audio_start|>"
     val ids = tokenizer!!.encode(prompt)
-    val rows = ids.map { lmRunner.embedToken(it) }
     c.reset()
     val samples = AtomicLong()
     val firstPcm = AtomicLong(-1)
@@ -278,7 +277,7 @@ class Lfm3Engine(private val bundle: File, private val workDir: File) : AutoClos
       override fun onFrame(codes: IntArray) = c.push(codes)
     }
     val result = try {
-      gen.generate(rows, SpeechGenerator.Mode.AUDIO, explicitTextOnly = false, maxNewTokens = maxSlots,
+      gen.generate(emptyList(), SpeechGenerator.Mode.AUDIO, explicitTextOnly = false, maxNewTokens = maxSlots, speechPromptIds = ids,
         sampling = Sampling(), rng = Rng(seed), listener = listener, stop = stop, depth = d)
     } finally {
       runCatching { c.finish() }
@@ -310,11 +309,11 @@ class Lfm3Engine(private val bundle: File, private val workDir: File) : AutoClos
    * Speaks [text] silently with the depth decoder on the GPU and on the CPU, keeps the faster
    * one loaded and remembers it for this phone. Returns both measurements.
    */
-  fun chooseDepth(dir: File, text: String): JSONObject {
+  fun chooseDepth(dir: File, text: String, candidates: List<String> = DEPTH_ACCELS): JSONObject {
     val out = JSONObject()
     var best: String? = null
     var bestRtf = Double.MAX_VALUE
-    for (name in DEPTH_ACCELS) {
+    for (name in candidates) {
       try {
         ensureSpeech(dir, name)
         val placed = load.optString("depth_${name}_accel")

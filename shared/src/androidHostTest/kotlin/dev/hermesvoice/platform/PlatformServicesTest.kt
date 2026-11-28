@@ -55,9 +55,9 @@ class PlatformServicesTest {
 
     @Test
     fun entryTargetStaysInsideOutDir() {
-        val out = File("/tmp/model-out")
-        assertEquals(File("/tmp/model-out/a/b.txt"), safeEntryTarget(out, "a/b.txt"))
-        assertEquals(File("/tmp/model-out/b.txt"), safeEntryTarget(out, "a/../b.txt"))
+        val out = File(System.getProperty("java.io.tmpdir"), "model-out").absoluteFile
+        assertEquals(File(out, "a/b.txt"), safeEntryTarget(out, "a/b.txt"))
+        assertEquals(File(out, "b.txt"), safeEntryTarget(out, "a/../b.txt"))
         assertNull(safeEntryTarget(out, "../evil.txt"))
         assertNull(safeEntryTarget(out, "a/../../evil.txt"))
         assertNull(safeEntryTarget(out, "/etc/passwd"))
