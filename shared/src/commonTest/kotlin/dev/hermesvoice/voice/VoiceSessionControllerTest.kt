@@ -372,14 +372,16 @@ class VoiceSessionControllerTest {
     fun speakOnceSpeaksThroughTheSystemVoiceAndEndsIdle() = runTest {
         val r = ControllerRig(this)
         val tts = r.platform.systemTextToSpeech as FakeTts
-        val job = backgroundScope.launch { r.controller.speakOnce("Hello there.") }
+        val job = backgroundScope.launch { r.controller.speakOnce("Hello there.", messageId = "reply") }
         runCurrent()
         assertEquals(VoicePhase.speaking, r.state.phase)
+        assertEquals("reply", r.state.replayingMessageId)
         tts.finishSentence()
         runCurrent()
         assertTrue(job.isCompleted)
         assertEquals(listOf("Hello there."), tts.spoken)
         assertEquals(VoicePhase.idle, r.state.phase)
+        assertNull(r.state.replayingMessageId)
     }
 
     @Test
