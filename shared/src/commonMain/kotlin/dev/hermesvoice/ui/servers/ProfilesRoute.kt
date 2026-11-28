@@ -25,7 +25,7 @@ import dev.hermesvoice.ui.theme.AppColors
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private data class ProfileEditor(val profile: HermesProfile?, val selectAfterSave: Boolean = false)
+private data class ProfileEditor(val profile: HermesProfile?)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,10 +102,6 @@ internal fun ProfilesRoute(
         }
         if (target.route == activeRoute) {
             done()
-            return
-        }
-        if (target.route.isNotEmpty() && !target.hasApiKey) {
-            editor = ProfileEditor(target, selectAfterSave = true)
             return
         }
         val voiceActive = graph.voice.state.value.active
@@ -232,12 +228,6 @@ internal fun ProfilesRoute(
             loadKey = { editing.profile?.let { controller.storedProfileKey(server.id, it.route) } },
             onSave = { route, name, key -> controller.saveProfile(server.id, route, name, key) },
             onDismiss = { editor = null },
-            onSaved = {
-                editor = null
-                if (editing.selectAfterSave) {
-                    controller.list.value.byId(server.id)?.profile(editing.profile?.route.orEmpty())?.let { select(it) }
-                }
-            },
         )
     }
     dashboardPrompt?.let { prompt ->
