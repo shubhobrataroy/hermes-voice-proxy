@@ -46,12 +46,23 @@ data object ModelsKey : NavKey
 @Serializable
 data object SettingsKey : NavKey
 
-/** "How Hermes sounds": the voice picker, full screen above Settings or Models. */
+/** The Servers screen, full screen above the screen it was opened from. */
+@Serializable
+data object ServersKey : NavKey
+
+/** "How Hermes sounds", full screen above the screen it was opened from. */
 @Serializable
 data object VoicePickerKey : NavKey
 
+/**
+ * Connect opened from Servers. [serverId] edits that saved server; without it a new one is
+ * added, prefilled with [url] and [name] when it was found on the network.
+ */
+@Serializable
+data class ServerEditKey(val serverId: String? = null, val url: String? = null, val name: String? = null) : NavKey
+
 /** The steps of "Find the right model". */
-enum class FinderStep { device, use, results, compare }
+enum class FinderStep { device, use, voice, results, compare }
 
 /**
  * One step of "Find the right model", shown full screen above the Models tab. [compareId] is
@@ -84,10 +95,20 @@ private val navConfig = SavedStateConfiguration {
             subclass(ModelsKey::class)
             subclass(SettingsKey::class)
             subclass(FinderKey::class)
+            subclass(ServersKey::class)
+            subclass(ServerEditKey::class)
             subclass(VoicePickerKey::class)
         }
     }
 }
+
+/** What the Servers screen can ask the navigation to do. */
+class ServersNavigator(
+    /** Back to the screen Servers was opened from. */
+    val back: () -> Unit,
+    /** Opens Connect for a saved server or a new one; saving returns to Servers. */
+    val edit: (ServerEditKey) -> Unit,
+)
 
 /** What a screen shown by [AppNav] can ask the navigation to do. */
 class AppNavigator(
@@ -98,19 +119,11 @@ class AppNavigator(
     val openModels: () -> Unit,
     /** Starts "Find the right model" above the Models tab. */
     val openFinder: () -> Unit = {},
-    /** Opens the voice picker above the current tab; back returns to it. */
+    /** Opens Servers on top of the current screen; back returns to it. */
+    val openServers: () -> Unit = {},
+    /** Opens "How Hermes sounds" on top of the current screen; back returns to it. */
     val openVoicePicker: () -> Unit = {},
     val openSettings: () -> Unit = {},
-)
-
-/** What the voice picker can ask the navigation to do. */
-class VoicePickerNavigator(
-    /** Back to the tab it was opened from. */
-    val back: () -> Unit,
-    /** Leaves the picker for the Models tab (to download a voice). */
-    val openModels: () -> Unit,
-    /** Leaves the picker for Settings (to change who does the talking). */
-    val openSettings: () -> Unit,
 )
 
 /** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
@@ -129,11 +142,12 @@ val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) 
  *
  * Screens come in as slots. [connect] reports a successful connect through its first callback
  * and a tap on "Choose models" through its second. [settings] gets "change server" (opens
- * Connect on top, back returns to Settings) and "open the Models tab". [finder] draws one step
+ * Servers on top, back returns to Settings) and "open the Models tab". [servers] and
+ * [serverEditor] are full screen with no bottom bar; saving in the editor returns to Servers.
+ * [voicePicker] ("How Hermes sounds") is full screen too, opened from Settings or Models; its
+ * second callback opens the Settings tab for the route choice. [finder] draws one step
  * of "Find the right model"; its steps have no bottom bar and sit above the Models tab, so
- * leaving the journey lands there. [voicePicker] draws "How Hermes sounds", opened with
- * [AppNavigator.openVoicePicker] from Settings or Models; it has no bottom bar either and
- * back returns to the tab below it.
+ * leaving the journey lands there.
  */
 @Composable
 fun AppNav(
@@ -145,7 +159,9 @@ fun AppNav(
     settings: @Composable (onChangeServer: () -> Unit, onOpenModels: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     finder: @Composable (key: FinderKey, navigator: FinderNavigator) -> Unit = { _, _ -> },
-    voicePicker: @Composable (navigator: VoicePickerNavigator) -> Unit = {},
+    servers: @Composable (navigator: ServersNavigator) -> Unit = {},
+    serverEditor: @Composable (key: ServerEditKey, done: () -> Unit) -> Unit = { _, _ -> },
+    voicePicker: @Composable (back: () -> Unit, openSettings: () -> Unit) -> Unit = { _, _ -> },
 ) {
     val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
     val tabState = rememberSaveableStateHolder()
@@ -195,6 +211,19 @@ fun AppNav(
         }
     }
 
+    /** A screen with no bottom bar, inside the safe area. */
+    @Composable
+    fun FullScreen(content: @Composable () -> Unit) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding()
+                .windowInsetsPadding(WindowInsets.safeDrawing),
+        ) {
+            content()
+        }
+    }
+
     fun leaveFinder() {
         while (backStack.lastOrNull() is FinderKey) backStack.removeLastOrNull()
         if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
@@ -216,16 +245,22 @@ fun AppNav(
         )
     }
 
-    fun leavePicker(then: NavKey) {
-        while (backStack.lastOrNull() == VoicePickerKey) backStack.removeLastOrNull()
-        selectTab(then)
+    fun openServers() {
+        if (backStack.lastOrNull() != ServersKey) backStack.add(ServersKey)
     }
 
-    val pickerNavigator = remember(backStack) {
-        VoicePickerNavigator(
+    fun openVoicePicker() {
+        if (backStack.lastOrNull() != VoicePickerKey) backStack.add(VoicePickerKey)
+    }
+
+    fun leaveVoicePicker() {
+        if (backStack.lastOrNull() == VoicePickerKey && backStack.size > 1) backStack.removeLastOrNull()
+    }
+
+    val serversNavigator = remember(backStack) {
+        ServersNavigator(
             back = { if (backStack.size > 1) backStack.removeLastOrNull() },
-            openModels = { leavePicker(ModelsKey) },
-            openSettings = { leavePicker(SettingsKey) },
+            edit = { key -> backStack.add(key) },
         )
     }
 
@@ -239,9 +274,8 @@ fun AppNav(
                 if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
                 backStack.add(FinderKey(FinderStep.device))
             },
-            openVoicePicker = {
-                if (backStack.lastOrNull() != VoicePickerKey) backStack.add(VoicePickerKey)
-            },
+            openServers = ::openServers,
+            openVoicePicker = ::openVoicePicker,
             openSettings = { selectTab(SettingsKey) },
         )
     }
@@ -260,27 +294,30 @@ fun AppNav(
             entry<ChatKey> { Tab(ChatKey, chat) }
             entry<ModelsKey> { Tab(ModelsKey, models) }
             entry<FinderKey> { key ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .imePadding()
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
-                ) {
-                    finder(key, finderNavigator)
-                }
-            }
-            entry<VoicePickerKey> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing),
-                ) {
-                    voicePicker(pickerNavigator)
-                }
+                FullScreen { finder(key, finderNavigator) }
             }
             entry<SettingsKey> {
                 Tab(SettingsKey) {
-                    settings({ backStack.add(ConnectKey) }, { selectTab(ModelsKey) })
+                    settings({ openServers() }, { selectTab(ModelsKey) })
+                }
+            }
+            entry<ServersKey> {
+                FullScreen { servers(serversNavigator) }
+            }
+            entry<VoicePickerKey> {
+                FullScreen {
+                    voicePicker(::leaveVoicePicker) {
+                        leaveVoicePicker()
+                        selectTab(SettingsKey)
+                    }
+                }
+            }
+            entry<ServerEditKey> { key ->
+                FullScreen {
+                    serverEditor(key) {
+                        // Back to Servers, below the form.
+                        if (backStack.lastOrNull() is ServerEditKey) backStack.removeLastOrNull()
+                    }
                 }
             }
         },

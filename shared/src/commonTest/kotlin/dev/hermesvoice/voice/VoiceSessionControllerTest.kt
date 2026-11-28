@@ -1,12 +1,15 @@
 package dev.hermesvoice.voice
 
+import dev.hermesvoice.chat.MessageOrigin
 import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.gateway.GatewayContext
 import dev.hermesvoice.hermes.HermesHttpError
 import dev.hermesvoice.hermes.HermesTimeout
 import dev.hermesvoice.hermes.HermesUnauthorized
 import dev.hermesvoice.hermes.HermesUnreachable
 import dev.hermesvoice.models.ModelIds
 import dev.hermesvoice.models.ModelPhase
+import dev.hermesvoice.models.ModelRuntime
 import dev.hermesvoice.models.ModelStatus
 import dev.hermesvoice.models.defaultModelCatalog
 import dev.hermesvoice.settings.AppSettings
@@ -15,16 +18,16 @@ import dev.hermesvoice.settings.VoiceRoutePreference
 import dev.hermesvoice.testing.FakeConversation
 import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.FakeModelManager
-import dev.hermesvoice.testing.FakeTts
 import dev.hermesvoice.testing.FakePlatformServices
+import dev.hermesvoice.testing.FakePlayer
+import dev.hermesvoice.testing.FakeTts
 import dev.hermesvoice.testing.MemoryApiKeyStore
 import dev.hermesvoice.testing.MemorySettingsStore
 import dev.hermesvoice.testing.ScriptedStt
 import dev.hermesvoice.testing.nativeVoiceCaps
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
+import dev.hermesvoice.voice.engines.SherpaBackend
+import dev.hermesvoice.voice.engines.SynthesizedAudio
+import dev.hermesvoice.voice.engines.UnsupportedSherpaBackend
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -34,15 +37,20 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 
 private class ControllerRig(
     test: TestScope,
     initial: AppSettings = AppSettings(),
     installed: List<String> = emptyList(),
     micPermission: Boolean = true,
+    sherpa: SherpaBackend = UnsupportedSherpaBackend,
 ) {
     val stt = ScriptedStt()
-    val platform = FakePlatformServices(systemSpeechToText = stt, micPermission = micPermission)
+    val platform = FakePlatformServices(systemSpeechToText = stt, micPermission = micPermission, sherpa = sherpa)
     val manager = FakeModelManager(
         defaultModelCatalog,
         initial = installed.associateWith { ModelStatus(phase = ModelPhase.installed) },
@@ -62,6 +70,7 @@ private class ControllerRig(
         requestMicPermission = platform::requestMicPermission,
         scope = test.backgroundScope,
         timeSource = test.testScheduler.timeSource,
+        platformName = "Android",
     )
     val state: VoiceSessionState get() = controller.state.value
 }
@@ -257,6 +266,53 @@ class VoiceSessionControllerTest {
         assertFalse(r.state.muted)
     }
 
+    /** Like the sherpa backend: one voice at a time, replaced by every load. */
+    private class OneVoiceBackend : SherpaBackend by UnsupportedSherpaBackend {
+        private var loaded = ""
+        val spokenWith = mutableListOf<String>()
+
+        override suspend fun loadTts(runtime: ModelRuntime, dir: String, params: Map<String, Any>) {
+            loaded = dir
+        }
+
+        override suspend fun synthesize(text: String, speed: Double): SynthesizedAudio {
+            spokenWith.add(loaded)
+            return SynthesizedAudio(FloatArray(100), 22050)
+        }
+    }
+
+    @Test
+    fun theVoiceInUseIsLoadedAgainAfterAnotherVoiceWasPreviewed() = runTest {
+        val backend = OneVoiceBackend()
+        val r = ControllerRig(
+            this,
+            initial = AppSettings(ttsModelId = ModelIds.piperLessac),
+            installed = listOf(ModelIds.piperLessac, ModelIds.kokoro),
+            sherpa = backend,
+        )
+        for (id in listOf(ModelIds.piperLessac, ModelIds.kokoro, ModelIds.piperLessac)) {
+            r.controller.preview.play(VoicePick(id))
+            runCurrent()
+            (r.platform.pcmPlayer as FakePlayer).finish()
+            runCurrent()
+        }
+        assertEquals(
+            listOf(ModelIds.piperLessac, ModelIds.kokoro, ModelIds.piperLessac).map { "/fake/$it" },
+            backend.spokenWith,
+        )
+    }
+
+    @Test
+    fun noPreviewStartsWhileASessionRuns() = runTest {
+        val r = ControllerRig(this)
+        r.controller.talkPressed()
+        runCurrent()
+        r.controller.preview.play(VoicePick(null))
+        runCurrent()
+        assertNull(r.controller.preview.state.value.playing)
+        assertTrue((r.platform.systemTextToSpeech as FakeTts).spoken.isEmpty())
+    }
+
     @Test
     fun speakOnceSpeaksThroughTheSystemVoiceAndEndsIdle() = runTest {
         val r = ControllerRig(this)
@@ -269,6 +325,38 @@ class VoiceSessionControllerTest {
         assertTrue(job.isCompleted)
         assertEquals(listOf("Hello there."), tts.spoken)
         assertEquals(VoicePhase.idle, r.state.phase)
+    }
+
+    @Test
+    fun gatewayContextDescribesTheEnginesAndSwitchesInUse() = runTest {
+        val r = ControllerRig(
+            this,
+            initial = AppSettings(spokenLanguage = "bn-BD", handsFree = false),
+            installed = listOf(ModelIds.gemmaE2b),
+        )
+        val ctx = r.controller.gatewayContext(MessageOrigin.spoken)
+        assertEquals("Android", ctx.platform)
+        val input = ctx.input as GatewayContext.Input.Spoken
+        assertEquals(r.stt.id, input.recognizerId)
+        assertEquals("bn-BD", input.language)
+        val output = ctx.output as GatewayContext.Output.Spoken
+        assertNotNull(output.rewriter)
+        assertTrue(output.narration)
+        assertFalse(output.handsFree)
+
+        r.settings.update { it.copy(rewriteReplies = false, narrateThinking = false) }
+        val off = r.controller.gatewayContext(MessageOrigin.spoken).output as GatewayContext.Output.Spoken
+        assertNull(off.rewriter)
+        assertFalse(off.narration)
+
+        val typed = r.controller.gatewayContext(MessageOrigin.typed)
+        assertEquals(GatewayContext.Input.Typed, typed.input)
+        assertEquals(GatewayContext.Output.Screen, typed.output)
+
+        val choice = r.controller.gatewayContext(MessageOrigin.choice)
+        assertEquals("choice", choice.metadata()["input_mode"])
+        assertEquals(GatewayContext.Output.Screen, choice.output)
+        assertTrue("tapped a choice" in choice.systemNote())
     }
 
     @Test

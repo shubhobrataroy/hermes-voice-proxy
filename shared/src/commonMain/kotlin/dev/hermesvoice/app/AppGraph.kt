@@ -4,6 +4,8 @@ import dev.hermesvoice.chat.ConversationController
 import dev.hermesvoice.chat.ConversationState
 import dev.hermesvoice.chat.PrefsConversationStore
 import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.connection.ServerProbe
+import dev.hermesvoice.connection.ServerTester
 import dev.hermesvoice.hermes.HermesApi
 import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesEndpoint
@@ -11,6 +13,9 @@ import dev.hermesvoice.hermes.hermesApiFactory
 import dev.hermesvoice.models.FileModelManager
 import dev.hermesvoice.models.ModelManager
 import dev.hermesvoice.platform.PlatformServices
+import dev.hermesvoice.servers.PrefsServerStore
+import dev.hermesvoice.servers.ServerRepository
+import dev.hermesvoice.servers.ServersController
 import dev.hermesvoice.settings.PrefsSettingsStore
 import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.voice.VoiceEngines
@@ -18,6 +23,7 @@ import dev.hermesvoice.voice.VoiceSessionController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,6 +45,10 @@ class AppGraph internal constructor(
     val models: ModelManager,
     val engines: VoiceEngines,
     val voice: VoiceSessionController,
+    /** Saved servers, their health and switching between them. */
+    val servers: ServersController,
+    /** Tests an address for the Connect form opened from Servers, without connecting. */
+    val serverTester: ServerTester,
     /** True when a server was saved by an earlier run, so the app opens on Voice. */
     val startConnected: Boolean,
 )
@@ -55,21 +65,27 @@ class AppGraphLoader(private val platform: PlatformServices) {
     private suspend fun build(): AppGraph {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+        platform.prepare()
         val settingsStore = PrefsSettingsStore(platform.settings)
-        val conversationStore = PrefsConversationStore(platform.settings)
+        val conversationStore = platform.conversationStore
         val initialSettings = settingsStore.load()
         val initialConversation = conversationStore.load() ?: ConversationState()
 
         val settings = SettingsController(initialSettings, settingsStore)
         val apiFactory = hermesApiFactory(platform::httpClient)
-        val connection = ConnectionController(settings, platform.apiKeyStore, apiFactory)
+        val probe = ServerProbe(apiFactory)
+        val connection = ConnectionController(settings, platform.apiKeyStore, probe)
         val activeApi = ActiveApi(connection, apiFactory)
 
+        // The voice controller is built below; the conversation asks it what
+        // the app does with each turn so Hermes can be told (GatewayContext).
+        lateinit var voice: VoiceSessionController
         val conversation = ConversationController(
             initial = initialConversation,
             api = activeApi::current,
             store = conversationStore,
             scope = scope,
+            gatewayContext = { origin -> voice.gatewayContext(origin) },
         )
 
         val models = FileModelManager(
@@ -83,7 +99,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
         models.init()
 
         val engines = VoiceEngines(platform, models, scope)
-        val voice = VoiceSessionController(
+        voice = VoiceSessionController(
             settings = settings,
             connection = connection,
             api = activeApi::current,
@@ -94,12 +110,27 @@ class AppGraphLoader(private val platform: PlatformServices) {
             requestMicPermission = platform::requestMicPermission,
             scope = scope,
             log = { println("HermesVoice: $it") },
+            platformName = platform.platformName,
         )
 
-        // Reconnect to the saved server in the background; the UI shows "Connecting…" until
+        val serverRepository = ServerRepository(PrefsServerStore(platform.settings), platform.serverKeyStore)
+        // The first run after the update moves the one saved server into the list.
+        serverRepository.load(initialSettings.serverUrl) { platform.apiKeyStore.read() }
+        val servers = ServersController(
+            repository = serverRepository,
+            connection = connection,
+            probe = probe,
+            discovery = platform.serverDiscovery,
+            busy = combine(voice.state, conversation.state) { v, c -> v.active || c.busy },
+            turnFailures = conversation.failures,
+            scope = scope,
+        )
+        servers.start()
+
+        // Reconnect to the server in use in the background; the UI shows "Connecting…" until
         // this settles.
-        val hasServer = !initialSettings.serverUrl.isNullOrEmpty()
-        if (hasServer) scope.launch { connection.restore() }
+        val hasServer = serverRepository.state.value.active != null || !initialSettings.serverUrl.isNullOrEmpty()
+        if (hasServer) scope.launch { servers.restore() }
 
         return AppGraph(
             platform = platform,
@@ -110,6 +141,8 @@ class AppGraphLoader(private val platform: PlatformServices) {
             models = models,
             engines = engines,
             voice = voice,
+            servers = servers,
+            serverTester = ServerTester(probe),
             startConnected = hasServer,
         )
     }

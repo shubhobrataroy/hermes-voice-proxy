@@ -1,5 +1,6 @@
 package dev.hermesvoice.ui.models
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -72,7 +73,7 @@ private class Harness(
     val store: MemorySettingsStore,
     val settings: SettingsController,
 ) {
-    var pickerOpens = 0
+    val spoken = mutableListOf<String>()
     val current: AppSettings get() = settings.state.value
 }
 
@@ -82,6 +83,9 @@ private fun ComposeUiTest.show(
     initial: Map<String, ModelStatus> = emptyMap(),
     initialSettings: AppSettings = AppSettings(),
     freeSpace: Long? = null,
+    lfm3VoiceReady: Boolean = false,
+    lfm3SpeedRtf: suspend () -> Double? = { null },
+    lfm3Benchmark: suspend () -> Map<String, Any?> = { error("not scripted") },
     recogniserTest: suspend (ModelSpec, String) -> String = { _, _ -> "" },
 ): Harness {
     val manager = FakeModelManager(catalog, initial)
@@ -96,7 +100,10 @@ private fun ComposeUiTest.show(
                     settings = settings,
                     freeSpace = { freeSpace },
                     recogniserTest = recogniserTest,
-                    onOpenVoicePicker = { harness.pickerOpens++ },
+                    speakPreview = { harness.spoken.add(it) },
+                    lfm3VoiceReady = { lfm3VoiceReady },
+                    lfm3SpeedRtf = lfm3SpeedRtf,
+                    lfm3Benchmark = lfm3Benchmark,
                 )
             }
         }
@@ -134,7 +141,9 @@ class ModelsScreenTest {
         show()
         onNodeWithText("How Hermes sounds").assertExists()
         onNodeWithText("How Hermes hears you").assertExists()
-        onNodeWithTag("voice-in-use-card").assertExists()
+        // The voice is chosen on "How Hermes sounds"; here it is shown, and voices are fetched.
+        onNodeWithTag("voice-in-use").assertExists()
+        onNodeWithTag("voice-downloads").assertExists()
         for (m in defaultModelCatalog) {
             assertTextCount(m.name, 1)
         }
@@ -144,8 +153,10 @@ class ModelsScreenTest {
     @Test
     fun downloadCallsTheManager() = runComposeUiTest {
         val h = show(catalog = small)
-        tap("model-download-tts-a")
+        tap("voice-get-tts-a")
         assertEquals(listOf("tts-a"), h.manager.downloads)
+        tap("model-download-stt-a")
+        assertEquals(listOf("tts-a", "stt-a"), h.manager.downloads)
     }
 
     @Test
@@ -208,42 +219,35 @@ class ModelsScreenTest {
     }
 
     @Test
-    fun useWritesTheRecogniserSettingAndShowsInUse() = runComposeUiTest {
-        val h = show(
-            catalog = small,
-            initial = mapOf("stt-a" to done),
-        )
-        assertTextCount("In use", 1) // the built-in recogniser row
-        tap("model-use-stt-a")
-        assertEquals("stt-a", h.current.sttModelId)
-        assertEquals("stt-a", h.store.saved.sttModelId)
-        assertTagGone("model-use-stt-a")
-        // The built-in row no longer says In use; the card does.
-        assertTextCount("In use", 1)
+    fun voiceInUseCardNamesTheVoiceAndOpensTheChooser() = runComposeUiTest {
+        var opened = 0
+        val manager = FakeModelManager(small, mapOf("tts-a" to done))
+        val settings = SettingsController(AppSettings(ttsModelId = "tts-a"), MemorySettingsStore(AppSettings()))
+        setContent {
+            AppTheme {
+                Box(Modifier.size(360.dp, 640.dp)) {
+                    ModelsScreen(
+                        manager = manager,
+                        settings = settings,
+                        freeSpace = { null },
+                        recogniserTest = { _, _ -> "" },
+                        onOpenVoice = { opened++ },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertHas("voice-in-use", "Voice A")
+        assertHas("voice-in-use", "In use · on this phone")
+        tap("voice-in-use")
+        assertEquals(1, opened)
     }
 
     @Test
-    fun voicesAreChosenInThePickerNotHere() = runComposeUiTest {
-        val h = show(
-            catalog = small,
-            initialSettings = AppSettings(ttsModelId = "tts-a"),
-            initial = mapOf("tts-a" to done),
-        )
-        // One summary card names the voice in use and opens the picker.
-        assertTextCount("Voice A", 2) // the summary card and the downloads row
-        assertTextCount("In use · on this phone", 1)
-        assertTagGone("model-use-tts-a")
-        assertTagGone("builtin-tts")
-        assertTextCount("English · 21 MB · downloaded", 1)
-        tap("voice-in-use-card")
-        assertEquals(1, h.pickerOpens)
-    }
-
-    @Test
-    fun summaryCardNamesThePhoneVoiceWhenTheChosenOneIsNotInstalled() = runComposeUiTest {
+    fun withNoDownloadedVoiceThePhoneVoiceIsInUse() = runComposeUiTest {
         show(catalog = small, initialSettings = AppSettings(ttsModelId = "tts-a"))
-        assertTextCount("Phone voice", 1)
-        assertTextCount("Voice A", 1)
+        assertHas("voice-in-use", "Phone voice")
+        assertHas("voice-download-tts-a", "English · 21 MB")
     }
 
     @Test
@@ -253,7 +257,7 @@ class ModelsScreenTest {
             initialSettings = AppSettings(ttsModelId = "tts-a"),
             initial = mapOf("tts-a" to done),
         )
-        tap("model-delete-tts-a")
+        tap("voice-delete-tts-a")
         assertTrue(h.manager.deletes.isEmpty())
         onNodeWithTag("confirm-action").performClick()
         waitForIdle()
@@ -287,7 +291,7 @@ class ModelsScreenTest {
     }
 
     @Test
-    fun builtInRecogniserRowClearsTheSetting() = runComposeUiTest {
+    fun builtInRowsClearTheSetting() = runComposeUiTest {
         val h = show(
             catalog = small,
             initialSettings = AppSettings(ttsModelId = "tts-a", sttModelId = "stt-a"),
@@ -339,8 +343,6 @@ class ModelsScreenTest {
             onAllNodesWithText("Download 3.2 GB, plus about 5.2 GB written on first use.")
                 .fetchSemanticsNodes().isNotEmpty(),
         )
-        // Recommended now sits on Piper in the voice picker.
-        assertTextCount("Recommended", 0)
     }
 
     @Test
@@ -371,6 +373,72 @@ class ModelsScreenTest {
         tap("lfm3-omni-use-both")
         assertEquals(base, h.current.sttModelId)
         assertEquals(voice, h.current.ttsModelId)
+    }
+
+    @Test
+    fun voiceEntrySaysWhatItNeedsWhenTheBaseIsMissing() = runComposeUiTest {
+        val h = show(initial = mapOf(voice to done))
+        val reason = "Needs LFM3 Omni 2B, which is not downloaded."
+        onNodeWithText(reason).performScrollTo().assertExists()
+        // Downloaded, so the row offers Delete; the voice is chosen elsewhere.
+        onNodeWithTag("voice-delete-$voice").performScrollTo().assertExists()
+        assertNull(h.current.ttsModelId)
+    }
+
+    private fun ComposeUiTest.speed(rtf: Double?) = show(
+        initial = mapOf(base to done, voice to done),
+        lfm3VoiceReady = true,
+        lfm3SpeedRtf = { rtf },
+    )
+
+    @Test
+    fun speedLineNotMeasured() = runComposeUiTest {
+        speed(null)
+        assertTextCount("Speed on this phone has not been measured yet. Tap Test.", 1)
+    }
+
+    @Test
+    fun speedLineKeepsUp() = runComposeUiTest {
+        speed(0.8)
+        assertTextCount(
+            "On this phone: 0.80 s of work per second of speech. Keeps up with real time.",
+            1,
+        )
+    }
+
+    @Test
+    fun speedLineSlowerThanRealTime() = runComposeUiTest {
+        speed(1.42)
+        onNodeWithTag("lfm3-speed").performScrollTo()
+        val text = onNodeWithTag("lfm3-speed").fetchSemanticsNode().config[SemanticsProperties.Text]
+            .joinToString("") { it.text }
+        assertTrue("1.42 s of work per second" in text)
+        assertTrue("slower than real time" in text)
+        assertTrue("Piper is the recommended" in text)
+    }
+
+    @Test
+    fun testRunsTheBenchmarkAndShowsTheResult() = runComposeUiTest {
+        val gate = CompletableDeferred<Map<String, Any?>>()
+        show(
+            initial = mapOf(base to done, voice to done),
+            lfm3VoiceReady = true,
+            lfm3Benchmark = { gate.await() },
+        )
+        tap("model-test-$voice")
+        assertTextCount("Testing…", 1)
+        gate.complete(
+            mapOf(
+                "gpu16" to mapOf("rtf" to 1.42),
+                "cpu" to mapOf("error" to "no delegate"),
+                "chosen" to "gpu16",
+            ),
+        )
+        waitForIdle()
+        onNodeWithTag("lfm3-benchmark-result").performScrollTo().assertTextEquals(
+            "Depth decoder on GPU: 1.42 s per second of speech.\n" +
+                "CPU: could not run (no delegate).\nUsing GPU.",
+        )
     }
 
     // ------------------------------------------------- recogniser test dialog
@@ -411,4 +479,15 @@ class ModelsScreenTest {
         tap("model-test-stt-a")
         onNodeWithTag("recogniser-test-result").assertTextEquals("The test failed: no mic")
     }
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.assertHas(tag: String, text: String) {
+    // The node's own text, or any child's: cards are not merged, rows that are buttons are.
+    val has = androidx.compose.ui.test.hasText(text, substring = true)
+    val found = onAllNodes(
+        androidx.compose.ui.test.hasTestTag(tag) and (has or androidx.compose.ui.test.hasAnyDescendant(has)),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes()
+    kotlin.test.assertTrue(found.isNotEmpty(), "'$tag' should contain '$text'")
 }

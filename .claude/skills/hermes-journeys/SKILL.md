@@ -16,6 +16,7 @@ Before running one, read `.claude/skills/android-cli/references/journeys.md` and
 | `journeys/connect.xml` | First run: enter server, test connection, start | Fresh install of the side-by-side build, a reachable Hermes |
 | `journeys/tabs.xml` | Bottom bar: every tab opens its screen, back goes home | Connected app |
 | `journeys/typed-chat.xml` | Typed message, streamed reply, new conversation | Connected app, Hermes that answers |
+| `journeys/a2ui-choices.xml` | Tap a time choice, receive its follow-up, view a display-only card | Connected app, synthetic A2UI replies described in the journey |
 | `journeys/models.xml` | Models tab lists voices and recognisers with sizes; free space shown | Connected app |
 | `journeys/settings.xml` | Voice route options, spoken language sheet | Connected app |
 

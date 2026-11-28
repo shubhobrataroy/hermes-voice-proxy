@@ -147,28 +147,40 @@ object AppIcons {
     fun speaker(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("speaker", strokeWidth, "M4 9v6h4l5 4V5L8 9z", "M16.5 9a4 4 0 0 1 0 6")
 
+    /** A speaker with two waves: speaking out loud, as drawn in the voice route. */
+    fun speakerLoud(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("speakerLoud", strokeWidth, "M4 9v6h4l5 4V5L8 9z", "M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11")
+
     /** Two stacked rack units: the Hermes server. */
     fun server(strokeWidth: Float = AppIconStroke.regular): ImageVector =
-        icon(
-            "server",
-            strokeWidth,
-            "M6 4h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
-            "M6 13h12a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z",
-            "M8 7.5h.01M8 16.5h.01",
-        )
-
-    /** Crossing arrows: the route is picked automatically. */
-    fun route(strokeWidth: Float = AppIconStroke.regular): ImageVector =
-        icon(
-            "route",
-            strokeWidth,
-            "M4 7h4l8 10h4M4 17h4l2.5-3M13.5 10L16 7h4",
-            "M18 5l2 2-2 2M18 15l2 2-2 2",
-        )
+        icon("server", strokeWidth, "M4 5h16v5H4zM4 14h16v5H4z", "M8 7.5h.01M8 16.5h.01")
 
     /** A stopwatch: timing a test. */
     fun timer(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("timer", strokeWidth, "M20 13a8 8 0 1 1-16 0a8 8 0 1 1 16 0z", "M12 9v4l2 2M10 2h4")
+
+    /** Two curved arrows: check again. */
+    fun refresh(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("refresh", strokeWidth, "M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4")
+
+    /** A padlock: needs an API key. */
+    fun lock(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("lock", strokeWidth, "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z")
+
+    /** Three dots in a column: more options. Drawn filled. */
+    fun moreVertical(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon(
+            "moreVertical",
+            strokeWidth,
+            "M13.8 5a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
+            "M13.8 12a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
+            "M13.8 19a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
+            filled = true,
+        )
+
+    /** Wi-Fi arcs: found on this network. */
+    fun wifi(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("wifi", strokeWidth, "M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01")
 
     fun send(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("send", strokeWidth, "M21 3L10 14", "M21 3l-7 18-4-7-7-4z")

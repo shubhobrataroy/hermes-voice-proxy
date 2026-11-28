@@ -44,7 +44,7 @@ import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
 
 /** Number of question steps in the journey; the results are the last. */
-internal const val FINDER_STEPS = 3
+internal const val FINDER_STEPS = 4
 
 /**
  * The frame of every "Find the right model" step: a back button, the step name with a bar of

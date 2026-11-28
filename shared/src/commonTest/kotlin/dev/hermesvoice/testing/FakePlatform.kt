@@ -4,6 +4,8 @@ import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.Settings
 import dev.hermesvoice.platform.ArchiveExtractor
 import dev.hermesvoice.platform.PlatformServices
+import dev.hermesvoice.servers.InMemoryServerKeyStore
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -45,6 +47,7 @@ class FakePlatformServices(
 ) : PlatformServices {
     override val settings: Settings = MapSettings()
     override val apiKeyStore: ApiKeyStore = MemoryApiKeyStore()
+    override val serverKeyStore: ServerKeyStore = InMemoryServerKeyStore()
     override val fileSystem: FileSystem = FakeFileSystem()
     override val modelsRoot: Path = "/models".toPath()
     override val archiveExtractor: ArchiveExtractor = FakeArchiveExtractor(fileSystem)

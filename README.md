@@ -8,6 +8,7 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 
 - **Connect** – enter server URL and API key, probe `/health`, `/v1/models` (auth) and `/v1/capabilities`; the URL is kept in preferences, the key in the platform keystore.
 - **Chat** – streamed `POST /v1/chat/completions` (SSE, keepalives, `X-Hermes-Session-Id` continuity, cancel, long waits), history kept on the phone.
+- **Reply cards** – Hermes can show information as a card or offer choices you tap to continue the current chat. Voice reads the accompanying prose. See [A2UI reply format](#a2ui-reply-format).
 - **Voice** – listen → think → speak loop, spoken sentence by sentence, tap-to-interrupt, hands-free re-listen.
 - **Listening** – `PhraseSegmenter` tells speech from noise with an adaptive noise floor and closes a phrase after 700 ms of quiet. A turn rule in `PcmSpeechToText` ends a turn only after 1.4 s of quiet following real words, so clicks, coughs and hum never become a turn. This applies to downloaded recognisers; the phone's built-in recogniser does its own end-of-speech detection.
 - **While Hermes works** – short spoken holding lines, and a live view of the agent's tool activity on the Voice screen, driven by real `hermes.tool.progress` stream events with timed fallback lines (`ThinkingNarrator`). Switch them off in Settings.
@@ -15,8 +16,37 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 - **Languages the voice cannot read** – every voice says which languages it reads. A reply in another language is translated by the companion model into one the voice speaks; failing that, the sentence is handed to the phone's own voice in the right language; failing that, the app says the reply is on the screen instead of reading noise (`SpokenText`, `LanguageRoutingTextToSpeech`).
 - **Models** – downloads resume, files are checked against SHA-256, archives are unpacked, and a download can be paused or deleted. You choose the active voice and recogniser there. Model state survives a restart.
 - **Find the right model** – from the Models tab, three short steps (this phone, how you'll use it, your matches) suggest the listening model that fits: the phone's memory, chip and free space are read on the device, and the answers on speed, space, offline, uses, languages and question depth rank Gemma 4 E2B, LFM3 Omni and Moonshine Tiny, each with its reasons or what rules it out. A compare view times a sample recording on the downloaded models, and choosing one downloads it and makes it the active recogniser (`models/finder/`, `ui/finder/`).
+- **Gateway context** – every chat request tells Hermes what the app is doing for that turn: whether the message was typed or spoken (and by which recogniser, in which language), whether the reply will be shown or spoken (which voice, which languages it reads, whether the companion model rewrites it, whether tool events are narrated, whether hands-free listens again), and how to word the reply for that. It goes as a `system` message Hermes reads and as flat strings in the request's `metadata` object (`GatewayContext`, diagram in `docs/gateway-context.png`).
 - **Settings** – voice route (Automatic / Always on-device / Always Hermes), hands-free, keep-awake, spoken language, and the thinking narration switch.
 - **Phone tools** – on Android, Hermes can set alarms and reminders on the phone through a small MCP server in the app (see "Phone tools for Hermes").
+
+## A2UI reply format
+
+The app advertises two A2UI v1.0 catalog IDs in its gateway system message and `metadata.reply_catalogs`. A Hermes model or adapter can produce a card through the existing streaming chat endpoint by writing a complete spoken answer followed by one `a2ui` fenced block. Each line in the block is a JSON message. A server that only sends prose works as before. Generation depends on the model following the request or an adapter supplying the envelopes.
+
+The display catalog (`https://hermesvoice.dev/a2ui/display/v1`) supports `Card` with a child ID, `Column` with child IDs, and `Text` with literal text. For example:
+
+````text
+Your next appointment is at two thirty tomorrow.
+```a2ui
+{"version":"1.0","createSurface":{"surfaceId":"appointment","catalogId":"https://hermesvoice.dev/a2ui/display/v1"}}
+{"version":"1.0","updateComponents":{"surfaceId":"appointment","components":[{"id":"root","component":"Card","child":"time"},{"id":"time","component":"Text","text":"Tomorrow · 2:30 PM"}]}}
+```
+````
+
+The choices catalog (`https://hermesvoice.dev/a2ui/choices/v1`) also accepts `Button` with a child label, a `select` event and string-valued context. Give each choice its own ID. A typical button declaration is:
+
+```json
+{"id":"afternoon","component":"Button","child":"afternoonLabel","action":{"event":{"name":"select","context":{"slot":"14:30"}}}}
+```
+
+Attach the component to the tree rooted at `root` and include a `Text` node for `afternoonLabel`. The app supports one surface per reply, with a `createSurface` followed by an `updateComponents` message. The limit is 32 KiB, 64 nodes and eight levels. An incomplete or unsupported block falls back to its accompanying prose. Chat history preserves completed cards and Play again speaks their prose.
+
+For interactive choices, the server supplies the usual `X-Hermes-Session-Id`. Tapping an eligible choice displays its label as a user turn and sends a serialized v1.0 `action` envelope in that turn's `content`, using the same session. Its fields identify the surface, source component, event, timestamp and choice context. A selection continues the conversation once. A stale or consumed choice remains readable in history.
+
+[See how reply text, cards and choice actions travel between Hermes, Chat and Voice.](docs/diagrams/a2ui-replies.md)
+
+The catalog IDs identify the app's supported subsets. The message definitions come from the [A2UI v1.0 specification](https://a2ui.org/specification/v1.0-a2ui/).
 
 ## Models (Android)
 
