@@ -230,6 +230,7 @@ private fun ChatTab(graph: AppGraph) {
             }
         },
     )
+    if (showProfiles) TabProfiles(graph, onDismiss = { showProfiles = false })
 }
 
 @Composable
