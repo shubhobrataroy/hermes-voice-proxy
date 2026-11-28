@@ -4,6 +4,7 @@ import dev.hermesvoice.models.finder.DeviceProfile
 
 import com.russhwolf.settings.PreferencesSettings
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.chat.PrefsConversationStore
 import dev.hermesvoice.servers.InMemoryServerKeyStore
 import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
@@ -23,6 +24,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttp
 import java.io.File
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.prefs.Preferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -37,6 +40,16 @@ import okio.Path.Companion.toPath
 class DesktopPlatformServices : PlatformServices {
     override val settings: Settings =
         PreferencesSettings(Preferences.userRoot().node("dev/hermesvoice"))
+
+    override fun conversationStore(key: String) = desktopConversationStore(
+        settings, File(System.getProperty("user.home"), ".hermesvoice/${conversationFileName(key)}").toPath(), key,
+    )
+
+    private fun conversationFileName(key: String): String {
+        if (key == PrefsConversationStore.KEY) return "conversation_v1.json"
+        val hash = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        return "conversation_${HexFormat.of().formatHex(hash)}.json"
+    }
 
     // Deliberately not written to disk: a development aid should not leave the key lying
     // around in plain text, so it is asked for again on each launch.

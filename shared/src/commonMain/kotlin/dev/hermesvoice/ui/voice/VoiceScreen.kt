@@ -120,6 +120,7 @@ fun VoiceScreen(
         )
         RouteCard(
             route = route,
+            phase = session.phase,
             modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp),
         )
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

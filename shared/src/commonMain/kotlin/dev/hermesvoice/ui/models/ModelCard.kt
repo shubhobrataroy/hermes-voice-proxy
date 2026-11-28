@@ -93,6 +93,16 @@ fun formatBytes(bytes: Long): String {
     return "$bytes B"
 }
 
+/** "55 of 132 MB" / "1.1 of 2.6 GB": how much of a download has arrived. */
+internal fun downloadAmounts(spec: ModelSpec, status: ModelStatus): String {
+    val total = if (status.totalBytes > 0) status.totalBytes else spec.downloadBytes
+    return if (total >= 1_000_000_000L) {
+        "${fixed(status.receivedBytes / 1e9, 1)} of ${formatBytes(total)}"
+    } else {
+        "${(status.receivedBytes / 1e6).roundToLong()} of ${formatBytes(total)}"
+    }
+}
+
 /** "Download 3.2 GB, plus about 5.2 GB written on first use." */
 internal fun storageLine(download: Long, working: Long): String =
     "Download ${formatBytes(download)}, plus about ${formatBytes(working)} written on first use."
@@ -316,12 +326,7 @@ internal fun ModelCard(
 ) {
     val id = spec.id
     val unavailable = spec.unavailableReason != null
-    val total = if (status.totalBytes > 0) status.totalBytes else spec.downloadBytes
-    val amounts = if (total >= 1_000_000_000L) {
-        "${fixed(status.receivedBytes / 1e9, 1)} of ${formatBytes(total)}"
-    } else {
-        "${(status.receivedBytes / 1e6).roundToLong()} of ${formatBytes(total)}"
-    }
+    val amounts = downloadAmounts(spec, status)
     val pct = "${(status.progress * 100).roundToLong()}%"
 
     var showProgress = false
@@ -616,7 +621,7 @@ internal fun Lfm3VoicePanel(
             else ->
                 "On this phone: ${fixed(rtf, 2)} s of work per second of speech, slower than " +
                     "real time. Each sentence is held back before it plays so it does not pause " +
-                    "in the middle; expect a wait before every sentence. Piper is the " +
+                    "in the middle; expect a wait before every sentence. Kokoro is the " +
                     "recommended voice on this phone."
         }
     }

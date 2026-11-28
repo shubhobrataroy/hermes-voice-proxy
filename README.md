@@ -9,6 +9,7 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 - **Connect** – enter server URL and API key, probe `/health`, `/v1/models` (auth) and `/v1/capabilities`; the URL is kept in preferences, the key in the platform keystore.
 - **Hermes profiles** – tap the profile pill in Voice or Chat to switch. Choose **Manage profiles**, or open **Profiles** on a saved server, to find profiles from its Hermes dashboard. The picker refreshes a configured dashboard when it opens. The details show the dashboard's model, skills and SOUL.md excerpt when available. The app asks for a named profile's API key the first time you select it. **Add profile** registers an existing route by name. Both tabs share the selection and restore each profile's local conversation and Hermes session after a restart. You can set a local voice, clear local chat, and confirm before ending a running voice turn. A standalone gateway on its own port can be saved as a separate server with its Default profile.
 - **Chat** – streamed `POST /v1/chat/completions` (SSE, keepalives, `X-Hermes-Session-Id` continuity, cancel, long waits), history kept on the phone.
+- **Reply cards** – Hermes can show information as a card or offer choices you tap to continue the current chat. Voice reads the accompanying prose. See [A2UI reply format](#a2ui-reply-format).
 - **Voice** – listen → think → speak loop, spoken sentence by sentence, tap-to-interrupt, hands-free re-listen.
 - **Listening** – `PhraseSegmenter` tells speech from noise with an adaptive noise floor and closes a phrase after 700 ms of quiet. A turn rule in `PcmSpeechToText` ends a turn only after 1.4 s of quiet following real words, so clicks, coughs and hum never become a turn. This applies to downloaded recognisers; the phone's built-in recogniser does its own end-of-speech detection.
 - **While Hermes works** – short spoken holding lines, and a live view of the agent's tool activity on the Voice screen, driven by real `hermes.tool.progress` stream events with timed fallback lines (`ThinkingNarrator`). Switch them off in Settings.
@@ -20,17 +21,57 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 - **Settings** – voice route (Automatic / Always on-device / Always Hermes), hands-free, keep-awake, spoken language, and the thinking narration switch.
 - **Phone tools** – on Android, Hermes can set alarms and reminders on the phone through a small MCP server in the app (see "Phone tools for Hermes").
 
+## A2UI reply format
+
+The app advertises two A2UI v1.0 catalog IDs in its gateway system message and `metadata.reply_catalogs`. A Hermes model or adapter can produce a card through the existing streaming chat endpoint by writing a complete spoken answer followed by one `a2ui` fenced block. Each line in the block is a JSON message. A server that only sends prose works as before. Generation depends on the model following the request or an adapter supplying the envelopes.
+
+The display catalog (`https://hermesvoice.dev/a2ui/display/v1`) supports `Card` with a child ID, `Column` with child IDs, and `Text` with literal text. For example:
+
+````text
+Your next appointment is at two thirty tomorrow.
+```a2ui
+{"version":"1.0","createSurface":{"surfaceId":"appointment","catalogId":"https://hermesvoice.dev/a2ui/display/v1"}}
+{"version":"1.0","updateComponents":{"surfaceId":"appointment","components":[{"id":"root","component":"Card","child":"time"},{"id":"time","component":"Text","text":"Tomorrow · 2:30 PM"}]}}
+```
+````
+
+The choices catalog (`https://hermesvoice.dev/a2ui/choices/v1`) also accepts `Button` with a child label, a `select` event and string-valued context. Give each choice its own ID. A typical button declaration is:
+
+```json
+{"id":"afternoon","component":"Button","child":"afternoonLabel","action":{"event":{"name":"select","context":{"slot":"14:30"}}}}
+```
+
+Attach the component to the tree rooted at `root` and include a `Text` node for `afternoonLabel`. The app supports one surface per reply, with a `createSurface` followed by an `updateComponents` message. The limit is 32 KiB, 64 nodes and eight levels. An incomplete or unsupported block falls back to its accompanying prose. Chat history preserves completed cards and Play again speaks their prose.
+
+For interactive choices, the server supplies the usual `X-Hermes-Session-Id`. Tapping an eligible choice displays its label as a user turn and sends a serialized v1.0 `action` envelope in that turn's `content`, using the same session. Its fields identify the surface, source component, event, timestamp and choice context. A selection continues the conversation once. A stale or consumed choice remains readable in history.
+
+[See how reply text, cards and choice actions travel between Hermes, Chat and Voice.](docs/diagrams/a2ui-replies.md)
+
+The catalog IDs identify the app's supported subsets. The message definitions come from the [A2UI v1.0 specification](https://a2ui.org/specification/v1.0-a2ui/).
+
 ## Models (Android)
 
 | Model | Kind | Size | Runtime |
 | --- | --- | --- | --- |
-| Piper · Lessac | Voice | 21 MB | sherpa-onnx |
 | Kokoro | Voice | 132 MB | sherpa-onnx |
 | Moonshine Tiny (English) | Recogniser | 124 MB | sherpa-onnx |
 | Gemma 4 E2B (multilingual, including Bangla) | Recogniser and voice companion | 2.6 GB | LiteRT-LM, one engine shared by both jobs (`GemmaEngine`); the transcription prompt comes from the Transcription SDK AAR in `androidApp/libs/` |
 | LFM3 Omni 2B | Speech in and out | 4.0 GB | LiteRT graphs (`shared/src/androidMain/.../lfm3/`) |
 
-The phone's built-in voice and recogniser remain as no-download fallbacks. Android 12 or newer (`minSdk` 31).
+The phone's built-in voice and recogniser remain as no-download fallbacks. Earlier builds also offered the Piper · Lessac voice; it was removed because its training data (Blizzard 2013 Lessac) is licensed for research only, and the app deletes its files on start. Android 12 or newer (`minSdk` 31).
+
+### Model and library licences
+
+The model files are not in this repository. The app downloads them at runtime, and each comes with its own terms, which are separate from this project's licence. Check them before any commercial use.
+
+| Component | Licence | Commercial use |
+| --- | --- | --- |
+| Gemma 4 E2B | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Yes. Google also publishes Gemma terms of use and a prohibited-use policy; check those too. |
+| LFM3 Omni 2B | [LFM Open License v1.0](https://huggingface.co/litert-community/LFM3-Omni-2B-LiteRT/blob/main/LICENSE) | Only for organisations under US$10M annual revenue. Redistribution must include the licence and keep its notices. |
+| Moonshine Tiny | [MIT](https://github.com/usefulsensors/moonshine/blob/main/LICENSE) | Yes |
+| Kokoro | [Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M) | Yes |
+| sherpa-onnx, LiteRT-LM | Apache 2.0 | Yes |
+| Transcription SDK AAR (`androidApp/libs/`) | Closed source, all rights reserved | Only in builds of this app; see `androidApp/libs/README.md` |
 
 ## Phone tools for Hermes (MCP)
 

@@ -5,7 +5,7 @@ description: Check, benchmark and debug Hermes Voice Proxy's primary on-device m
 
 # Gemma 4 E2B and LFM3 Omni on the phone
 
-These two are the owner's primary models. Verify a speech change with them **first** and report their results first; the phone's built-in recogniser/voice and the sherpa-onnx models (Piper, Kokoro, Moonshine) are fallbacks.
+These two are the owner's primary models. Verify a speech change with them **first** and report their results first; the phone's built-in recogniser/voice and the sherpa-onnx models (Kokoro, Moonshine) are fallbacks.
 
 Set the device and app up with the `hermes-run-on-android` skill. Use the **OnePlus 11** (`CPH2447`, 16 GB) — the emulator has no usable mic and is too slow for these models.
 

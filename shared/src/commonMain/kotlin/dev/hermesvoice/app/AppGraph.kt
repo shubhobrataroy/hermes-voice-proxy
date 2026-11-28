@@ -80,11 +80,10 @@ class AppGraphLoader(private val platform: PlatformServices) {
         val serverRepository = ServerRepository(serverStore, platform.serverKeyStore)
         serverRepository.load(initialSettings.serverUrl) { platform.apiKeyStore.read() }
         val initialServer = serverRepository.state.value.active
-        fun storeFor(id: String, baseUrl: String, route: String) = PrefsConversationStore(
-            platform.settings, PrefsConversationStore.scopedKey(id, baseUrl, route),
-        )
+        fun storeFor(id: String, baseUrl: String, route: String) =
+            platform.conversationStore(PrefsConversationStore.scopedKey(id, baseUrl, route))
         val conversationStore = initialServer?.let { storeFor(it.id, it.baseUrl, it.lastProfileRoute) }
-            ?: PrefsConversationStore(platform.settings, "conversation_unbound_v2")
+            ?: platform.conversationStore("conversation_unbound_v2")
         // Only a single identifiable legacy server can own the old unscoped thread.
         // The legacy record is retained even after import and never sent to other profiles.
         if (!platform.settings.getBoolean("conversation_v2_legacy_decided", false)) {
@@ -92,7 +91,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
                 serverRepository.state.value.servers.size == 1 && initialSettings.serverUrl == initialServer.baseUrl
             if (identifiable) {
                 if (conversationStore.load() == null) {
-                    PrefsConversationStore(platform.settings).load()?.let { conversationStore.save(it) }
+                    platform.conversationStore.load()?.let { conversationStore.save(it) }
                 }
                 platform.settings.putBoolean("conversation_v2_legacy_imported", true)
             }
@@ -100,7 +99,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
         }
         val initialConversation = conversationStore.load() ?: ConversationState()
         val legacyConversation = if (!platform.settings.getBoolean("conversation_v2_legacy_imported", false)) {
-            PrefsConversationStore(platform.settings).load()
+            platform.conversationStore.load()
         } else null
 
         val settings = SettingsController(initialSettings, settingsStore)
