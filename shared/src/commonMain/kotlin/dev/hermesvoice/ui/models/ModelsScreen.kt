@@ -63,6 +63,8 @@ import dev.hermesvoice.ui.theme.AppText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import dev.hermesvoice.voice.PHONE_VOICE_NAME
+import dev.hermesvoice.voice.effectiveVoiceId
 
 private const val PREVIEW_LINE = "Hello. This is how I will sound when I read replies to you."
 
@@ -133,9 +135,6 @@ fun ModelsScreen(
     fun installed(id: String?) = id != null && st(id).phase == ModelPhase.installed
 
     val free = freeSpace()?.takeIf { it < UNKNOWN_FREE_SPACE }
-    // A voice that reads another model's files speaks only when those are on the phone too.
-    val ttsBuiltIn = !installed(current.ttsModelId) ||
-        current.ttsModelId?.let { manager.spec(it) }?.requires.orEmpty().any { !installed(it) }
     val sttBuiltIn = !installed(current.sttModelId)
 
     fun blockedReason(m: ModelSpec): String? {
@@ -303,8 +302,8 @@ fun ModelsScreen(
         Spacer(Modifier.height(SECTION_GAP))
         SectionLabel("How Hermes sounds")
         Spacer(Modifier.height(CARD_GAP))
-        val voiceInUse = current.ttsModelId?.takeIf { !ttsBuiltIn }?.let { manager.spec(it) }
-        VoiceInUseCard(name = voiceInUse?.name ?: "Phone voice", builtIn = voiceInUse == null, onChange = onOpenVoice)
+        val voiceInUse = effectiveVoiceId(manager.catalog, statuses, current.ttsModelId)?.let { manager.spec(it) }
+        VoiceInUseCard(name = voiceInUse?.name ?: PHONE_VOICE_NAME, builtIn = voiceInUse == null, onChange = onOpenVoice)
         val voices = of(ModelKind.tts)
         if (voices.isNotEmpty()) {
             Spacer(Modifier.height(CARD_GAP))

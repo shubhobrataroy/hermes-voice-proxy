@@ -1,7 +1,6 @@
 package dev.hermesvoice
 
 import dev.hermesvoice.ui.voice.ServerVoiceInfo
-import dev.hermesvoice.ui.voice.VOICE_PREVIEW_LINE
 import dev.hermesvoice.ui.voice.VoicePickerScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +49,7 @@ import dev.hermesvoice.ui.theme.appBackdrop
 import dev.hermesvoice.ui.voice.VoiceScreen
 import dev.hermesvoice.ui.voice.VoiceScreenActions
 import dev.hermesvoice.voice.VoicePhase
+import dev.hermesvoice.voice.effectiveVoiceName
 import kotlinx.coroutines.launch
 
 /** The whole app. Each platform's entry point calls this with its process-wide loader. */
@@ -217,9 +217,8 @@ private fun VoicePickerRoute(graph: AppGraph, back: () -> Unit, openSettings: ()
             navigator.openModels()
         },
         onChangeRoute = openSettings,
-        speaking = session.phase == VoicePhase.speaking,
-        speakPreview = { graph.voice.speakOnce(VOICE_PREVIEW_LINE) },
-        stopPreview = { graph.voice.end() },
+        preview = graph.voice.preview,
+        previewBlocked = session.active,
     )
 }
 
@@ -249,6 +248,7 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
     val statuses by graph.models.statuses.collectAsStateWithLifecycle()
     val companionSpec = remember(statuses) { graph.engines.companionSpec() }
     val servers by graph.servers.list.collectAsStateWithLifecycle()
+    val current by graph.settings.state.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = graph.settings,
         connection = graph.connection,
@@ -259,5 +259,6 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
         onOpenVoice = LocalAppNavigator.current.openVoicePicker,
         phoneTools = graph.platform.phoneTools,
         activeServerName = servers.active?.name,
+        voiceName = effectiveVoiceName(graph.models.catalog, statuses, current.ttsModelId),
     )
 }

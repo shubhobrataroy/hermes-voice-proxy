@@ -75,6 +75,8 @@ class SherpaSynthesizer(
     }
 
     override suspend fun synthesize(text: String): SynthesizedAudio = backend.synthesize(text)
+
+    override fun forgetLoad() = loaded.reset()
 }
 
 /**
@@ -260,6 +262,17 @@ class NeuralTextToSpeech(
         } catch (_: Throwable) {
             // Nothing was playing.
         }
+    }
+
+    /**
+     * The shared backend holds one voice at a time; after another voice was
+     * loaded there (a preview of a voice not in use), this one is loaded again
+     * before it next speaks.
+     */
+    fun reloadBeforeNextSpeech() {
+        prefetched.values.forEach { it.cancel() }
+        prefetched.clear()
+        synthesizer.forgetLoad()
     }
 
     override suspend fun dispose() = stop()

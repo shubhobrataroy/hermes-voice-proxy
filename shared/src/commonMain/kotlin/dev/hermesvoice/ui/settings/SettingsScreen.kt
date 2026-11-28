@@ -68,6 +68,7 @@ import dev.hermesvoice.ui.theme.AppSizes
 import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
 import kotlinx.coroutines.launch
+import dev.hermesvoice.voice.PHONE_VOICE_NAME
 
 /** Spoken-language choices: tag (null = auto-detect) and display name. */
 private val languages: List<Pair<String?, String>> = listOf(
@@ -118,8 +119,9 @@ private val rowMinHeight = 50.dp
  * Settings tab content. The app shell supplies navigation and safe area.
  *
  * [companionSpec] is the installed model that can word spoken updates and rewrite replies (or
- * null). [modelName] resolves a catalogue id to its display name for the "Voice models" row;
- * ids it does not know show the phone's built-in names. [onChangeServer] opens Servers, whose
+ * null). [voiceName] is the voice that speaks now, shown on the "Voice" row. [modelName]
+ * resolves a catalogue id to its display name for the "Voice models" row, which names the
+ * recogniser; ids it does not know show the phone's built-in one. [onChangeServer] opens Servers, whose
  * row shows [activeServerName] (the server in use);
  * [onOpenModels] opens the Models tab and [onOpenVoice] opens "How Hermes sounds". [phoneTools] is the phone's MCP server for Hermes; the
  * "Hermes on this phone" section is left out where there is none.
@@ -136,6 +138,7 @@ fun SettingsScreen(
     onOpenVoice: () -> Unit = {},
     phoneTools: PhoneTools? = null,
     activeServerName: String? = null,
+    voiceName: String = PHONE_VOICE_NAME,
 ) {
     val current by settings.state.collectAsStateWithLifecycle()
     val conn by connection.state.collectAsStateWithLifecycle()
@@ -228,7 +231,7 @@ fun SettingsScreen(
                 GroupDivider()
                 NavRow(
                     title = "Voice",
-                    value = current.ttsModelId?.let(modelName) ?: "Phone voice",
+                    value = voiceName,
                     tag = "row-voice",
                     onTap = onOpenVoice,
                 )
