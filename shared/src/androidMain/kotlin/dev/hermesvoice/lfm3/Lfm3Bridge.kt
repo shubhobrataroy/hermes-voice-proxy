@@ -92,8 +92,7 @@ class Lfm3Bridge(
     /**
      * Loads the engine from [bundlePath] (the `.litertlm` bundle) with its working folder
      * [workDir]; [speechDir] adds the voice, [recognition] adds recognition. Loading the voice
-     * for the first time on a phone measures the depth decoder on GPU and CPU and keeps the
-     * faster one.
+     * for the first time measures GPU and CPU on phones with enough memory; smaller phones use CPU.
      */
     suspend fun load(
         bundlePath: String,
@@ -143,8 +142,8 @@ class Lfm3Bridge(
     }
 
     /**
-     * Measures the depth decoder on the GPU and on the CPU with a silent sentence and keeps the
-     * faster one. Fails with "LFM3 Omni is not loaded" before [load].
+     * Measures safe depth decoder placements with a silent sentence and keeps the faster one.
+     * Fails with "LFM3 Omni is not loaded" before [load].
      */
     suspend fun benchmark(text: String = Lfm3Service.CALIBRATION_TEXT): Lfm3Benchmark {
         val work = workDir ?: throw IllegalStateException("LFM3 Omni is not loaded")
