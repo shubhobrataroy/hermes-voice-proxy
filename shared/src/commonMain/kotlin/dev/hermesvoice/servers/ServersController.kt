@@ -1,6 +1,7 @@
 package dev.hermesvoice.servers
 
 import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.connection.ConnectionStatus
 import dev.hermesvoice.connection.ServerProbe
 import dev.hermesvoice.hermes.HermesTimeout
 import dev.hermesvoice.hermes.HermesUnreachable
@@ -56,6 +57,7 @@ class ServersController(
     private val scope: CoroutineScope,
     private val healthTimeout: Duration = HEALTH_TIMEOUT,
     private val noticeDuration: Duration = NOTICE_DURATION,
+    private val retryInterval: Duration = RETRY_INTERVAL,
     private val log: (String) -> Unit = { println("HermesServers: $it") },
 ) {
     val list: StateFlow<ServerList> get() = repository.state
@@ -121,7 +123,10 @@ class ServersController(
         coroutineScope { servers.map { async { check(it.id) } }.awaitAll() }
     }
 
-    /** Checks one server. */
+    /**
+     * Checks one server. When it is the server in use, it answers, and the
+     * last connection to it had failed, the connection is made again.
+     */
     suspend fun check(id: String): ServerHealth {
         val profile = repository.state.value.byId(id) ?: return ServerHealth()
         setHealth(id, _health.value[id]?.copy(status = ServerStatus.checking) ?: ServerHealth(ServerStatus.checking))
@@ -137,7 +142,52 @@ class ServersController(
         if (repository.state.value.byId(id) == null) return next
         setHealth(id, next)
         if (next.capabilities != null) repository.recordSeen(id, next.capabilities)
+        if (next.status == ServerStatus.online) reconnect(id)
         return next
+    }
+
+    // ------------------------------------------------------------- recovery
+
+    /**
+     * While the connection to the server in use has failed, checks it every
+     * [retryInterval] so the app reconnects once it is back. Runs until
+     * cancelled: call it only while the app is in the foreground.
+     */
+    suspend fun keepReconnecting() {
+        while (true) {
+            val active = repository.state.value.active
+            if (active != null && connectionFailed(active)) check(active.id)
+            delay(retryInterval)
+        }
+    }
+
+    /**
+     * True when the last connection failed and it was a connection to [server].
+     * A failed test of another address (first-run Connect) is left on screen.
+     */
+    private fun connectionFailed(server: ServerProfile): Boolean {
+        val state = connection.state.value
+        return state.status == ConnectionStatus.failed &&
+            state.serverUrl == server.baseUrl &&
+            // An address that does not parse keeps the previous URL in the state.
+            state.error != ServerProbe.INVALID_ADDRESS
+    }
+
+    /**
+     * Connects again to [id] if it is still the server in use and the
+     * connection to it is in the failed state. Runs on [scope], so leaving the screen
+     * that asked for the check does not leave the connection half done.
+     */
+    private fun reconnect(id: String) {
+        scope.launch {
+            val active = repository.state.value.active?.takeIf { it.id == id } ?: return@launch
+            val key = repository.key(id).orEmpty()
+            // Read after the key: a switch or another reconnect may have started meanwhile.
+            if (repository.state.value.activeId != id) return@launch
+            if (!connectionFailed(active)) return@launch
+            log("server in use answers again, reconnecting")
+            connection.connect(active.baseUrl, key)
+        }
     }
 
     private fun setHealth(id: String, health: ServerHealth) {
@@ -255,5 +305,6 @@ class ServersController(
     companion object {
         val HEALTH_TIMEOUT: Duration = 4.seconds
         val NOTICE_DURATION: Duration = 5.seconds
+        val RETRY_INTERVAL: Duration = 5.seconds
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.app.AppGraph
 import dev.hermesvoice.app.AppGraphLoader
@@ -103,6 +104,16 @@ private fun AppContent(graph: AppGraph) {
         voicePicker = { back, openSettings -> VoicePickerRoute(graph, back, openSettings) },
     )
     ServerNotice(graph)
+    ServerRecovery(graph)
+}
+
+/** Reconnects to a server that went away and came back, while the app is in the foreground. */
+@Composable
+private fun ServerRecovery(graph: AppGraph) {
+    LifecycleResumeEffect(graph) {
+        val retries = graph.scope.launch { graph.servers.keepReconnecting() }
+        onPauseOrDispose { retries.cancel() }
+    }
 }
 
 @Composable
