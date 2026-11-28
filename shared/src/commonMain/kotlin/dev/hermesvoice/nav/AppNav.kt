@@ -50,6 +50,10 @@ data object SettingsKey : NavKey
 @Serializable
 data object ServersKey : NavKey
 
+/** "How Hermes sounds", full screen above the screen it was opened from. */
+@Serializable
+data object VoicePickerKey : NavKey
+
 /**
  * Connect opened from Servers. [serverId] edits that saved server; without it a new one is
  * added, prefilled with [url] and [name] when it was found on the network.
@@ -93,6 +97,7 @@ private val navConfig = SavedStateConfiguration {
             subclass(FinderKey::class)
             subclass(ServersKey::class)
             subclass(ServerEditKey::class)
+            subclass(VoicePickerKey::class)
         }
     }
 }
@@ -116,6 +121,9 @@ class AppNavigator(
     val openFinder: () -> Unit = {},
     /** Opens Servers on top of the current screen; back returns to it. */
     val openServers: () -> Unit = {},
+    /** Opens "How Hermes sounds" on top of the current screen; back returns to it. */
+    val openVoicePicker: () -> Unit = {},
+    val openSettings: () -> Unit = {},
 )
 
 /** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
@@ -135,7 +143,9 @@ val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) 
  * Screens come in as slots. [connect] reports a successful connect through its first callback
  * and a tap on "Choose models" through its second. [settings] gets "change server" (opens
  * Servers on top, back returns to Settings) and "open the Models tab". [servers] and
- * [serverEditor] are full screen with no bottom bar; saving in the editor returns to Servers. [finder] draws one step
+ * [serverEditor] are full screen with no bottom bar; saving in the editor returns to Servers.
+ * [voicePicker] ("How Hermes sounds") is full screen too, opened from Settings or Models; its
+ * second callback opens the Settings tab for the route choice. [finder] draws one step
  * of "Find the right model"; its steps have no bottom bar and sit above the Models tab, so
  * leaving the journey lands there.
  */
@@ -151,6 +161,7 @@ fun AppNav(
     finder: @Composable (key: FinderKey, navigator: FinderNavigator) -> Unit = { _, _ -> },
     servers: @Composable (navigator: ServersNavigator) -> Unit = {},
     serverEditor: @Composable (key: ServerEditKey, done: () -> Unit) -> Unit = { _, _ -> },
+    voicePicker: @Composable (back: () -> Unit, openSettings: () -> Unit) -> Unit = { _, _ -> },
 ) {
     val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
     val tabState = rememberSaveableStateHolder()
@@ -238,6 +249,14 @@ fun AppNav(
         if (backStack.lastOrNull() != ServersKey) backStack.add(ServersKey)
     }
 
+    fun openVoicePicker() {
+        if (backStack.lastOrNull() != VoicePickerKey) backStack.add(VoicePickerKey)
+    }
+
+    fun leaveVoicePicker() {
+        if (backStack.lastOrNull() == VoicePickerKey && backStack.size > 1) backStack.removeLastOrNull()
+    }
+
     val serversNavigator = remember(backStack) {
         ServersNavigator(
             back = { if (backStack.size > 1) backStack.removeLastOrNull() },
@@ -256,6 +275,8 @@ fun AppNav(
                 backStack.add(FinderKey(FinderStep.device))
             },
             openServers = ::openServers,
+            openVoicePicker = ::openVoicePicker,
+            openSettings = { selectTab(SettingsKey) },
         )
     }
 
@@ -282,6 +303,14 @@ fun AppNav(
             }
             entry<ServersKey> {
                 FullScreen { servers(serversNavigator) }
+            }
+            entry<VoicePickerKey> {
+                FullScreen {
+                    voicePicker(::leaveVoicePicker) {
+                        leaveVoicePicker()
+                        selectTab(SettingsKey)
+                    }
+                }
             }
             entry<ServerEditKey> { key ->
                 FullScreen {
