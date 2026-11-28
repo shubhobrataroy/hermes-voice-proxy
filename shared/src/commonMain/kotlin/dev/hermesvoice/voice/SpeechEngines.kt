@@ -111,4 +111,11 @@ interface VoiceLanguages {
 interface PrefetchingTextToSpeech {
     /** Hint only; must never throw. */
     fun prefetch(text: String)
+
+    /**
+     * How many sentences after the one being spoken are worth prefetching.
+     * One for a voice that drops anything further ahead (LFM3); more for a
+     * voice that queues them and can work ahead of playback.
+     */
+    val lookAhead: Int get() = 1
 }
