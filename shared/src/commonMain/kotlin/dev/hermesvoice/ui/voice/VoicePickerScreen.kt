@@ -22,14 +22,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -53,6 +52,7 @@ import dev.hermesvoice.models.ModelKind
 import dev.hermesvoice.models.ModelManager
 import dev.hermesvoice.models.ModelPhase
 import dev.hermesvoice.models.ModelSpec
+import dev.hermesvoice.models.ModelStatus
 import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.settings.VoiceRoutePreference
 import dev.hermesvoice.ui.components.AppIconView
@@ -61,6 +61,7 @@ import dev.hermesvoice.ui.components.CircleIconButton
 import dev.hermesvoice.ui.components.Pill
 import dev.hermesvoice.ui.components.cardShadow
 import dev.hermesvoice.ui.models.formatBytes
+import dev.hermesvoice.ui.theme.AppAlpha
 import dev.hermesvoice.ui.theme.AppBrushes
 import dev.hermesvoice.ui.theme.AppColors
 import dev.hermesvoice.ui.theme.AppIconStroke
@@ -68,10 +69,12 @@ import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
 import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
+import dev.hermesvoice.voice.PHONE_VOICE_NAME
+import dev.hermesvoice.voice.VoicePick
+import dev.hermesvoice.voice.VoicePreview
+import dev.hermesvoice.voice.effectiveVoiceId
+import dev.hermesvoice.voice.effectiveVoiceName
 import kotlinx.coroutines.launch
-
-/** The line spoken by the preview button. */
-internal const val VOICE_PREVIEW_LINE = "Hello. This is how I will sound when I read replies to you."
 
 private val CARD_GAP = 8.dp
 private val SECTION_GAP = 6.dp
@@ -84,6 +87,9 @@ private val BAR_WIDTH = 3.dp
 /** Heights of the five bars of the "playing" status, in dp. */
 private val PLAYING_BARS = listOf(6, 14, 9, 16, 7)
 
+/** Ends the phone voice's test tags, where a model's voice has its id. */
+private const val PHONE_KEY = "phone"
+
 /** What the server offers, for the "From the Hermes server" card. */
 data class ServerVoiceInfo(
     /** Host shown under "Server voice", or null when no server is connected. */
@@ -95,15 +101,11 @@ data class ServerVoiceInfo(
 /**
  * "How Hermes sounds": one place to pick the voice. The Automatic card says which voice speaks
  * now and opens the route setting; "On this phone" lists the downloaded voices (use one, or
- * hear the one in use) and the ones still to fetch from Models; "From the Hermes server" says
- * whether the server has a voice.
+ * hear any of them first) and the ones still to fetch from Models; "From the Hermes server"
+ * says whether the server has a voice.
  *
- * Only the voice in use can be previewed: changing voices rebuilds the speech engines, so the
- * others offer Use first.
- *
- * @param speaking whether Hermes is speaking now; a preview shows its status while it is.
- * @param speakPreview speaks [VOICE_PREVIEW_LINE] with the voice in use.
- * @param stopPreview stops speaking.
+ * @param preview plays a voice's preview; any preview stops when the screen goes away.
+ * @param previewBlocked true while a voice session runs, when no preview starts.
  * @param onOpenModels opens Models, where voices are downloaded.
  * @param onChangeRoute opens the route setting ("Who does the talking").
  */
@@ -115,44 +117,35 @@ fun VoicePickerScreen(
     onBack: () -> Unit,
     onOpenModels: () -> Unit,
     onChangeRoute: () -> Unit,
+    preview: VoicePreview,
     modifier: Modifier = Modifier,
-    speaking: Boolean = false,
-    speakPreview: suspend () -> Unit = {},
-    stopPreview: suspend () -> Unit = {},
+    previewBlocked: Boolean = false,
 ) {
     val statuses by manager.statuses.collectAsStateWithLifecycle()
     val current by settings.state.collectAsStateWithLifecycle()
+    val previewState by preview.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var previewing by remember { mutableStateOf(false) }
-    var previewRun by remember { mutableStateOf(0) }
-    // A preview ends when Hermes stops speaking.
-    LaunchedEffect(speaking) { if (!speaking) previewing = false }
+    DisposableEffect(preview) { onDispose { preview.stop() } }
 
     fun installed(id: String) = statuses[id]?.phase == ModelPhase.installed
     val voices = manager.catalog.filter { it.kind == ModelKind.tts && it.available }
-    val inUse = current.ttsModelId?.takeIf { id ->
-        installed(id) && manager.spec(id)?.requires.orEmpty().all { installed(it) }
-    }
-    val inUseName = inUse?.let { manager.spec(it)?.name } ?: PHONE_VOICE
+    val inUse = effectiveVoiceId(manager.catalog, statuses, current.ttsModelId)
+    val inUseName = effectiveVoiceName(manager.catalog, statuses, current.ttsModelId)
 
     fun use(id: String?) {
-        previewing = false
+        preview.stop()
         scope.launch { settings.update { it.copy(ttsModelId = id) } }
     }
 
-    fun togglePreview() {
-        if (previewing) {
-            previewing = false
-            scope.launch { stopPreview() }
-        } else {
-            previewing = true
-            val run = ++previewRun
-            scope.launch {
-                // Speech that fails or ends at once may never show as [speaking].
-                speakPreview()
-                if (run == previewRun) previewing = false
-            }
-        }
+    fun previewOf(id: String?): VoicePreviewControl {
+        val pick = VoicePick(id)
+        val playing = previewState.playing == pick
+        return VoicePreviewControl(
+            playing = playing,
+            enabled = playing || !previewBlocked,
+            error = previewState.error.takeIf { previewState.failed == pick },
+            onTap = { if (playing) preview.stop() else preview.play(pick) },
+        )
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -186,6 +179,13 @@ fun VoicePickerScreen(
                 now = inUseName,
                 onChange = onChangeRoute,
             )
+            if (previewBlocked) {
+                Text(
+                    "Previews are off while a voice session is running.",
+                    style = AppText.caption,
+                    modifier = Modifier.testTag("voice-preview-blocked"),
+                )
+            }
             Spacer(Modifier.height(SECTION_GAP))
             SectionHeading("On this phone", AppColors.device)
             for (spec in voices) {
@@ -195,17 +195,16 @@ fun VoicePickerScreen(
                     installed = installed(spec.id),
                     selected = inUse == spec.id,
                     missing = missing,
-                    previewing = previewing && inUse == spec.id,
+                    busy = busyLabel((listOf(spec.id) + spec.requires).filterNot(::installed).map { statuses[it] }),
+                    preview = previewOf(spec.id),
                     onUse = { use(spec.id) },
-                    onPreview = ::togglePreview,
                     onGet = onOpenModels,
                 )
             }
             PhoneVoiceCard(
                 selected = inUse == null,
-                previewing = previewing && inUse == null,
+                preview = previewOf(null),
                 onUse = { use(null) },
-                onPreview = ::togglePreview,
             )
             Spacer(Modifier.height(SECTION_GAP))
             SectionHeading("From the Hermes server", AppColors.accent)
@@ -222,7 +221,29 @@ fun VoicePickerScreen(
     }
 }
 
-private const val PHONE_VOICE = "Phone voice"
+/** The preview button and status of one voice card. */
+private class VoicePreviewControl(
+    val playing: Boolean,
+    val enabled: Boolean,
+    val error: String?,
+    val onTap: () -> Unit,
+)
+
+/**
+ * "Downloading 42%", "Verifying…" or "Unpacking…" when every model a voice still lacks
+ * ([pending]) is on its way; null while there is something left to get.
+ */
+private fun busyLabel(pending: List<ModelStatus?>): String? {
+    val labels = pending.map { status ->
+        when (status?.phase) {
+            ModelPhase.downloading -> "Downloading ${(status.progress * 100).toLong()}%"
+            ModelPhase.verifying -> "Verifying…"
+            ModelPhase.unpacking -> "Unpacking…"
+            else -> return null
+        }
+    }
+    return labels.firstOrNull()
+}
 
 /** Short descriptions of the catalogue's voices, in the words of the design. */
 private fun blurb(spec: ModelSpec): String = when (spec.id) {
@@ -282,9 +303,9 @@ private fun VoiceCard(
     installed: Boolean,
     selected: Boolean,
     missing: List<ModelSpec>,
-    previewing: Boolean,
+    busy: String?,
+    preview: VoicePreviewControl,
     onUse: () -> Unit,
-    onPreview: () -> Unit,
     onGet: () -> Unit,
 ) {
     val meta = "${spec.languages} · ${formatBytes(spec.downloadBytes)}"
@@ -294,6 +315,8 @@ private fun VoiceCard(
     val note = buildString {
         append(blurb(spec))
         when {
+            // The tag on the card says how far the download is.
+            busy != null -> Unit
             !installed && missing.isNotEmpty() -> append(" Not downloaded; also needs $needs.")
             !installed -> append(" Not downloaded.")
             missing.isNotEmpty() -> append(" Needs $needs.")
@@ -301,11 +324,7 @@ private fun VoiceCard(
     }
     VoiceSurface(selected = selected, tag = "voice-${spec.id}") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            when {
-                !ready -> DashedIcon()
-                selected -> PreviewButton(spec.name, previewing, onPreview)
-                else -> QuietIcon()
-            }
+            if (ready) PreviewButton(spec.name, spec.id, preview) else DashedIcon()
             Spacer(Modifier.width(ROW_GAP))
             Column(Modifier.weight(1f)) {
                 Text(spec.name, style = AppText.title)
@@ -313,8 +332,14 @@ private fun VoiceCard(
             }
             Spacer(Modifier.width(8.dp))
             when {
-                selected && ready -> InUsePill()
+                selected -> InUsePill()
                 ready -> OutlineAction("Use", onUse, tag = "voice-use-${spec.id}")
+                busy != null -> Pill(
+                    busy,
+                    color = AppColors.muted,
+                    background = AppColors.surface2,
+                    modifier = Modifier.testTag("voice-busy-${spec.id}"),
+                )
                 else -> GetAction(spec.name, onGet, tag = "voice-get-${spec.id}")
             }
         }
@@ -327,25 +352,25 @@ private fun VoiceCard(
         } else {
             Text(note, style = AppText.caption)
         }
-        if (previewing) PlayingStatus()
+        PreviewStatus(spec.id, preview)
     }
 }
 
 @Composable
-private fun PhoneVoiceCard(selected: Boolean, previewing: Boolean, onUse: () -> Unit, onPreview: () -> Unit) {
+private fun PhoneVoiceCard(selected: Boolean, preview: VoicePreviewControl, onUse: () -> Unit) {
     VoiceSurface(selected = selected, tag = "voice-phone") {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (selected) PreviewButton(PHONE_VOICE, previewing, onPreview) else QuietIcon()
+            PreviewButton(PHONE_VOICE_NAME, PHONE_KEY, preview)
             Spacer(Modifier.width(ROW_GAP))
             Column(Modifier.weight(1f)) {
-                Text(PHONE_VOICE, style = AppText.title)
+                Text(PHONE_VOICE_NAME, style = AppText.title)
                 Text("Many languages · built in", style = AppText.caption)
             }
             Spacer(Modifier.width(8.dp))
             if (selected) InUsePill() else OutlineAction("Use", onUse, tag = "voice-use-phone")
         }
         Text("No download. Sounds robotic. Reads the most languages.", style = AppText.caption)
-        if (previewing) PlayingStatus()
+        PreviewStatus(PHONE_KEY, preview)
     }
 }
 
@@ -375,10 +400,11 @@ private fun ServerVoiceCard(server: ServerVoiceInfo) {
                 Text(server.host ?: "Not connected", style = AppText.mono(12.sp, AppColors.muted))
             }
             Spacer(Modifier.width(8.dp))
-            if (server.hasVoice) {
-                Pill("Offered", color = AppColors.onAccentSoft, background = AppColors.accentSoft)
-            } else {
-                Pill("Not offered", color = AppColors.muted, background = AppColors.surface)
+            // With no server connected, nothing is known about its voice.
+            when {
+                server.host == null -> Unit
+                server.hasVoice -> Pill("Offered", color = AppColors.onAccentSoft, background = AppColors.accentSoft)
+                else -> Pill("Not offered", color = AppColors.muted, background = AppColors.surface)
             }
         }
         Text(
@@ -415,28 +441,33 @@ private fun VoiceSurface(
     ) { content() }
 }
 
+/** Play, or stop while this voice is playing. [key] ends the test tag. */
 @Composable
-private fun PreviewButton(name: String, playing: Boolean, onTap: () -> Unit) {
+private fun PreviewButton(name: String, key: String, preview: VoicePreviewControl) {
+    val playing = preview.playing
     CircleIconButton(
         icon = if (playing) AppIcons.stop(AppIconStroke.bold) else AppIcons.play(AppIconStroke.bold),
         semanticLabel = if (playing) "Stop preview of $name" else "Preview $name",
-        onPressed = onTap,
+        onPressed = preview.onTap.takeIf { preview.enabled },
         iconColor = if (playing) AppColors.onPrimary else AppColors.text,
         background = if (playing) AppColors.primary else AppColors.surface,
         modifier = Modifier
+            .alpha(if (preview.enabled) 1f else AppAlpha.disabled)
             .then(if (playing) Modifier else Modifier.border(AppSizes.borderWidth, AppColors.line, CircleShape))
-            .testTag("voice-preview"),
+            .testTag("voice-preview-$key"),
     )
 }
 
-/** A downloaded voice that is not in use: a speaker, since only the voice in use can play. */
+/** Under a card's description: that it is playing, or why its last preview failed. */
 @Composable
-private fun QuietIcon() {
-    Box(
-        Modifier.size(ICON_TILE).border(AppSizes.borderWidth, AppColors.line, CircleShape).clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        AppIconView(AppIcons.speaker(AppIconStroke.bold), size = 16.dp, color = AppColors.muted)
+private fun PreviewStatus(key: String, preview: VoicePreviewControl) {
+    if (preview.playing) PlayingStatus()
+    preview.error?.let {
+        Text(
+            it,
+            style = AppText.caption.copy(color = AppColors.onDangerSoft),
+            modifier = Modifier.testTag("voice-preview-error-$key"),
+        )
     }
 }
 

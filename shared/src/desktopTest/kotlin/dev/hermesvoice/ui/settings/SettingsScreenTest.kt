@@ -53,6 +53,7 @@ class SettingsScreenTest {
     private fun ComposeUiTest.pump(
         companion: ModelSpec? = null,
         initial: AppSettings = AppSettings(),
+        voiceName: String = "Phone voice",
     ): Rig {
         val store = MemorySettingsStore(initial)
         val settings = SettingsController(initial, store)
@@ -66,13 +67,8 @@ class SettingsScreenTest {
                         connection = connection,
                         companionSpec = companion,
                         onChangeServer = { rig.changeServer++ },
-                        modelName = {
-                            when (it) {
-                                "gemma-4-e2b" -> "Gemma 4 E2B"
-                                "piper-en-us-lessac-medium" -> "Piper · Lessac"
-                                else -> null
-                            }
-                        },
+                        modelName = { if (it == "gemma-4-e2b") "Gemma 4 E2B" else null },
+                        voiceName = voiceName,
                         onOpenModels = { rig.openModels++ },
                         onOpenVoice = { rig.openVoice++ },
                     )
@@ -145,7 +141,7 @@ class SettingsScreenTest {
 
     @Test
     fun serverAndModelRowsNavigate() = runComposeUiTest {
-        val rig = pump(initial = AppSettings(ttsModelId = "piper-en-us-lessac-medium", sttModelId = "gemma-4-e2b"))
+        val rig = pump(initial = AppSettings(sttModelId = "gemma-4-e2b"), voiceName = "Piper · Lessac")
         // The voice has its own row; "Voice models" names the recogniser.
         onAllNodesWithText("Piper · Lessac").assertCountEquals(1)
         onAllNodesWithText("Gemma 4 E2B").assertCountEquals(1)

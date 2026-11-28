@@ -12,6 +12,12 @@ interface Synthesizer {
     suspend fun load()
 
     suspend fun synthesize(text: String): SynthesizedAudio
+
+    /**
+     * Another voice may have been loaded in the shared backend since [load]
+     * (a voice preview); the next [load] must load this one again.
+     */
+    fun forgetLoad() {}
 }
 
 /** Synthesized speech: mono float samples in [-1, 1]. */
