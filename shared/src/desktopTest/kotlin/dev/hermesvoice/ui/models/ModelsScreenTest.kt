@@ -414,7 +414,7 @@ class ModelsScreenTest {
             .joinToString("") { it.text }
         assertTrue("1.42 s of work per second" in text)
         assertTrue("slower than real time" in text)
-        assertTrue("Piper is the recommended" in text)
+        assertTrue("Kokoro is the recommended" in text)
     }
 
     @Test

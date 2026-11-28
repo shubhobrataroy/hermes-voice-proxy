@@ -247,7 +247,6 @@ private fun busyLabel(pending: List<ModelStatus?>): String? {
 
 /** Short descriptions of the catalogue's voices, in the words of the design. */
 private fun blurb(spec: ModelSpec): String = when (spec.id) {
-    ModelIds.piperLessac -> "Natural, and quick to answer."
     ModelIds.kokoro -> "The most natural. Slower to start each sentence."
     ModelIds.lfm3OmniVoice -> "Starts speaking mid-sentence."
     else -> spec.summary
@@ -343,7 +342,7 @@ private fun VoiceCard(
                 else -> GetAction(spec.name, onGet, tag = "voice-get-${spec.id}")
             }
         }
-        if (selected && spec.id == ModelIds.piperLessac) {
+        if (selected && spec.id == ModelIds.kokoro) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pill("Recommended", color = AppColors.onAccentSoft, background = AppColors.accentSoft)
                 Spacer(Modifier.width(8.dp))

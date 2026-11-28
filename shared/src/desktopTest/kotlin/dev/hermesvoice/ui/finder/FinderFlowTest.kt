@@ -39,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 private class Flow(val manager: FakeModelManager, val settings: SettingsController)
 
@@ -142,7 +143,7 @@ class FinderFlowTest {
         tap("finder-next-voice")
         // Quick is the default: Piper speaks English; nothing on the phone reads Bangla but its own voice.
         onNodeWithText("How should Hermes sound?").assertExists()
-        assertHas("finder-voice-en", "Piper · Lessac")
+        assertHas("finder-voice-en", "Kokoro")
         assertHas("finder-voice-bn", "Only option")
         tap("finder-show-matches")
         onNodeWithText("Your best match").assertExists()
@@ -155,9 +156,9 @@ class FinderFlowTest {
         tap("finder-confirm-download")
         waitUntil { flow.manager.downloads.size == 2 }
         // The recogniser and the English voice picked on step 3.
-        assertEquals(setOf(ModelIds.gemmaE2b, ModelIds.piperLessac), flow.manager.downloads.toSet())
+        assertEquals(setOf(ModelIds.gemmaE2b, ModelIds.kokoro), flow.manager.downloads.toSet())
         assertEquals(ModelIds.gemmaE2b, flow.settings.state.value.sttModelId)
-        assertEquals(ModelIds.piperLessac, flow.settings.state.value.ttsModelId)
+        assertEquals(ModelIds.kokoro, flow.settings.state.value.ttsModelId)
         // The journey is over: the Models tab is back.
         onNodeWithText("models page").assertExists()
         onNodeWithTag("nav-models").assertIsSelected()
@@ -177,7 +178,7 @@ class FinderFlowTest {
         val flow = showFinder(
             statuses = mapOf(
                 ModelIds.gemmaE2b to ModelStatus(phase = ModelPhase.installed),
-                ModelIds.piperLessac to ModelStatus(phase = ModelPhase.installed),
+                ModelIds.kokoro to ModelStatus(phase = ModelPhase.installed),
             ),
         )
         openFinder()
@@ -208,6 +209,8 @@ class FinderFlowTest {
         waitForIdle()
         tap("finder-next")
         tap("finder-next-voice")
+        // Natural keeps the voice on Kokoro; quick with no limit would pick LFM3's.
+        tap("voice-priority-natural")
         tap("finder-show-matches")
         tap("other-${ModelIds.moonshineTiny}")
         onNodeWithText("Side by side").assertExists()
@@ -216,7 +219,7 @@ class FinderFlowTest {
         tap("compare-use-other")
         waitUntil { flow.settings.state.value.sttModelId == ModelIds.moonshineTiny }
         waitUntil { flow.manager.downloads.size == 2 }
-        assertEquals(setOf(ModelIds.moonshineTiny, ModelIds.piperLessac), flow.manager.downloads.toSet())
+        assertEquals(setOf(ModelIds.moonshineTiny, ModelIds.kokoro), flow.manager.downloads.toSet())
     }
 
     @Test
@@ -224,7 +227,7 @@ class FinderFlowTest {
         val flow = showFinder(
             statuses = mapOf(
                 ModelIds.gemmaE2b to ModelStatus(phase = ModelPhase.installed),
-                ModelIds.piperLessac to ModelStatus(phase = ModelPhase.installed),
+                ModelIds.kokoro to ModelStatus(phase = ModelPhase.installed),
             ),
         )
         openFinder()
@@ -233,7 +236,7 @@ class FinderFlowTest {
         tap("finder-next-voice")
         tap("finder-show-matches")
         tap("finder-choose")
-        waitUntil { flow.settings.state.value.ttsModelId == ModelIds.piperLessac }
+        waitUntil { flow.settings.state.value.ttsModelId == ModelIds.kokoro }
         openFinder()
         onNodeWithContentDescription("Offline only").performScrollTo().performClick()
         waitForIdle()
@@ -252,18 +255,19 @@ class FinderFlowTest {
         tap("finder-next")
         tap("finder-next-voice")
         tap("voice-priority-natural")
-        // Natural puts Kokoro first for English, with Piper among the others.
+        // Natural puts Kokoro first for English, with the phone voice among the others.
         assertTrue(onAllNodesWithTag("finder-pick-en-${ModelIds.kokoro}").fetchSemanticsNodes().isEmpty())
         assertHas("finder-voice-en", "Kokoro")
-        tap("finder-pick-en-${ModelIds.piperLessac}")
-        assertHas("finder-voice-en", "Piper · Lessac")
+        tap("finder-pick-en-Phone voice")
+        assertHas("finder-voice-en", "Phone voice")
         tap("finder-show-matches")
         tap("finder-change-voices")
         onNodeWithText("How should Hermes sound?").assertExists()
         tap("finder-show-matches")
         tap("finder-choose")
-        waitUntil { flow.settings.state.value.ttsModelId == ModelIds.piperLessac }
-        assertTrue(ModelIds.piperLessac in flow.manager.downloads)
+        waitUntil { flow.settings.state.value.sttModelId == ModelIds.gemmaE2b }
+        assertNull(flow.settings.state.value.ttsModelId)
+        assertTrue(ModelIds.kokoro !in flow.manager.downloads)
     }
 }
 

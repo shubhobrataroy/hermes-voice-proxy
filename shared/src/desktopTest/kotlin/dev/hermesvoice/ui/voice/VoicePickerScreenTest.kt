@@ -26,6 +26,8 @@ import dev.hermesvoice.models.defaultModelCatalog
 import dev.hermesvoice.settings.AppSettings
 import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.testing.FakeModelManager
+import dev.hermesvoice.testing.catalogWithTestVoice
+import dev.hermesvoice.testing.TEST_VOICE_ID
 import dev.hermesvoice.testing.FakeTts
 import dev.hermesvoice.testing.MemorySettingsStore
 import dev.hermesvoice.ui.theme.AppTheme
@@ -73,7 +75,7 @@ private fun ComposeUiTest.showPicker(
         AppTheme {
             Box(Modifier.size(390.dp, 844.dp)) {
                 if (p.shown) VoicePickerScreen(
-                    manager = FakeModelManager(defaultModelCatalog, statuses),
+                    manager = FakeModelManager(catalogWithTestVoice, statuses),
                     settings = settings,
                     server = server,
                     onBack = { p.back++ },
@@ -97,14 +99,14 @@ private fun ComposeUiTest.tap(tag: String) {
 
 @OptIn(ExperimentalTestApi::class)
 class VoicePickerScreenTest {
-    private val both = mapOf(ModelIds.piperLessac to installed, ModelIds.kokoro to installed)
+    private val both = mapOf(TEST_VOICE_ID to installed, ModelIds.kokoro to installed)
 
     @Test
     fun withNothingDownloadedThePhoneVoiceIsInUseAndVoicesOfferGet() = runComposeUiTest {
         val p = showPicker()
         assertHas("voice-now", "Now: Phone voice.")
         assertHas("voice-phone", "In use")
-        tap("voice-get-${ModelIds.piperLessac}")
+        tap("voice-get-${ModelIds.kokoro}")
         assertEquals(1, p.models)
         // LFM3's voice also needs the model it reads.
         assertHas("voice-${ModelIds.lfm3OmniVoice}", "also needs LFM3 Omni 2B")
@@ -112,12 +114,12 @@ class VoicePickerScreenTest {
 
     @Test
     fun useSwitchesTheVoice() = runComposeUiTest {
-        val p = showPicker(statuses = both, initial = AppSettings(ttsModelId = ModelIds.piperLessac))
-        assertHas("voice-${ModelIds.piperLessac}", "Recommended")
+        val p = showPicker(statuses = both, initial = AppSettings(ttsModelId = ModelIds.kokoro))
+        assertHas("voice-${ModelIds.kokoro}", "Recommended")
 
-        tap("voice-use-${ModelIds.kokoro}")
-        assertEquals(ModelIds.kokoro, p.settings.state.value.ttsModelId)
-        assertHas("voice-now", "Now: Kokoro.")
+        tap("voice-use-$TEST_VOICE_ID")
+        assertEquals(TEST_VOICE_ID, p.settings.state.value.ttsModelId)
+        assertHas("voice-now", "Now: Test Voice.")
 
         tap("voice-use-phone")
         assertNull(p.settings.state.value.ttsModelId)
@@ -125,13 +127,13 @@ class VoicePickerScreenTest {
 
     @Test
     fun aVoiceNotInUseCanBePreviewedAndTappedAgainToStop() = runComposeUiTest {
-        val p = showPicker(statuses = both, initial = AppSettings(ttsModelId = ModelIds.piperLessac))
+        val p = showPicker(statuses = both, initial = AppSettings(ttsModelId = TEST_VOICE_ID))
         tap("voice-preview-${ModelIds.kokoro}")
         assertEquals(listOf(PREVIEW_LINE), p.engines[ModelIds.kokoro]!!.spoken)
         assertHas("voice-${ModelIds.kokoro}", "Playing")
         onNodeWithContentDescription("Stop preview of Kokoro").assertExists()
         // Hearing a voice does not choose it.
-        assertEquals(ModelIds.piperLessac, p.settings.state.value.ttsModelId)
+        assertEquals(TEST_VOICE_ID, p.settings.state.value.ttsModelId)
 
         tap("voice-preview-${ModelIds.kokoro}")
         assertEquals(1, p.engines[ModelIds.kokoro]!!.stopCount)
