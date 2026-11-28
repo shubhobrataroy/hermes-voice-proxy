@@ -3,16 +3,22 @@ name: Android beta
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [develop]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.sign.outputs.tag }}
+      asset: ${{ steps.sign.outputs.asset }}
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
 
       - uses: actions/setup-java@v5
@@ -21,7 +27,9 @@ jobs:
           java-version: '21'
 
       - name: Install Android build tools
-        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
 
       - name: Test and build the beta APK
         run: |
@@ -31,6 +39,8 @@ jobs:
             "-PbetaBuild=$beta_build" --max-workers=2 --no-configuration-cache
 
       - name: Sign and verify the APK
+        id: sign
+        if: github.event_name == 'push'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_BETA_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_BETA_KEYSTORE_PASSWORD }}
@@ -52,12 +62,41 @@ jobs:
           "$signer" sign --ks "$keystore" --ks-key-alias beta --ks-pass env:KEYSTORE_PASSWORD \
             --out "$asset" "$output/$unsigned"
           "$signer" verify "$asset"
-          echo "TAG=$tag" >> "$GITHUB_ENV"
-          echo "ASSET=$asset" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+
+      - name: Pass signed APK to release job
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: signed-beta
+          path: ${{ steps.sign.outputs.asset }}
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+          overwrite: true
+
+  release:
+    if: github.event_name == 'push'
+    needs: build
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed-beta
 
       - name: Publish GitHub prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          ASSET: ${{ needs.build.outputs.asset }}
         run: |
           if release=$(gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets); then
             jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' <<< "$release" > /dev/null
@@ -66,8 +105,13 @@ jobs:
               exit 0
             fi
           else
+            # The first manual beta predates the history rewrite and has no common ancestor.
+            notes=(--generate-notes)
+            if previous=$(git describe --tags --abbrev=0 --match 'v*-beta.*' "$GITHUB_SHA^" 2>/dev/null); then
+              notes+=(--notes-start-tag "$previous")
+            fi
             gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease \
-              --title "Hermes Voice ${TAG#v}" --notes "Install the attached Android beta APK."
+              --title "Hermes Voice ${TAG#v}" --notes "Install the attached Android beta APK." "${notes[@]}"
           fi
           gh release upload "$TAG" "$ASSET" --clobber
           gh release edit "$TAG" --draft=false --prerelease --latest=false
