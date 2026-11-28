@@ -20,6 +20,8 @@ A PR that is missing them gets sent back, whoever opened it.
 
 Every push to `main` runs the desktop and Android host tests and publishes the signed APK for the pushed commit as a GitHub prerelease. Testers can install the `.beta` package alongside their existing Hermes Voice app. Later betas update that installation in place.
 
+PRs into `develop` run the same tests and assemble the beta APK. Signing and publishing run only on pushes to `main`. The release notes include the installation instruction and GitHub's generated summary of merged PRs since the previous beta in the commit history.
+
 The first APK is `v0.0.1-beta.1`. Subsequent tags use `v<versionName>-beta.<versionCode>`, with the Actions run number plus one as the Android version code. Rerunning a job keeps its build number. To change the beta version name, edit `androidApp/build.gradle.kts`.
 
 The workflow reads two repository Actions secrets, `ANDROID_BETA_KEYSTORE_BASE64` (base64-encoded PKCS12 keystore with the alias `beta`) and `ANDROID_BETA_KEYSTORE_PASSWORD` (the store and key password). Keep a backup of the original signing key so future APKs can update existing beta installations.
