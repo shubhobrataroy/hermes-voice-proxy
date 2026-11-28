@@ -11,6 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasTestTag
@@ -61,7 +65,7 @@ private class Harness(initial: ConversationState = ConversationState()) {
     val played = mutableListOf<String>()
     val choices = mutableListOf<Pair<String, String>>()
     var voiceOpened = 0
-    var speaking by mutableStateOf(false)
+    var replayingMessageId by mutableStateOf<String?>(null)
     var stopSpeakingCalls = 0
 
     fun ComposeUiTest.show() {
@@ -70,14 +74,14 @@ private class Harness(initial: ConversationState = ConversationState()) {
                 Box(Modifier.size(390.dp, 844.dp)) {
                     ChatScreen(
                         conversation = controller,
-                        onPlayAgain = { text ->
-                            played += text
-                            speaking = true
+                        onPlayAgain = { message ->
+                            played += message.text
+                            replayingMessageId = message.id
                         },
-                        speaking = speaking,
+                        replayingMessageId = replayingMessageId,
                         onStopSpeaking = {
                             stopSpeakingCalls++
-                            speaking = false
+                            replayingMessageId = null
                         },
                         onOpenVoice = { voiceOpened++ },
                         onChoice = { messageId, componentId -> choices += messageId to componentId },
@@ -133,6 +137,57 @@ class ChatScreenTest {
         } finally {
             h.close()
         }
+    }
+
+    @Test
+    fun composerClearsWhenProfileBindingChanges() = runComposeUiTest {
+        val harness = Harness()
+        var route by mutableStateOf("")
+        var serverId by mutableStateOf("home")
+        setContent {
+            AppTheme {
+                ChatScreen(
+                    harness.controller,
+                    onPlayAgain = null,
+                    profileServerId = serverId,
+                    profileRoute = route,
+                )
+            }
+        }
+        onNodeWithTag("chat-input").performTextInput("Private draft")
+        route = "coding"
+        waitForIdle()
+        onNodeWithTag("chat-input").assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        onNodeWithTag("chat-input").performTextInput("Another draft")
+        serverId = "office"
+        waitForIdle()
+        onNodeWithTag("chat-input").assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
+        harness.close()
+    }
+
+    @Test
+    fun unassignedHistoryIsReadableWithoutEnteringCurrentConversation() = runComposeUiTest {
+        val harness = Harness()
+        val old = message("legacy", MessageRole.user, "Old message")
+        setContent { AppTheme { Box(Modifier.size(390.dp, 844.dp)) {
+            ChatScreen(harness.controller, onPlayAgain = null, legacyConversation = ConversationState(messages = listOf(old)))
+        } } }
+        onNodeWithTag("chat-legacy-history").performClick()
+        onNodeWithText("user: Old message").assertExists()
+        assertTrue(harness.controller.state.value.messages.isEmpty())
+        harness.close()
+    }
+
+    @Test
+    fun profileControlShowsSelectionAndOpensPicker() = runComposeUiTest {
+        val harness = Harness()
+        var opened = 0
+        setContent { AppTheme { Box(Modifier.size(390.dp, 844.dp)) {
+            ChatScreen(harness.controller, onPlayAgain = null, profileLabel = "Home lab · Coding", onOpenProfiles = { opened++ })
+        } } }
+        onNodeWithTag("chat-profile").performClick()
+        assertEquals(1, opened)
+        harness.close()
     }
 
     @Test
@@ -249,24 +304,32 @@ class ChatScreenTest {
     }
 
     @Test
-    fun playAgainTurnsIntoStopWhileSpeaking() = withHarness(
+    fun onlyTheReplayedReplyShowsStop() = withHarness(
         ConversationState(
             messages = listOf(
                 message("u", MessageRole.user, "Hi"),
                 message("a", MessageRole.assistant, "Hello there."),
+                message("b", MessageRole.assistant, "Hello there."),
             ),
         ),
     ) { h ->
-        onNodeWithText("Play again").performClick()
+        onAllNodesWithText("Play again")[0].performClick()
         waitForIdle()
         assertEquals(listOf("Hello there."), h.played)
+        assertEquals("a", h.replayingMessageId)
         assertEquals(1, count("Stop"))
-        assertEquals(0, count("Play again"))
+        assertEquals(1, count("Play again"))
+
+        onNodeWithText("Play again").performClick()
+        waitForIdle()
+        assertEquals("b", h.replayingMessageId)
+        assertEquals(1, count("Stop"))
+        assertEquals(1, count("Play again"))
 
         onNodeWithText("Stop").performClick()
         waitForIdle()
         assertEquals(1, h.stopSpeakingCalls)
-        assertEquals(1, count("Play again"))
+        assertEquals(2, count("Play again"))
     }
 
     @Test

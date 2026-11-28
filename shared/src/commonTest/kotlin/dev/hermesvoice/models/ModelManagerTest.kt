@@ -161,6 +161,7 @@ private class Env {
         catalog: List<ModelSpec>,
         freeSpace: () -> Long? = { null },
         attempts: Int = 4,
+        retired: Set<String> = emptySet(),
     ): FileModelManager {
         val m = FileModelManager(
             root = root,
@@ -169,6 +170,7 @@ private class Env {
             extractor = extractor,
             freeSpace = freeSpace,
             catalog = catalog,
+            retired = retired,
             scope = scope,
             dispatcher = io,
             attempts = attempts,
@@ -340,6 +342,30 @@ class ModelManagerTest {
         assertNotNull(second.installedPath("w"))
         second.download("p")
         assertContentEquals(a, read("/models/p/p.bin"))
+    }
+
+    @Test
+    fun aRetiredModelsFolderIsDeletedOnStartAndOthersAreKept() = test {
+        val data = bytes(SIZE)
+        val kept = modelOf("kept", listOf(fileOf("k.bin", data)))
+        make(listOf(kept)).apply { init(); download("kept") }
+        write("/models/old/voice.onnx", bytes(1000))
+        write("/models/old/.installed", bytes(10))
+        write("/models/unknown/x.bin", bytes(10))
+
+        val m = make(listOf(kept), retired = setOf("old", "kept", "../escape"))
+        m.init()
+        assertFalse(exists("/models/old"))
+        assertTrue(exists("/models/unknown/x.bin"))
+        assertEquals(ModelPhase.installed, m.statuses.value.getValue("kept").phase)
+        assertContentEquals(data, read("/models/kept/k.bin"))
+    }
+
+    @Test
+    fun theDefaultCatalogueOffersNoRetiredModel() {
+        val ids = defaultModelCatalog.map { it.id }.toSet()
+        assertTrue(retiredModelIds.none { it in ids })
+        assertFalse("piper-en-us-lessac-medium" in ids)
     }
 
     @Test

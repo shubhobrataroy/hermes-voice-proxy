@@ -12,9 +12,9 @@ class PrefsConversationStore(
     private val read: suspend () -> String?,
     private val write: suspend (String) -> Unit,
 ) : ConversationStore {
-    constructor(settings: Settings) : this(
-        read = { settings.getStringOrNull(KEY) },
-        write = { settings.putString(KEY, it) },
+    constructor(settings: Settings, key: String = KEY) : this(
+        read = { settings.getStringOrNull(key) },
+        write = { settings.putString(key, it) },
     )
     /**
      * Returns null when nothing is stored or the stored data is unreadable.
@@ -55,5 +55,13 @@ class PrefsConversationStore(
     companion object {
         const val KEY = "conversation_v1"
         const val MAX_MESSAGES = 200
+
+        /** Includes the host binding so changing a saved server's address cannot reuse its history. */
+        fun scopedKey(serverId: String, baseUrl: String, route: String): String {
+            fun encode(value: String) = value.encodeToByteArray().joinToString("") {
+                (it.toInt() and 0xff).toString(16).padStart(2, '0')
+            }
+            return "conversation_v2_${encode(serverId)}_${encode(baseUrl)}_${encode(route)}"
+        }
     }
 }

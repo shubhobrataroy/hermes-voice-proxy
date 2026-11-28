@@ -51,6 +51,9 @@ interface Lfm3Backend {
      */
     suspend fun speak(text: String): Map<String, Any?>
 
+    /** Reports the first audio played when the backend supports playback notifications. */
+    suspend fun speak(text: String, onPlaybackStarted: (() -> Unit)?): Map<String, Any?> = speak(text)
+
     /** Starts preparing [text] for the next [speak]. A hint: must not block or throw. */
     fun prefetch(text: String)
 
@@ -237,10 +240,15 @@ class Lfm3TextToSpeech(
         return true
     }
 
-    override suspend fun speak(text: String, locale: String?) {
+    override suspend fun speak(text: String, locale: String?) = speakAudio(text, null)
+
+    override suspend fun speakPreview(text: String, onPlaybackStarted: () -> Unit) =
+        speakAudio(text, onPlaybackStarted)
+
+    private suspend fun speakAudio(text: String, onPlaybackStarted: (() -> Unit)?) {
         if (text.isBlank()) return
         prepare()
-        val stats = guard("Speaking") { backend.speak(text) }
+        val stats = guard("Speaking") { backend.speak(text, onPlaybackStarted) }
         if (stats["cancelled"] != true) lastStats = stats
     }
 

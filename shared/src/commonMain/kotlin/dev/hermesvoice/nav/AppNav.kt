@@ -51,6 +51,12 @@ data object SettingsKey : NavKey
 @Serializable
 data object ServersKey : NavKey
 
+@Serializable
+data class ProfilesKey(val serverId: String) : NavKey
+
+@Serializable
+data class ProfileDetailKey(val serverId: String, val route: String) : NavKey
+
 /** "How Hermes sounds", full screen above the screen it was opened from. */
 @Serializable
 data object VoicePickerKey : NavKey
@@ -119,6 +125,8 @@ private val navConfig = SavedStateConfiguration {
             subclass(SettingsKey::class)
             subclass(FinderKey::class)
             subclass(ServersKey::class)
+            subclass(ProfilesKey::class)
+            subclass(ProfileDetailKey::class)
             subclass(ServerEditKey::class)
             subclass(VoicePickerKey::class)
             subclass(OnboardingKey::class)
@@ -133,6 +141,7 @@ class ServersNavigator(
     val back: () -> Unit,
     /** Opens Connect for a saved server or a new one; saving returns to Servers. */
     val edit: (ServerEditKey) -> Unit,
+    val openProfiles: (String) -> Unit = {},
 )
 
 /** What a screen shown by [AppNav] can ask the navigation to do. */
@@ -146,6 +155,7 @@ class AppNavigator(
     val openFinder: () -> Unit = {},
     /** Opens Servers on top of the current screen; back returns to it. */
     val openServers: () -> Unit = {},
+    val openProfiles: (String) -> Unit = {},
     /** Opens "How Hermes sounds" on top of the current screen; back returns to it. */
     val openVoicePicker: () -> Unit = {},
     val openSettings: () -> Unit = {},
@@ -202,6 +212,9 @@ fun AppNav(
     finder: @Composable (key: FinderKey, navigator: FinderNavigator) -> Unit = { _, _ -> },
     servers: @Composable (navigator: ServersNavigator) -> Unit = {},
     serverEditor: @Composable (key: ServerEditKey, done: () -> Unit) -> Unit = { _, _ -> },
+    canLeaveServers: () -> Boolean = { true },
+    profiles: @Composable (key: ProfilesKey, back: () -> Unit, detail: (String) -> Unit) -> Unit = { _, _, _ -> },
+    profileDetail: @Composable (key: ProfileDetailKey, back: () -> Unit) -> Unit = { _, _ -> },
     voicePicker: @Composable (back: () -> Unit, openSettings: () -> Unit) -> Unit = { _, _ -> },
     /** First launch: onboarding opens on this step (the steps before it are below it). */
     startOnboarding: OnboardingStep? = null,
@@ -310,6 +323,15 @@ fun AppNav(
         if (backStack.lastOrNull() != ServersKey) backStack.add(ServersKey)
     }
 
+    fun openProfiles(serverId: String) {
+        val key = ProfilesKey(serverId)
+        if (backStack.lastOrNull() != key) backStack.add(key)
+    }
+
+    fun back() {
+        if (backStack.size > 1) backStack.removeLastOrNull()
+    }
+
     fun openVoicePicker() {
         if (backStack.lastOrNull() != VoicePickerKey) backStack.add(VoicePickerKey)
     }
@@ -320,8 +342,9 @@ fun AppNav(
 
     val serversNavigator = remember(backStack) {
         ServersNavigator(
-            back = { if (backStack.size > 1) backStack.removeLastOrNull() },
+            back = ::back,
             edit = { key -> backStack.add(key) },
+            openProfiles = ::openProfiles,
         )
     }
 
@@ -336,6 +359,7 @@ fun AppNav(
                 backStack.add(FinderKey(FinderStep.device))
             },
             openServers = ::openServers,
+            openProfiles = ::openProfiles,
             openVoicePicker = ::openVoicePicker,
             openSettings = { selectTab(SettingsKey) },
             onboardingStep = ::showOnboarding,
@@ -356,7 +380,10 @@ fun AppNav(
     NavDisplay(
         backStack = backStack,
         modifier = modifier,
-        onBack = { if (backStack.size > 1) backStack.removeLastOrNull() },
+        onBack = {
+            val top = backStack.lastOrNull()
+            if ((top != ServersKey && top !is ProfilesKey && top !is ProfileDetailKey) || canLeaveServers()) back()
+        },
         transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
         popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
         predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
@@ -380,6 +407,12 @@ fun AppNav(
             }
             entry<ServersKey> {
                 FullScreen { servers(serversNavigator) }
+            }
+            entry<ProfilesKey> { key ->
+                FullScreen { profiles(key, ::back) { route -> backStack.add(ProfileDetailKey(key.serverId, route)) } }
+            }
+            entry<ProfileDetailKey> { key ->
+                FullScreen { profileDetail(key, ::back) }
             }
             entry<VoicePickerKey> {
                 FullScreen {

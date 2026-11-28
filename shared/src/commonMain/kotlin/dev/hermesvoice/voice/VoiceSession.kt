@@ -132,9 +132,18 @@ class VoiceSession(
 
     // ---------------------------------------------------------------- commands
 
+    /** Forget the previous conversation without tearing down the device's loaded speech engines. */
+    fun resetForProfile() {
+        check(!_state.value.active)
+        epoch++
+        silentRetries = 0
+        narrator.stop()
+        set(VoiceSessionState(muted = _state.value.muted))
+    }
+
     /** Start (or restart) listening. No-op while already listening. */
     suspend fun start() {
-        if (disposed || _state.value.phase == VoicePhase.listening) return
+        if (disposed || _state.value.phase == VoicePhase.listening || _state.value.phase == VoicePhase.preparing) return
         silentRetries = 0
         interruptWork()
         beginListening(clearTurn = false)
@@ -142,7 +151,7 @@ class VoiceSession(
 
     /**
      * The big talk button. Its meaning depends on the phase:
-     * idle -> listen; listening -> finish the utterance now;
+     * idle -> listen; preparing -> cancel; listening -> finish the utterance now;
      * thinking / speaking -> interrupt Hermes and listen.
      */
     suspend fun talkPressed() {
@@ -153,6 +162,7 @@ class VoiceSession(
                 if (_state.value.muted) set(_state.value.copy(muted = false))
                 start()
             }
+            VoicePhase.preparing -> end()
             VoicePhase.listening -> stt.stop()
             VoicePhase.thinking, VoicePhase.speaking -> interrupt()
         }
@@ -197,7 +207,7 @@ class VoiceSession(
     suspend fun setMuted(muted: Boolean) {
         if (disposed || muted == _state.value.muted) return
         trace("mute changed=$muted")
-        if (muted && _state.value.phase == VoicePhase.listening) {
+        if (muted && (_state.value.phase == VoicePhase.listening || _state.value.phase == VoicePhase.preparing)) {
             epoch++
             stopListening()
             set(
@@ -217,16 +227,16 @@ class VoiceSession(
      * Speaks arbitrary text once (the Chat screen's "Play again"). Interrupts
      * whatever the session is doing; ends idle.
      */
-    suspend fun speakOnce(text: String) {
+    suspend fun speakOnce(text: String, messageId: String? = null) {
         if (disposed) return
-        interruptWork()
-        val mine = epoch
         val script = voicer.newScript()
         val chunks = script.add(text) + script.flush() + listOfNotNull(script.notice())
         if (chunks.isEmpty()) return
+        val mine = interruptWork()
+        if (mine != epoch) return
         turn++
         trace("replay started")
-        set(_state.value.copy(phase = VoicePhase.speaking, level = 0.0, error = null))
+        set(_state.value.copy(phase = VoicePhase.speaking, level = 0.0, error = null, replayingMessageId = messageId))
         try {
             for (chunk in chunks) {
                 if (mine != epoch) return
@@ -236,9 +246,9 @@ class VoiceSession(
             throw e
         } catch (e: Exception) {
             if (mine == epoch) fail(e)
-            return
+        } finally {
+            if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle, replayingMessageId = null))
         }
-        if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle))
     }
 
     suspend fun dispose() {
@@ -260,12 +270,11 @@ class VoiceSession(
         val listenStarted = timeSource.markNow()
         val locale = options().locale
         trace("stt started engine=${stt.id} locale=${locale ?: "default"} retry=$silentRetries")
-        // Load the on-device model while the user is still talking, so it is
-        // ready by the time Hermes has answered.
+        // Start warming the reply companion before the user speaks.
         warmUpVoicer()
         set(
             _state.value.copy(
-                phase = VoicePhase.listening,
+                phase = VoicePhase.preparing,
                 level = 0.0,
                 partialTranscript = "",
                 lastUserText = if (clearTurn) "" else _state.value.lastUserText,
@@ -281,11 +290,13 @@ class VoiceSession(
             }
             trace("stt prepared elapsed_ms=${listenStarted.elapsedNow().inWholeMilliseconds}")
         } catch (e: CancellationException) {
+            if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle))
             throw e
         } catch (e: Exception) {
             if (mine == epoch) fail(e)
             return
         }
+        set(_state.value.copy(phase = VoicePhase.listening))
         val job = launchNow {
             var heardPartial = false
             try {
@@ -581,8 +592,8 @@ class VoiceSession(
             } catch (e: Exception) {
                 // A holding line that cannot be spoken is simply skipped.
             }
-            holdingSpeaking = false
             if (mine != epoch || disposed) return@launchNow
+            holdingSpeaking = false
             if (_state.value.holdingLine.isNotEmpty()) {
                 set(_state.value.copy(holdingLine = ""))
             }
@@ -653,8 +664,9 @@ class VoiceSession(
     }
 
     /** Invalidate and stop everything in flight (listen, reply, speech). */
-    private suspend fun interruptWork() {
-        epoch++
+    private suspend fun interruptWork(): Int {
+        val mine = ++epoch
+        if (_state.value.replayingMessageId != null) set(_state.value.copy(replayingMessageId = null))
         narrator.stop()
         holdingSpeaking = false
         holdingStopped = null
@@ -666,6 +678,7 @@ class VoiceSession(
         stopQuietly()
         stopListening()
         if (replyInFlight) cancelReply()
+        return mine
     }
 
     /**
@@ -696,6 +709,7 @@ class VoiceSession(
                 level = 0.0,
                 partialTranscript = "",
                 error = describeError(error),
+                replayingMessageId = null,
             ),
         )
     }

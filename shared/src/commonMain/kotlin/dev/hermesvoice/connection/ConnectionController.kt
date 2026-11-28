@@ -1,12 +1,13 @@
 package dev.hermesvoice.connection
 
+import kotlinx.coroutines.CancellationException
+
 import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesCapabilities
 import dev.hermesvoice.hermes.HermesEndpoint
 import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.SettingsController
-import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -89,13 +90,10 @@ class ConnectionController(
     }
 
     /**
-     * Drops the current connection, then connects to [url]. Used when the
-     * server in use changes, so nothing keeps talking to the old one while the
-     * new one is checked.
+     * Probes the target before replacing the current connection.
      */
-    suspend fun switchTo(url: String, apiKey: String): Boolean {
-        disconnect()
-        return connect(url, apiKey)
+    suspend fun switchTo(url: String, apiKey: String, beforeActivate: suspend () -> Boolean = { true }): Boolean {
+        return connectInternal(url, apiKey, beforeActivate, preserveStateOnFailure = true)
     }
 
     /** Disconnects and forgets the saved server and key (the last server was removed). */
@@ -106,7 +104,11 @@ class ConnectionController(
         _state.value = ServerConnectionState()
     }
 
-    suspend fun connect(url: String, apiKey: String): Boolean {
+    suspend fun connect(url: String, apiKey: String, beforeActivate: suspend () -> Boolean = { true }): Boolean =
+        connectInternal(url, apiKey, beforeActivate, preserveStateOnFailure = false)
+
+    private suspend fun connectInternal(url: String, apiKey: String, beforeActivate: suspend () -> Boolean, preserveStateOnFailure: Boolean): Boolean {
+        val previous = _state.value
         val mine = ++generation
         fun stale() = mine != generation
 
@@ -118,6 +120,7 @@ class ConnectionController(
                 serverUrl = _state.value.serverUrl,
                 error = ServerProbe.INVALID_ADDRESS,
             )
+            if (preserveStateOnFailure) _state.value = previous
             return false
         }
         val key = apiKey.trim()
@@ -136,16 +139,21 @@ class ConnectionController(
         if (caps != null) {
             log("connection check succeeded")
             try {
-                apiKeys.write(key.ifEmpty { null })
+                if (!base.substringAfter("://").contains("/p/")) apiKeys.write(key.ifEmpty { null })
                 settings.update { it.copy(serverUrl = base) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _state.value = ServerConnectionState(
+                _state.value = if (preserveStateOnFailure) previous else ServerConnectionState(
                     status = ConnectionStatus.failed,
                     serverUrl = _activeEndpoint.value?.baseUrl,
                     error = "Could not save the connection. Please try again.",
                 )
+                return false
+            }
+            if (stale()) return false
+            if (!beforeActivate()) {
+                if (!stale() && preserveStateOnFailure) _state.value = previous
                 return false
             }
             if (stale()) return false
@@ -155,23 +163,11 @@ class ConnectionController(
             return true
         }
 
-        dropEndpointIfSameServer(base)
-        _state.value = result.toState()
+        _state.value = if (preserveStateOnFailure) previous else result.toState()
         return false
     }
 
-    /**
-     * A failed test of the server we are already connected to means that
-     * connection can no longer be trusted; a different server is left alone.
-     */
-    private fun dropEndpointIfSameServer(tested: String) {
-        val active = _activeEndpoint.value ?: return
-        if (active.baseUrl == tested) {
-            log("active endpoint cleared after failed connection check")
-            _activeEndpoint.value = null
-            _activeCapabilities.value = null
-        }
-    }
+
 }
 
 private class ServerAddress(val scheme: String, val host: String, val port: Int?)
