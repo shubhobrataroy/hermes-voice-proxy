@@ -2,7 +2,6 @@ package dev.hermesvoice.nav
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -10,6 +9,7 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
@@ -18,13 +18,11 @@ import dev.hermesvoice.chat.ConversationState
 import dev.hermesvoice.connection.ConnectionStatus
 import dev.hermesvoice.connection.ServerConnectionState
 import dev.hermesvoice.servers.HermesProfile
-import dev.hermesvoice.servers.ServerList
 import dev.hermesvoice.servers.ServerProfile
 import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.InMemoryConversationStore
 import dev.hermesvoice.ui.chat.ChatScreen
-import dev.hermesvoice.ui.servers.ServersActions
-import dev.hermesvoice.ui.servers.ServersScreen
+import dev.hermesvoice.ui.servers.ProfilePickerContent
 import dev.hermesvoice.ui.theme.AppTheme
 import dev.hermesvoice.ui.voice.VoiceScreen
 import dev.hermesvoice.ui.voice.VoiceScreenActions
@@ -72,8 +70,9 @@ class ProfileNavigationTest {
                                 VoiceSessionState(),
                                 ActiveVoiceRoute.onDevice,
                                 ServerConnectionState(status = ConnectionStatus.connected),
-                                VoiceScreenActions({}, {}, {}, nav.openServers, nav.openChat),
+                                VoiceScreenActions({}, {}, {}, nav.openServers, nav.openChat, onOpenProfiles = { nav.openProfiles("home") }),
                                 profileLabel = label,
+                                profileName = current.profile(route.value)?.label,
                             )
                         },
                         chat = {
@@ -82,28 +81,27 @@ class ProfileNavigationTest {
                                 conversation,
                                 onPlayAgain = null,
                                 profileLabel = label,
-                                onOpenProfiles = nav.openServers,
+                                onOpenProfiles = { nav.openProfiles("home") },
                             )
                         },
                         models = {},
                         settings = { _, _ -> },
-                        servers = { nav ->
-                            ServersScreen(
-                                list = ServerList(listOf(current), activeId = "home"),
-                                health = emptyMap(),
-                                found = emptyList(),
-                                switchBlocked = blocked.value,
-                                actions = ServersActions(
-                                    onBack = nav.back,
-                                    onSelectProfile = { _, selected ->
-                                        if (!failure.value) {
-                                            route.value = selected
-                                            nav.back()
-                                        }
-                                    },
-                                ),
-                                selectionError = if (failure.value) "Could not connect" else null,
+                        profiles = { key, back, _ ->
+                            ProfilePickerContent(
+                                server = current,
+                                activeRoute = route.value,
+                                canSwitch = !blocked.value,
+                                status = if (failure.value) "Could not connect" else null,
+                                onSelect = {
+                                    if (!failure.value) {
+                                        route.value = it.route
+                                        back()
+                                    }
+                                },
+                                onServers = back,
+                                onManage = {},
                             )
+                            check(key.serverId == current.id)
                         },
                     )
                 }
@@ -111,7 +109,7 @@ class ProfileNavigationTest {
         }
         onNodeWithTag("voice-connection-chip").performClick()
         onNodeWithTag("profile-home-coding").performClick()
-        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals("Connection: Home \u00b7 Coding, Connected. Open servers")
+        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals("Connection: Home \u00b7 Coding, Connected. Choose profile")
         onNodeWithTag("nav-chat").performClick()
         onNodeWithTag("chat-profile").assertTextContains("Coding", substring = true).performClick()
         onNodeWithTag("profile-home-").performClick()
@@ -125,9 +123,9 @@ class ProfileNavigationTest {
         failure.value = true
         waitForIdle()
         onNodeWithTag("profile-home-coding").performClick()
-        onNodeWithTag("profile-selection-error").assertExists()
-        onNodeWithTag("servers-back").performClick()
-        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals("Connection: Home \u00b7 Personal, Connected. Open servers")
+        onNodeWithTag("profile-status").assertExists()
+        onNodeWithText("Servers").performClick()
+        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals("Connection: Home \u00b7 Personal, Connected. Choose profile")
         conversation.dispose()
         scope.cancel()
     }

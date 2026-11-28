@@ -79,7 +79,7 @@ class ServersScreenTest {
         onRemove = { calls += "remove:$it" },
         onAdd = { calls += "add:${it?.name}" },
         onAutoSwitch = { calls += "auto:$it" },
-        onSelectProfile = { id, route -> calls += "profile:$id:$route" },
+        onOpenProfiles = { id -> calls += "profiles:$id" },
     )
 
     private fun ComposeUiTest.pump(
@@ -100,7 +100,7 @@ class ServersScreenTest {
     private val isRadio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
 
     @Test
-    fun connectingDisablesBackAndProfileHasFullTouchHeight() = runComposeUiTest {
+    fun connectingDisablesBack() = runComposeUiTest {
         val server = home.copy(profiles = listOf(HermesProfile(route = "coding", label = "Coding")))
         setContent {
             AppTheme {
@@ -118,23 +118,15 @@ class ServersScreenTest {
         }
         onNodeWithTag("profile-connecting").assertExists()
         onNodeWithTag("servers-back").assertIsNotEnabled()
-        onNodeWithTag("profile-home-coding").assertHeightIsAtLeast(48.dp).assertIsNotEnabled()
     }
 
     @Test
-    fun profilesAreGroupedAndSelectionRespectsBusyState() = runComposeUiTest {
-        val server = home.copy(profiles = listOf(HermesProfile(route = "", label = "Personal"), HermesProfile(route = "coding", label = "Coding")))
-        pump(servers = ServerList(listOf(server), activeId = server.id))
-        onNodeWithTag("profile-home-").assertIsSelected()
-        onNodeWithTag("profile-home-coding").performClick()
-        assertEquals(listOf("profile:home:coding"), calls)
-    }
-
-    @Test
-    fun profileSelectionIsDisabledDuringTurn() = runComposeUiTest {
-        val server = home.copy(profiles = listOf(HermesProfile(route = "coding", label = "Coding")))
+    fun showsProfileCountAndOpensManagementForTheSelectedServer() = runComposeUiTest {
+        val server = home.copy(profiles = listOf(HermesProfile(), HermesProfile(route = "coding", label = "Coding")))
         pump(blocked = true, servers = ServerList(listOf(server), activeId = server.id))
-        onNodeWithTag("profile-home-coding").assertIsNotEnabled()
+        onNodeWithText("2 profiles").assertExists()
+        onNodeWithTag("server-profiles-home").assertIsEnabled().performClick()
+        assertEquals(listOf("profiles:home"), calls)
     }
 
     @Test

@@ -50,6 +50,12 @@ data object SettingsKey : NavKey
 @Serializable
 data object ServersKey : NavKey
 
+@Serializable
+data class ProfilesKey(val serverId: String) : NavKey
+
+@Serializable
+data class ProfileDetailKey(val serverId: String, val route: String) : NavKey
+
 /**
  * Connect opened from Servers. [serverId] edits that saved server; without it a new one is
  * added, prefilled with [url] and [name] when it was found on the network.
@@ -92,6 +98,8 @@ private val navConfig = SavedStateConfiguration {
             subclass(SettingsKey::class)
             subclass(FinderKey::class)
             subclass(ServersKey::class)
+            subclass(ProfilesKey::class)
+            subclass(ProfileDetailKey::class)
             subclass(ServerEditKey::class)
         }
     }
@@ -103,6 +111,7 @@ class ServersNavigator(
     val back: () -> Unit,
     /** Opens Connect for a saved server or a new one; saving returns to Servers. */
     val edit: (ServerEditKey) -> Unit,
+    val openProfiles: (String) -> Unit = {},
 )
 
 /** What a screen shown by [AppNav] can ask the navigation to do. */
@@ -116,6 +125,7 @@ class AppNavigator(
     val openFinder: () -> Unit = {},
     /** Opens Servers on top of the current screen; back returns to it. */
     val openServers: () -> Unit = {},
+    val openProfiles: (String) -> Unit = {},
 )
 
 /** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
@@ -152,6 +162,8 @@ fun AppNav(
     servers: @Composable (navigator: ServersNavigator) -> Unit = {},
     serverEditor: @Composable (key: ServerEditKey, done: () -> Unit) -> Unit = { _, _ -> },
     canLeaveServers: () -> Boolean = { true },
+    profiles: @Composable (key: ProfilesKey, back: () -> Unit, detail: (String) -> Unit) -> Unit = { _, _, _ -> },
+    profileDetail: @Composable (key: ProfileDetailKey, back: () -> Unit) -> Unit = { _, _ -> },
 ) {
     val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
     val tabState = rememberSaveableStateHolder()
@@ -239,10 +251,20 @@ fun AppNav(
         if (backStack.lastOrNull() != ServersKey) backStack.add(ServersKey)
     }
 
+    fun openProfiles(serverId: String) {
+        val key = ProfilesKey(serverId)
+        if (backStack.lastOrNull() != key) backStack.add(key)
+    }
+
+    fun back() {
+        if (backStack.size > 1) backStack.removeLastOrNull()
+    }
+
     val serversNavigator = remember(backStack) {
         ServersNavigator(
-            back = { if (backStack.size > 1) backStack.removeLastOrNull() },
+            back = ::back,
             edit = { key -> backStack.add(key) },
+            openProfiles = ::openProfiles,
         )
     }
 
@@ -257,6 +279,7 @@ fun AppNav(
                 backStack.add(FinderKey(FinderStep.device))
             },
             openServers = ::openServers,
+            openProfiles = ::openProfiles,
         )
     }
 
@@ -265,9 +288,8 @@ fun AppNav(
         backStack = backStack,
         modifier = modifier,
         onBack = {
-            if (backStack.size > 1 && (backStack.lastOrNull() != ServersKey || canLeaveServers())) {
-                backStack.removeLastOrNull()
-            }
+            val top = backStack.lastOrNull()
+            if ((top != ServersKey && top !is ProfilesKey && top !is ProfileDetailKey) || canLeaveServers()) back()
         },
         transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
         popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
@@ -287,6 +309,12 @@ fun AppNav(
             }
             entry<ServersKey> {
                 FullScreen { servers(serversNavigator) }
+            }
+            entry<ProfilesKey> { key ->
+                FullScreen { profiles(key, ::back) { route -> backStack.add(ProfileDetailKey(key.serverId, route)) } }
+            }
+            entry<ProfileDetailKey> { key ->
+                FullScreen { profileDetail(key, ::back) }
             }
             entry<ServerEditKey> { key ->
                 FullScreen {
