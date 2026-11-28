@@ -86,9 +86,9 @@ class VoiceSessionController(
 
     /** The route in effect, from the Settings preference and server capabilities. */
     val activeRoute: StateFlow<ActiveVoiceRoute> = combine(
-        settings.state.map { it.voiceRoute },
+        settings.state.map { it.voiceRoute to it.phoneOnly },
         connection.activeCapabilities,
-    ) { preference, caps -> resolveVoiceRoute(preference, caps) }
+    ) { (preference, phoneOnly), caps -> resolveVoiceRoute(preference, caps, phoneOnly) }
         .stateIn(scope, SharingStarted.Eagerly, currentRoute())
 
     private var built: Built
@@ -185,6 +185,19 @@ class VoiceSessionController(
     /** End the session (the red X). */
     suspend fun end() = built.session.end()
 
+    /**
+     * Starts a turn with [text] as if it had been said: shown as the user's words, sent, and
+     * the reply spoken. Used by the suggestion chips at the end of onboarding; the microphone
+     * is not needed for it.
+     */
+    suspend fun startTextTurn(text: String) {
+        if (!voiceAvailable) {
+            _state.value = _state.value.copy(error = routeUnavailableMessage())
+            return
+        }
+        built.session.startTextTurn(text)
+    }
+
     /** Speak a reply again (Chat screen's "Play again"). */
     suspend fun speakOnce(text: String, messageId: String? = null) = withTurn { built.session.speakOnce(text, messageId) }
 
@@ -278,7 +291,11 @@ class VoiceSessionController(
     // ----------------------------------------------------------------- building
 
     private fun currentRoute(): ActiveVoiceRoute =
-        resolveVoiceRoute(settings.state.value.voiceRoute, connection.activeCapabilities.value)
+        resolveVoiceRoute(
+            settings.state.value.voiceRoute,
+            connection.activeCapabilities.value,
+            settings.state.value.phoneOnly,
+        )
 
     private fun selection(): Selection {
         val s = settings.state.value
@@ -335,7 +352,9 @@ class VoiceSessionController(
             activity = conversation.activity,
             voicer = ReplyVoicer(
                 log = sessionLog,
-                companion = { currentCompanion() },
+                // In phone-only mode the same model writes the answer itself, so it is not
+                // also asked to reword it.
+                companion = { if (settings.state.value.phoneOnly) null else currentCompanion() },
                 profile = {
                     VoiceProfile(
                         languages = if (tts is VoiceLanguages) tts.languages else emptySet(),
