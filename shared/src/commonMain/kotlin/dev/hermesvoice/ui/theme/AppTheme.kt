@@ -18,6 +18,7 @@ import org.jetbrains.compose.resources.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import dev.hermesvoice.resources.Res
 import dev.hermesvoice.resources.inter_400
 import dev.hermesvoice.resources.inter_500
@@ -144,6 +145,27 @@ class AppTextStyles(
         color = AppColors.muted,
     )
 
+    /**
+     * 11 semibold with +0.6 tracking, for short labels over a group ("THIS PHONE"). Callers
+     * upper-case the text; the colour is set by the caller.
+     */
+    val overline: TextStyle = TextStyle(
+        fontFamily = inter,
+        fontSize = AppTypeScale.overline,
+        lineHeight = AppTypeScale.overlineLine,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = AppTypeScale.overlineTracking,
+        color = AppColors.muted,
+    )
+
+    /** Inter 11, the smallest caption (under a route step). */
+    val micro: TextStyle = TextStyle(
+        fontFamily = inter,
+        fontSize = AppTypeScale.overline,
+        lineHeight = AppTypeScale.microLine,
+        color = AppColors.muted,
+    )
+
     /** JetBrains Mono at [size], for technical strings such as hostnames. */
     fun mono(size: TextUnit, color: Color = AppColors.text): TextStyle = TextStyle(
         fontFamily = jetBrainsMono,
@@ -170,19 +192,31 @@ fun AppTheme(content: @Composable () -> Unit) {
         AppTextStyles(inter, jetBrainsMono)
     }
 
+    // Material roles as the colour board maps them: accent is primary (Material's own
+    // controls, such as dialog buttons), teal is tertiary, ink is onSurface. The app's own
+    // buttons draw with AppColors.primary (ink) and do not read this scheme.
     val colorScheme = lightColorScheme(
-        primary = AppColors.primary,
+        primary = AppColors.accent,
         onPrimary = AppColors.onPrimary,
+        primaryContainer = AppColors.accentSoft,
+        onPrimaryContainer = AppColors.onAccentSoft,
         secondary = AppColors.accent,
         onSecondary = AppColors.onPrimary,
+        secondaryContainer = AppColors.accentSoft,
+        onSecondaryContainer = AppColors.onAccentSoft,
         tertiary = AppColors.device,
         onTertiary = AppColors.onPrimary,
+        tertiaryContainer = AppColors.deviceSoft,
+        onTertiaryContainer = AppColors.onDeviceSoft,
         error = AppColors.danger,
         onError = AppColors.onPrimary,
+        errorContainer = AppColors.dangerSoft,
+        onErrorContainer = AppColors.onDangerSoft,
         background = AppColors.background,
         onBackground = AppColors.text,
         surface = AppColors.surface,
         onSurface = AppColors.text,
+        surfaceVariant = AppColors.surface2,
         onSurfaceVariant = AppColors.muted,
         surfaceContainerLowest = AppColors.surface,
         surfaceContainerLow = AppColors.surface,
@@ -216,25 +250,40 @@ fun AppTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** Material 3 default type scale with the body face applied and the text colour set. */
+/**
+ * The Material 3 type scale of the typography board (design/BrandType.dc.html): light
+ * headlines at regular weight, 600 for titles, buttons and chips. Sizes and line heights in sp.
+ */
 private fun appTypography(inter: FontFamily): Typography {
     val base = Typography()
-    fun TextStyle.inText(): TextStyle = copy(fontFamily = inter, color = AppColors.text)
+    fun TextStyle.set(
+        size: Int,
+        line: Int,
+        weight: FontWeight = FontWeight.Normal,
+        tracking: Double = 0.0,
+    ): TextStyle = copy(
+        fontFamily = inter,
+        color = AppColors.text,
+        fontSize = size.sp,
+        lineHeight = line.sp,
+        fontWeight = weight,
+        letterSpacing = tracking.sp,
+    )
     return Typography(
-        displayLarge = base.displayLarge.inText(),
-        displayMedium = base.displayMedium.inText(),
-        displaySmall = base.displaySmall.inText(),
-        headlineLarge = base.headlineLarge.inText(),
-        headlineMedium = base.headlineMedium.inText(),
-        headlineSmall = base.headlineSmall.inText(),
-        titleLarge = base.titleLarge.inText(),
-        titleMedium = base.titleMedium.inText(),
-        titleSmall = base.titleSmall.inText(),
-        bodyLarge = base.bodyLarge.inText(),
-        bodyMedium = base.bodyMedium.inText(),
-        bodySmall = base.bodySmall.inText(),
-        labelLarge = base.labelLarge.inText(),
-        labelMedium = base.labelMedium.inText(),
-        labelSmall = base.labelSmall.inText(),
+        displayLarge = base.displayLarge.set(44, 52, tracking = -0.8),
+        displayMedium = base.displayMedium.set(40, 46, tracking = -0.8),
+        displaySmall = base.displaySmall.set(34, 40, tracking = -0.6),
+        headlineLarge = base.headlineLarge.set(32, 38, tracking = -0.5),
+        headlineMedium = base.headlineMedium.set(28, 34, tracking = -0.4),
+        headlineSmall = base.headlineSmall.set(24, 30, tracking = -0.3),
+        titleLarge = base.titleLarge.set(18, 24, FontWeight.SemiBold),
+        titleMedium = base.titleMedium.set(16, 22, FontWeight.SemiBold),
+        titleSmall = base.titleSmall.set(15, 20, FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.set(15, 22),
+        bodyMedium = base.bodyMedium.set(14, 20),
+        bodySmall = base.bodySmall.set(13, 18),
+        labelLarge = base.labelLarge.set(14, 20, FontWeight.SemiBold),
+        labelMedium = base.labelMedium.set(12, 16, FontWeight.SemiBold),
+        labelSmall = base.labelSmall.set(11, 13, FontWeight.SemiBold, tracking = 0.6),
     )
 }

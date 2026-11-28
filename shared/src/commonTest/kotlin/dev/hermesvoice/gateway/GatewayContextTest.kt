@@ -1,5 +1,7 @@
 package dev.hermesvoice.gateway
 
+import dev.hermesvoice.chat.a2ui.ReplyDecoder
+import dev.hermesvoice.chat.a2ui.ReplySurface
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -14,8 +16,8 @@ class GatewayContextTest {
             language = "bn-BD",
         ),
         output = GatewayContext.Output.Spoken(
-            voiceId = "piper-lessac",
-            voiceLabel = "Piper · Lessac",
+            voiceId = "kokoro",
+            voiceLabel = "Kokoro",
             voiceLanguages = setOf("en"),
             rewriter = "Gemma 4 E2B",
             narration = true,
@@ -30,13 +32,14 @@ class GatewayContextTest {
         assertEquals(
             mapOf(
                 "gateway" to "hermes-voice-proxy",
-                "gateway_context_version" to "1",
+                "gateway_context_version" to "2",
                 "gateway_platform" to "Android",
+                "reply_catalogs" to "${ReplySurface.DISPLAY_CATALOG} ${ReplySurface.CHOICES_CATALOG}",
                 "input_mode" to "speech",
                 "input_transcriber" to "gemma-4-e2b",
                 "input_language" to "bn-BD",
                 "output_mode" to "speech",
-                "output_voice" to "piper-lessac",
+                "output_voice" to "kokoro",
                 "output_voice_languages" to "en",
                 "output_rewriter" to "Gemma 4 E2B",
                 "output_narration" to "true",
@@ -78,12 +81,12 @@ class GatewayContextTest {
     @Test
     fun spokenNoteExplainsRecognitionSpeechAndHowToReply() {
         val note = spoken.systemNote()
-        assertTrue(note.startsWith("[hermes-voice-proxy · gateway context v1]"))
+        assertTrue(note.startsWith("[hermes-voice-proxy · gateway context v2]"))
         assertTrue("Gemma 4 E2B" in note)
         assertTrue("recognition mistakes" in note)
         assertTrue("bn-BD" in note)
         assertTrue("hermes.tool.progress" in note)
-        assertTrue("Piper · Lessac" in note)
+        assertTrue("Kokoro" in note)
         assertTrue("rewrites your reply" in note)
         assertTrue("reads only: en" in note)
         assertTrue("listens again" in note)
@@ -115,5 +118,17 @@ class GatewayContextTest {
         assertTrue("markdown is not rendered" in note)
         assertFalse("recognition mistakes" in note)
         assertFalse("Put the answer in the first sentence" in note)
+    }
+
+    @Test
+    fun advertisedChoiceExampleRendersForTypedAndSpokenTurns() {
+        for (context in listOf(typed, spoken)) {
+            val decoder = ReplyDecoder()
+            decoder.push(context.systemNote())
+            decoder.finish()
+            assertEquals("2:30 PM", decoder.surface?.summary)
+            assertEquals(ReplySurface.CHOICES_CATALOG, decoder.surface?.catalogId)
+            assertTrue(ReplySurface.DISPLAY_CATALOG in context.systemNote())
+        }
     }
 }

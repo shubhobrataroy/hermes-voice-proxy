@@ -1,6 +1,8 @@
 package dev.hermesvoice.platform
 
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.chat.ConversationStore
+import dev.hermesvoice.chat.PrefsConversationStore
 import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.servers.NoServerDiscovery
@@ -26,8 +28,14 @@ import okio.Path
  */
 interface PlatformServices {
     suspend fun prepare() {}
-    /** Plain preferences: settings and the saved conversation. */
+    /** Plain preferences for app settings. */
     val settings: Settings
+
+    /** Storage for conversation history; defaults to the platform preferences. */
+    val conversationStore: ConversationStore get() = conversationStore(PrefsConversationStore.KEY)
+
+    /** Storage for the conversation matching this server and profile. */
+    fun conversationStore(key: String): ConversationStore = PrefsConversationStore(settings, key)
 
     /** Where the Hermes API key is kept (the platform keystore where there is one). */
     val apiKeyStore: ApiKeyStore

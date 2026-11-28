@@ -1,5 +1,7 @@
 package dev.hermesvoice
 
+import dev.hermesvoice.ui.voice.ServerVoiceInfo
+import dev.hermesvoice.ui.voice.VoicePickerScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.app.AppGraph
 import dev.hermesvoice.app.AppGraphLoader
@@ -49,6 +52,7 @@ import dev.hermesvoice.ui.theme.appBackdrop
 import dev.hermesvoice.ui.voice.VoiceScreen
 import dev.hermesvoice.ui.voice.VoiceScreenActions
 import dev.hermesvoice.voice.VoicePhase
+import dev.hermesvoice.voice.effectiveVoiceName
 import kotlinx.coroutines.launch
 
 /** The whole app. Each platform's entry point calls this with its process-wide loader. */
@@ -116,8 +120,19 @@ private fun AppContent(graph: AppGraph) {
                 onWorking = { switchingProfile = it },
             )
         },
+        voicePicker = { back, openSettings -> VoicePickerRoute(graph, back, openSettings) },
     )
     ServerNotice(graph)
+    ServerRecovery(graph)
+}
+
+/** Reconnects to a server that went away and came back, while the app is in the foreground. */
+@Composable
+private fun ServerRecovery(graph: AppGraph) {
+    LifecycleResumeEffect(graph) {
+        val retries = graph.scope.launch { graph.servers.keepReconnecting() }
+        onPauseOrDispose { retries.cancel() }
+    }
 }
 
 @Composable
@@ -194,10 +209,11 @@ private fun ChatTab(graph: AppGraph) {
     val servers by graph.servers.list.collectAsStateWithLifecycle()
     val navigator = LocalAppNavigator.current
     var showProfiles by remember { mutableStateOf(false) }
+    val endpoint by graph.connection.activeEndpoint.collectAsStateWithLifecycle()
     ChatScreen(
         conversation = graph.conversation,
-        onPlayAgain = { text -> graph.scope.launch { graph.voice.speakOnce(text) } },
-        speaking = session.phase == VoicePhase.speaking,
+        onPlayAgain = { message -> graph.scope.launch { graph.voice.speakOnce(message.text, message.id) } },
+        replayingMessageId = session.replayingMessageId,
         onStopSpeaking = { graph.scope.launch { graph.voice.end() } },
         onOpenVoice = navigator.openVoice,
         profileLabel = servers.selectionLabel() ?: "Choose profile",
@@ -206,8 +222,14 @@ private fun ChatTab(graph: AppGraph) {
         profileServerId = servers.activeId,
         profileRoute = servers.activeRoute,
         profileName = servers.active?.profile(servers.activeRoute)?.label,
+        choicesAvailable = session.phase == VoicePhase.idle,
+        activeEndpoint = endpoint?.baseUrl,
+        onChoice = { messageId, componentId ->
+            if (graph.voice.state.value.phase == VoicePhase.idle) {
+                graph.conversation.selectReplyChoice(messageId, componentId)
+            }
+        },
     )
-    if (showProfiles) TabProfiles(graph, onDismiss = { showProfiles = false })
 }
 
 @Composable
@@ -225,10 +247,37 @@ private fun TabProfiles(graph: AppGraph, onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun VoicePickerRoute(graph: AppGraph, back: () -> Unit, openSettings: () -> Unit) {
+    val session by graph.voice.state.collectAsStateWithLifecycle()
+    val connection by graph.connection.state.collectAsStateWithLifecycle()
+    val endpoint by graph.connection.activeEndpoint.collectAsStateWithLifecycle()
+    val capabilities by graph.connection.activeCapabilities.collectAsStateWithLifecycle()
+    val navigator = LocalAppNavigator.current
+    VoicePickerScreen(
+        manager = graph.models,
+        settings = graph.settings,
+        server = ServerVoiceInfo(
+            // The saved address shows even when the server never answered.
+            host = connection.hostLabel.takeIf { endpoint != null && it.isNotEmpty() },
+            hasVoice = capabilities?.hasNativeVoice == true,
+        ),
+        onBack = back,
+        onOpenModels = {
+            back()
+            navigator.openModels()
+        },
+        onChangeRoute = openSettings,
+        preview = graph.voice.preview,
+        previewBlocked = session.active,
+    )
+}
+
+@Composable
 private fun ModelsTab(graph: AppGraph) {
     val navigator = LocalAppNavigator.current
     ModelsScreen(
         onFindModel = navigator.openFinder,
+        onOpenVoice = navigator.openVoicePicker,
         manager = graph.models,
         settings = graph.settings,
         freeSpace = graph.platform::freeSpaceBytes,
@@ -249,6 +298,7 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
     val statuses by graph.models.statuses.collectAsStateWithLifecycle()
     val companionSpec = remember(statuses) { graph.engines.companionSpec() }
     val servers by graph.servers.list.collectAsStateWithLifecycle()
+    val current by graph.settings.state.collectAsStateWithLifecycle()
     SettingsScreen(
         settings = graph.settings,
         connection = graph.connection,
@@ -256,8 +306,10 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
         onChangeServer = onChangeServer,
         modelName = { id -> graph.models.spec(id)?.name },
         onOpenModels = onOpenModels,
+        onOpenVoice = LocalAppNavigator.current.openVoicePicker,
         phoneTools = graph.platform.phoneTools,
         activeServerName = servers.active?.name,
+        voiceName = effectiveVoiceName(graph.models.catalog, statuses, current.ttsModelId),
     )
 }
 

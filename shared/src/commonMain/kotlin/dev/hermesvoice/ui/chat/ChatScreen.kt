@@ -40,6 +40,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -91,7 +92,7 @@ import kotlinx.coroutines.launch
  * The text conversation with Hermes: transcript plus composer. The app shell provides the
  * safe area and the bottom navigation.
  *
- * @param speaking true while the voice session is speaking; "Play again" turns into "Stop".
+ * @param replayingMessageId the reply whose playback can currently be stopped.
  * @param onPlayAgain speaks a reply once; when null the "Play again" action is not offered.
  * @param onStopSpeaking ends the speech that is playing.
  * @param onOpenVoice the mic button of the composer (switches to the Voice tab).
@@ -100,9 +101,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(
     conversation: ConversationController,
-    onPlayAgain: ((String) -> Unit)?,
+    onPlayAgain: ((ChatMessage) -> Unit)?,
     modifier: Modifier = Modifier,
-    speaking: Boolean = false,
+    replayingMessageId: String? = null,
     onStopSpeaking: () -> Unit = {},
     onOpenVoice: () -> Unit = {},
     clock: Clock = Clock.System,
@@ -112,6 +113,9 @@ fun ChatScreen(
     profileServerId: String? = null,
     profileRoute: String = "",
     profileName: String? = null,
+    onChoice: (String, String) -> Unit = conversation::selectReplyChoice,
+    choicesAvailable: Boolean = true,
+    activeEndpoint: String? = null,
 ) {
     val state by conversation.state.collectAsState()
     val agentName = profileName ?: "Hermes"
@@ -141,7 +145,11 @@ fun ChatScreen(
                 MessageList(
                     messages = state.messages,
                     agentName = agentName,
-                    speaking = speaking,
+                    sessionId = state.sessionId,
+                    activeEndpoint = activeEndpoint,
+                    busy = state.busy || !choicesAvailable,
+                    onChoice = onChoice,
+                    replayingMessageId = replayingMessageId,
                     clock = clock,
                     onPlay = onPlayAgain,
                     onStopSpeaking = onStopSpeaking,
@@ -246,7 +254,7 @@ private fun subtitleOf(state: ConversationState): String {
     val origins = state.messages.filter { it.role == MessageRole.user }.map { it.origin }.toSet()
     val noun = if (count == 1) "message" else "messages"
     val kind = when {
-        origins.size > 1 -> " · voice and text"
+        MessageOrigin.spoken in origins && origins.size > 1 -> " · voice and text"
         origins.contains(MessageOrigin.spoken) -> " · voice"
         else -> " · text"
     }
@@ -284,14 +292,19 @@ private fun LazyListState.extentAfter(): Int {
 private fun MessageList(
     messages: List<ChatMessage>,
     agentName: String,
-    speaking: Boolean,
+    sessionId: String?,
+    activeEndpoint: String?,
+    busy: Boolean,
+    onChoice: (String, String) -> Unit,
+    replayingMessageId: String?,
     clock: Clock,
-    onPlay: ((String) -> Unit)?,
+    onPlay: ((ChatMessage) -> Unit)?,
     onStopSpeaking: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val retryAllowed = messages.lastOrNull { it.role == MessageRole.user }?.actionContent == null
     // Follows the newest message unless the user scrolled away from the end.
     var nearBottom by remember { mutableStateOf(true) }
 
@@ -304,6 +317,17 @@ private fun MessageList(
             )
         }.collect { (_, _, scrolling) ->
             if (scrolling) nearBottom = listState.extentAfter() < NearBottomPx
+        }
+    }
+    val currentMessages by rememberUpdatedState(messages)
+    // The keyboard and system insets change the viewport after a reply arrives.
+    // Keep following on resize only when the user was already following.
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.layoutInfo.viewportSize.height }.collect {
+            if (nearBottom && currentMessages.isNotEmpty()) {
+                listState.scrollToItem(currentMessages.lastIndex)
+                listState.scrollBy(1_000_000f)
+            }
         }
     }
     LaunchedEffect(messages) {
@@ -328,9 +352,14 @@ private fun MessageList(
                     message = m,
                     agentName = agentName,
                     isLast = i == messages.lastIndex,
-                    speaking = speaking,
+                    choicesEnabled = i == messages.lastIndex && !busy && sessionId != null &&
+                        m.surfaceSessionId == sessionId && activeEndpoint != null &&
+                        m.surfaceEndpoint == activeEndpoint && !m.choicesConsumed && m.status == MessageStatus.complete,
+                    retryAllowed = retryAllowed,
+                    onChoice = { componentId -> onChoice(m.id, componentId) },
+                    speaking = m.id == replayingMessageId,
                     clock = clock,
-                    onPlay = onPlay?.let { play -> { play(m.text) } },
+                    onPlay = onPlay?.let { play -> { play(m) } },
                     onStopSpeaking = onStopSpeaking,
                     onCancel = onCancel,
                     onRetry = onRetry,
@@ -412,6 +441,9 @@ private fun AssistantMessage(
     message: ChatMessage,
     agentName: String,
     isLast: Boolean,
+    choicesEnabled: Boolean,
+    retryAllowed: Boolean,
+    onChoice: (String) -> Unit,
     speaking: Boolean,
     clock: Clock,
     onPlay: (() -> Unit)?,
@@ -446,13 +478,19 @@ private fun AssistantMessage(
                     Spacer(Modifier.height(6.dp))
                     WorkingIndicator(startedAt = message.createdAt, clock = clock)
                 } else {
-                    if (hasText) {
+                    if (hasText && message.surface?.summary != reply) {
                         Spacer(Modifier.height(4.dp))
                         SelectionContainer {
                             Text(
                                 text = reply,
                                 style = AppText.body.copy(lineHeight = AppTypeScale.body * 1.5f),
                             )
+                        }
+                    }
+                    if (message.status == MessageStatus.complete) {
+                        message.surface?.let { surface ->
+                            Spacer(Modifier.height(10.dp))
+                            ReplySurfaceCard(surface, choicesEnabled, onChoice)
                         }
                     }
                     when (message.status) {
@@ -499,7 +537,7 @@ private fun AssistantMessage(
                         )
                     }
                 }
-                MessageStatus.failed -> if (isLast) {
+                MessageStatus.failed -> if (isLast && retryAllowed) {
                     ActionPill(
                         tag = "chat-retry",
                         label = "Retry",

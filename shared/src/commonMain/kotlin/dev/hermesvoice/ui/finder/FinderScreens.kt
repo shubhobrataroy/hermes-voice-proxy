@@ -65,6 +65,10 @@ import dev.hermesvoice.models.finder.nominalMemoryGb
 import dev.hermesvoice.models.finder.tierFor
 import dev.hermesvoice.models.finder.tierSentence
 import dev.hermesvoice.models.finder.understands
+import dev.hermesvoice.models.finder.LanguageVoices
+import dev.hermesvoice.models.finder.VoiceOption
+import dev.hermesvoice.models.finder.VoicePriority
+import dev.hermesvoice.models.finder.voicePickKey
 import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
@@ -108,7 +112,7 @@ fun FinderDeviceScreen(
     val tier = tierFor(memory)
 
     FinderScaffold(
-        stepLabel = "Step 1 of 3 · Your phone",
+        stepLabel = "Step 1 of 4 · Your phone",
         filledSteps = 1,
         backLabel = "Back to models",
         onBack = onBack,
@@ -391,17 +395,17 @@ fun FinderUseScreen(
     var showMore by remember { mutableStateOf(answers.languages.any { code -> moreLanguages.any { it.code == code } }) }
 
     FinderScaffold(
-        stepLabel = "Step 2 of 3 · Your use",
+        stepLabel = "Step 2 of 4 · Your use",
         filledSteps = 2,
         backLabel = "Back to step 1",
         onBack = onBack,
         action = "Skip" to onSkip,
         bottom = {
             PrimaryButton(
-                "Show my matches",
+                "Next: how it sounds",
                 onPressed = onNext,
                 trailingIcon = AppIcons.arrowRight(AppIconStroke.bold),
-                modifier = Modifier.testTag("finder-show-matches"),
+                modifier = Modifier.testTag("finder-next-voice"),
             )
         },
     ) {
@@ -560,6 +564,219 @@ private fun UseTile(use: UseCase, selected: Boolean, onToggle: (Boolean) -> Unit
 // ---------------------------------------------------------------- step 3
 
 /**
+ * Step 3, "How it sounds": what matters most in a voice, then the voice for each language
+ * spoken, best first, with the others to pick from; and whether a server's own voice should
+ * win when it has one.
+ *
+ * @param choices the voices per language, from [voiceChoices].
+ * @param preferServer the current state of "Prefer the server's voice".
+ */
+@Composable
+fun FinderVoiceScreen(
+    answers: FinderAnswers,
+    onAnswers: (FinderAnswers) -> Unit,
+    choices: List<LanguageVoices>,
+    preferServer: Boolean,
+    onBack: () -> Unit,
+    onSkip: () -> Unit,
+    onNext: () -> Unit,
+) {
+    FinderScaffold(
+        stepLabel = "Step 3 of 4 · How it sounds",
+        filledSteps = 3,
+        backLabel = "Back to step 2",
+        onBack = onBack,
+        action = "Skip" to onSkip,
+        bottom = {
+            PrimaryButton(
+                "Show my matches",
+                onPressed = onNext,
+                trailingIcon = AppIcons.arrowRight(AppIconStroke.bold),
+                modifier = Modifier.testTag("finder-show-matches"),
+            )
+        },
+    ) {
+        StepTitle("How should Hermes sound?", "We pick a voice for each language you speak.")
+
+        Section("What matters most in a voice?") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .cardShadow(RoundedCornerShape(AppRadius.cardSmall))
+                    .background(AppColors.surface, RoundedCornerShape(AppRadius.cardSmall))
+                    .padding(6.dp)
+                    .selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                for (v in VoicePriority.entries) {
+                    val selected = answers.voicePriority == v
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(60.dp)
+                            .background(if (selected) AppColors.accent else AppColors.transparent, FACT_SHAPE)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onAnswers(answers.copy(voicePriority = v, voicePicks = emptyMap())) }
+                            .testTag("voice-priority-${v.name}"),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        val on = if (selected) AppColors.onPrimary else null
+                        Text(v.label, style = finderLabel(14).copy(color = on ?: AppColors.text))
+                        Text(v.caption, style = finderCaption(11).copy(color = on ?: AppColors.muted))
+                    }
+                }
+            }
+        }
+
+        for (lang in choices) {
+            LanguageVoiceCard(
+                lang = lang,
+                priority = answers.voicePriority,
+                onPick = { option ->
+                    onAnswers(answers.copy(voicePicks = answers.voicePicks + (lang.code to voicePickKey(option))))
+                },
+            )
+        }
+
+        val shape = RoundedCornerShape(AppRadius.cardSmall)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .cardShadow(shape)
+                .background(AppColors.surface, shape)
+                .toggleable(
+                    value = preferServer,
+                    role = Role.Switch,
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { on -> onAnswers(answers.copy(preferServerVoice = on)) }
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .testTag("finder-prefer-server"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Prefer the server's voice", style = finderLabel(15))
+                Text("When a server has one, use it instead", style = AppText.caption)
+            }
+            Spacer(Modifier.width(12.dp))
+            AppSwitch(value = preferServer, onChanged = null, semanticLabel = "Prefer the server's voice")
+        }
+    }
+}
+
+@Composable
+private fun LanguageVoiceCard(lang: LanguageVoices, priority: VoicePriority, onPick: (VoiceOption) -> Unit) {
+    val onlyPhone = lang.chosen.id == null && lang.others.isEmpty()
+    val neural = lang.chosen.id != null
+    val shape = RoundedCornerShape(AppRadius.cardSmall)
+    val native = (mainLanguages + moreLanguages).firstOrNull { it.code == lang.code }?.native
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardShadow(shape)
+            .background(AppColors.surface, shape)
+            .then(if (neural) Modifier.border(AppSizes.selectedBorderWidth, AppColors.accent, shape) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("finder-voice-${lang.code}"),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                buildAnnotatedString {
+                    if (native != null) {
+                        append(native)
+                        append(" · ")
+                    }
+                    append(lang.language.uppercase())
+                },
+                style = AppText.overline.copy(color = if (neural) AppColors.onAccentSoft else AppColors.onDeviceSoft),
+                modifier = Modifier.weight(1f).semantics { heading() },
+            )
+            if (lang.bestForPriority) {
+                Pill("Best for ${priority.label}", color = AppColors.onAccentSoft, background = AppColors.accentSoft)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconDisc(
+                AppIcons.speaker(2.2f),
+                if (neural) AppColors.deviceSoft else AppColors.surface2,
+                if (neural) AppColors.device else AppColors.muted,
+                size = 44,
+                glyph = 18,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(lang.chosen.name, style = finderLabel(16))
+                Text(lang.chosen.caption, style = AppText.caption)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                when {
+                    onlyPhone -> "Only option"
+                    lang.chosen.installed -> "Installed"
+                    else -> "To download"
+                },
+                style = finderLabel(12).copy(
+                    color = if (lang.chosen.installed && !onlyPhone) AppColors.onDeviceSoft else AppColors.muted,
+                ),
+            )
+        }
+        if (lang.others.isNotEmpty()) {
+            Column(
+                modifier = Modifier.selectableGroup().semantics { contentDescription = "Other ${lang.language} voices" },
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (o in lang.others) {
+                    val rowShape = RoundedCornerShape(14.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 44.dp)
+                            .border(AppSizes.borderWidth, AppColors.line, rowShape)
+                            .selectable(
+                                selected = false,
+                                enabled = !o.overBudget,
+                                role = Role.RadioButton,
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) { onPick(o) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .testTag("finder-pick-${lang.code}-${voicePickKey(o)}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(o.name, style = finderLabel(14))
+                            Text(o.caption, style = finderCaption(12))
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            if (o.overBudget) "Over budget" else "Pick",
+                            style = finderLabel(12).copy(
+                                color = if (o.overBudget) AppColors.onWarningSoft else AppColors.onAccentSoft,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+        if (onlyPhone) {
+            Text(
+                "No on-device voice here reads ${lang.language} naturally yet. A server voice " +
+                    "would, if your server offered one.",
+                style = AppText.caption.copy(fontSize = 12.sp, color = AppColors.subtle),
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- step 4
+
+/**
  * Step 3, "Your matches": the best match and why, how each language will be spoken back, and
  * the other models with what keeps them out.
  *
@@ -575,11 +792,12 @@ fun FinderResultsScreen(
     onEdit: () -> Unit,
     onCompare: (String) -> Unit,
     onChoose: () -> Unit,
+    onChangeVoices: (() -> Unit)? = null,
 ) {
     FinderScaffold(
-        stepLabel = "Step 3 of 3 · Your matches",
-        filledSteps = 3,
-        backLabel = "Back to step 2",
+        stepLabel = "Step 4 of 4 · Your matches",
+        filledSteps = 4,
+        backLabel = "Back to step 3",
         onBack = onBack,
         action = "Edit" to onEdit,
         bottom = {
@@ -606,7 +824,12 @@ fun FinderResultsScreen(
 
         AppCard(radius = AppRadius.cardSmall, modifier = Modifier.fillMaxWidth()) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SectionLabel("How Hermes will speak back")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SectionLabel("How Hermes will speak back", Modifier.weight(1f))
+                    if (onChangeVoices != null) {
+                        TextAction("Change", onChangeVoices, Modifier.testTag("finder-change-voices"))
+                    }
+                }
                 for (v in result.voices) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("voice-${v.language}")) {
                         IconDisc(
