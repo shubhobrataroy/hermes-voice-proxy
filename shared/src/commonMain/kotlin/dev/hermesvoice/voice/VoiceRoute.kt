@@ -20,12 +20,15 @@ enum class ActiveVoiceRoute {
  * function of the user's preference and the probed capability flags.
  *
  * [caps] is null while the server has not been probed; that is treated as
- * "no native voice".
+ * "no native voice". With [phoneOnly] there is no server tier at all, so the phone does
+ * everything whatever the preference says.
  */
 fun resolveVoiceRoute(
     preference: VoiceRoutePreference,
     caps: HermesCapabilities?,
+    phoneOnly: Boolean = false,
 ): ActiveVoiceRoute {
+    if (phoneOnly) return ActiveVoiceRoute.onDevice
     val native = caps?.hasNativeVoice ?: false
     return when (preference) {
         VoiceRoutePreference.automatic ->

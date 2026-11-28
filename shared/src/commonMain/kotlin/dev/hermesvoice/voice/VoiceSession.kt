@@ -158,6 +158,18 @@ class VoiceSession(
         }
     }
 
+    /**
+     * A turn started from [text] instead of speech: whatever runs is stopped, then [text] is
+     * sent and the reply spoken, exactly as if it had been heard.
+     */
+    suspend fun startTextTurn(text: String) {
+        if (disposed || text.isBlank()) return
+        trace("text_turn")
+        silentRetries = 0
+        interruptWork()
+        beginThinking(text.trim())
+    }
+
     /** Stop Hermes (generation and speech) and listen to the user instead. */
     suspend fun interrupt() {
         if (disposed) return

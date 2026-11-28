@@ -59,6 +59,7 @@ class AppSettingsTest {
             setOf(
                 "serverUrl", "voiceRoute", "handsFree", "interruptBySpeaking", "keepScreenAwake",
                 "spokenLanguage", "sttModelId", "ttsModelId", "narrateThinking", "rewriteReplies",
+                "serverMode",
             ),
             json.keys,
         )
