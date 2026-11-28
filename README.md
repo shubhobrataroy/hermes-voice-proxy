@@ -182,4 +182,4 @@ Pull requests follow [CONTRIBUTING.md](CONTRIBUTING.md): screenshots for every U
 
 ## Licence
 
-Proprietary, all rights reserved; see [LICENSE](LICENSE). Downloaded models and third-party libraries keep their own licences (see [Model and library licences](#model-and-library-licences)).
+Source-available, not open source; see [LICENSE](LICENSE). Anyone may fork and modify the code. Selling it or a fork commercially is allowed only if the full source, including the changes, is published under the same licence. The two owners, Shubhobrata Roy and Rahatul Aseaikin Shovo, are exempt and may sell closed-source versions. Downloaded models and third-party libraries keep their own licences (see [Model and library licences](#model-and-library-licences)).
