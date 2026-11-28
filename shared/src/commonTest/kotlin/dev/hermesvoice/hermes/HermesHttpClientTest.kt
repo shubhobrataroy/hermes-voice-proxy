@@ -1,5 +1,11 @@
 package dev.hermesvoice.hermes
 
+import dev.hermesvoice.chat.ConversationController
+import dev.hermesvoice.chat.ConversationState
+import dev.hermesvoice.chat.a2ui.ReplyComponent
+import dev.hermesvoice.chat.a2ui.ReplySurface
+import dev.hermesvoice.testing.InMemoryConversationStore
+import kotlinx.coroutines.test.runCurrent
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockEngineConfig
@@ -140,6 +146,38 @@ private suspend fun awaitTrue(what: String, cond: () -> Boolean) {
 }
 
 class HermesHttpClientTest {
+    @Test
+    fun selectedChoiceTravelsThroughHttpWithSessionAndProducesFollowUp() = runTest {
+        val requests = mutableListOf<HttpRequestData>()
+        val surface = ReplySurface("times", "2:30 PM", listOf(
+            ReplyComponent.Column("root", listOf("choice")),
+            ReplyComponent.Button("choice", "label", "select", mapOf("slot" to "14:30")),
+            ReplyComponent.Text("label", "2:30 PM"),
+        ), ReplySurface.CHOICES_CATALOG)
+        val client = clientFor { request ->
+            requests += request
+            val answer = if (requests.size == 1) "Two openings.\n```a2ui\n${surface.encode()}\n```\n"
+                else "What would you like to schedule?"
+            sse(chunk(answer) + chunk("", "stop") + "data: [DONE]\n\n", mapOf("X-Hermes-Session-Id" to "session"))
+        }
+        val controller = ConversationController(ConversationState(), { client }, InMemoryConversationStore(), backgroundScope)
+        controller.send("Openings?")
+        runCurrent()
+        val card = controller.state.value.messages.last()
+        assertEquals("Two openings.\n", card.text)
+        controller.selectReplyChoice(card.id, "choice")
+        runCurrent()
+        assertEquals(2, requests.size)
+        assertEquals("session", requests[1].headers["X-Hermes-Session-Id"])
+        val content = requests[1].bodyJson()["messages"]!!.jsonArray.last().jsonObject["content"]!!.jsonPrimitive.content
+        val action = Json.parseToJsonElement(content).jsonObject["action"]!!.jsonObject
+        assertEquals("choice", action["sourceComponentId"]!!.jsonPrimitive.content)
+        assertEquals("14:30", action["context"]!!.jsonObject["slot"]!!.jsonPrimitive.content)
+        assertEquals("What would you like to schedule?", controller.state.value.messages.last().text)
+        controller.dispose()
+        client.close()
+    }
+
     @Test
     fun diagnosticsIdentifyFailuresWithoutExposingSecrets() = runTest {
         val logs = mutableListOf<String>()

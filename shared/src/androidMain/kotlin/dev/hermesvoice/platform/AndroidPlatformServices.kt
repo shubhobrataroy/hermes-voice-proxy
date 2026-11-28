@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import com.russhwolf.settings.Settings
 import com.russhwolf.settings.SharedPreferencesSettings
+import dev.hermesvoice.chat.PrefsConversationStore
 import dev.hermesvoice.audio.AudioTrackPcmPlayer
 import dev.hermesvoice.gemma.GemmaEngine
 import dev.hermesvoice.lfm3.Lfm3Bridge
@@ -23,6 +24,8 @@ import dev.hermesvoice.voice.engines.SherpaBackend
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import okio.FileSystem
 import okio.Path
@@ -36,15 +39,25 @@ import okio.Path.Companion.toOkioPath
 class AndroidPlatformServices(context: Context) : PlatformServices {
     private val app: Context = context.applicationContext
 
-    override val settings: Settings = run {
-        val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-        // Someone updating from the Flutter build keeps their settings and chat history.
-        SharedPreferencesSettings(prefs)
+    private val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+
+    override val settings: Settings = SharedPreferencesSettings(prefs)
+
+    // Someone updating from the Flutter build keeps their settings and chat history.
+    override suspend fun prepare() = withContext(Dispatchers.IO) {
+        migrateFlutterPreferences(app, prefs)
     }
 
-    override suspend fun prepare() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        migrateFlutterPreferences(app, app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE))
-    }
+    override fun conversationStore(key: String) = PrefsConversationStore(
+        read = { withContext(Dispatchers.IO) { prefs.getString(key, null) } },
+        write = { value ->
+            withContext(Dispatchers.IO) {
+                check(prefs.edit().putString(key, value).commit()) {
+                    "Could not save conversation"
+                }
+            }
+        },
+    )
 
     override val apiKeyStore: ApiKeyStore = KeystoreApiKeyStore(app)
     override val serverKeyStore: ServerKeyStore = KeystoreServerKeyStore(app)

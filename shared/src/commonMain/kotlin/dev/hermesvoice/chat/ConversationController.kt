@@ -1,5 +1,6 @@
 package dev.hermesvoice.chat
 
+import dev.hermesvoice.chat.a2ui.ReplyDecoder
 import dev.hermesvoice.gateway.GatewayContext
 import dev.hermesvoice.hermes.ChatKeepAlive
 import dev.hermesvoice.hermes.ChatReasoningDelta
@@ -77,6 +78,8 @@ class ConversationController(
 
     private var job: Job? = null
     private var out: Channel<String>? = null
+    private var decoder: ReplyDecoder? = null
+    private var turnEndpoint: String? = null
 
     /** Id of the pending assistant message; non-null exactly while a turn runs. */
     private var assistantId: String? = null
@@ -116,12 +119,25 @@ class ConversationController(
     private val newId: (String) -> String = newId ?: { prefix ->
         val now = clock.now()
         val micros = now.epochSeconds * 1_000_000L + now.nanosecondsOfSecond / 1000
-        "$prefix${micros}_${idSeq++}"
+        var id: String
+        do {
+            id = "$prefix${micros}_${idSeq++}"
+        } while (_state.value.messages.any { it.id == id })
+        id
     }
 
     // ---------------------------------------------------------------- commands
 
     override fun send(text: String, origin: MessageOrigin): Flow<String> {
+        return startTurn(text, origin, null)
+    }
+
+    private fun startTurn(
+        text: String,
+        origin: MessageOrigin,
+        actionContent: String?,
+        selectedClient: HermesApi? = null,
+    ): Flow<String> {
         val trimmed = text.trim()
         if (trimmed.isEmpty() || switching) return emptyFlow()
 
@@ -134,6 +150,7 @@ class ConversationController(
             text = trimmed,
             createdAt = now,
             origin = origin,
+            actionContent = actionContent,
         )
         val assistant = ChatMessage(
             id = newId("a"),
@@ -148,13 +165,29 @@ class ConversationController(
         val channel = Channel<String>(Channel.UNLIMITED)
         out = channel
         val thisTurn = ++turn
-        persist()
+        if (actionContent == null) persist()
 
-        val client = api()
+        val client = selectedClient ?: api()
+        turnEndpoint = client?.endpoint?.baseUrl
         if (client == null) {
             fail(thisTurn, NOT_CONNECTED_MESSAGE, IllegalStateException(NOT_CONNECTED_MESSAGE))
         } else {
-            val started = scope.launch(start = CoroutineStart.UNDISPATCHED) { runTurn(client, thisTurn) }
+            val snapshot = _state.value
+            val started = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                if (actionContent != null) {
+                    try {
+                        saveLock.withLock { store.save(snapshot) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        fail(thisTurn, ACTION_SAVE_FAILED_MESSAGE, e)
+                        return@launch
+                    }
+                    // Saving can suspend while another command cancels or supersedes this turn.
+                    if (thisTurn != turn || assistantId == null) return@launch
+                }
+                runTurn(client, thisTurn)
+            }
             if (thisTurn == turn && assistantId != null) job = started
         }
         return channel.receiveAsFlow()
@@ -200,6 +233,7 @@ class ConversationController(
         val userIndex = messages.indexOfLast { it.role == MessageRole.user }
         if (userIndex < 0) return emptyFlow()
         val user = messages[userIndex]
+        if (user.actionContent != null) return emptyFlow()
         _state.value = _state.value.copy(messages = messages.subList(0, userIndex).toList())
         return send(user.text, user.origin)
     }
@@ -228,6 +262,8 @@ class ConversationController(
                 history(before)
             val sentSession = _state.value.sessionId
             openTools.clear()
+            decoder = ReplyDecoder()
+            val actionTurn = before.lastOrNull { it.role == MessageRole.user }?.actionContent != null
             try {
                 client.streamChat(
                     messages = history,
@@ -245,11 +281,13 @@ class ConversationController(
                     sentSession != null &&
                     !retried &&
                     (assistant()?.text?.isEmpty() ?: true)
-                if (sessionGone) {
+                if (sessionGone && !actionTurn) {
                     _state.value = _state.value.copy(sessionId = null)
                     retried = true
                 } else {
-                    fail(thisTurn, describe(e), e)
+                    fail(thisTurn, if (actionTurn) {
+                        if (sessionGone) ACTION_SESSION_EXPIRED_MESSAGE else ACTION_FAILED_MESSAGE
+                    } else describe(e), e)
                     return
                 }
             }
@@ -265,8 +303,7 @@ class ConversationController(
             }
             is ChatTextDelta -> {
                 if (event.text.isEmpty()) return
-                updateAssistant { it.copy(text = it.text + event.text) }
-                out?.trySend(event.text)
+                emitProse(decoder?.push(event.text).orEmpty())
             }
             is ChatToolProgress -> {
                 onTool(event.toolName, event.status)
@@ -320,9 +357,16 @@ class ConversationController(
 
     private fun complete(thisTurn: Int) {
         if (thisTurn != turn || assistantId == null) return
+        emitProse(decoder?.finish().orEmpty())
+        val surface = decoder?.surface
+        if (surface != null) {
+            if (assistant()?.text?.trim().isNullOrEmpty()) emitProse(surface.summary)
+            updateAssistant { it.copy(surface = surface, surfaceSessionId = _state.value.sessionId, surfaceEndpoint = turnEndpoint) }
+        }
         val empty = assistant()?.text?.trim()?.isEmpty() ?: true
         if (empty) {
-            updateAssistant { it.copy(status = MessageStatus.failed, error = EMPTY_REPLY_MESSAGE) }
+            val isAction = _state.value.messages.lastOrNull { it.role == MessageRole.user }?.actionContent != null
+            updateAssistant { it.copy(status = MessageStatus.failed, error = if (isAction) ACTION_FAILED_MESSAGE else EMPTY_REPLY_MESSAGE) }
         } else {
             updateAssistant { it.copy(status = MessageStatus.complete) }
         }
@@ -344,6 +388,8 @@ class ConversationController(
      */
     private fun endTurn(): Channel<String>? {
         assistantId = null
+        decoder = null
+        turnEndpoint = null
         job = null
         val channel = out
         out = null
@@ -368,6 +414,31 @@ class ConversationController(
 
     // ---------------------------------------------------------------- helpers
 
+    private fun emitProse(text: String) {
+        if (text.isEmpty()) return
+        updateAssistant { it.copy(text = it.text + text) }
+        out?.trySend(text)
+    }
+
+    fun selectReplyChoice(messageId: String, componentId: String) {
+        val state = _state.value
+        if (state.busy) return
+        val message = state.messages.lastOrNull() ?: return
+        if (message.id != messageId || message.role != MessageRole.assistant ||
+            message.status != MessageStatus.complete || message.choicesConsumed ||
+            state.sessionId == null || state.sessionId != message.surfaceSessionId
+        ) return
+        val client = api() ?: return
+        if (client.endpoint.baseUrl != message.surfaceEndpoint) return
+        val surface = message.surface ?: return
+        val text = surface.choiceLabel(componentId) ?: return
+        val action = surface.action(componentId, clock.now().toString()) ?: return
+        _state.value = state.copy(messages = state.messages.map {
+            if (it.id == messageId) it.copy(choicesConsumed = true) else it
+        })
+        startTurn(text, MessageOrigin.choice, action, client)
+    }
+
     private fun assistant(): ChatMessage? {
         val id = assistantId ?: return null
         return _state.value.messages.firstOrNull { it.id == id }
@@ -380,14 +451,27 @@ class ConversationController(
         )
     }
 
-    private fun history(messages: List<ChatMessage>): List<ChatTurnMessage> = messages.mapNotNull { m ->
-        when {
-            m.role == MessageRole.user -> ChatTurnMessage(role = "user", content = m.text)
-            m.role == MessageRole.assistant &&
-                m.status == MessageStatus.complete &&
-                m.text.trim().isNotEmpty() -> ChatTurnMessage(role = "assistant", content = m.text)
-            else -> null
+    private fun history(messages: List<ChatMessage>): List<ChatTurnMessage> {
+        val reversed = mutableListOf<ChatTurnMessage>()
+        var nextNonTool: ChatMessage? = null
+        for (m in messages.asReversed()) {
+            when {
+                m.role == MessageRole.user -> {
+                    // A failed or cancelled action may have reached the server. Retain
+                    // its visible selection without sending that event a second time.
+                    val reply = nextNonTool
+                    val content = if (reply?.role == MessageRole.assistant && reply.status != MessageStatus.complete) {
+                        m.text
+                    } else m.actionContent ?: m.text
+                    reversed.add(ChatTurnMessage(role = "user", content = content))
+                }
+                m.role == MessageRole.assistant &&
+                    m.status == MessageStatus.complete &&
+                    m.text.trim().isNotEmpty() -> reversed.add(ChatTurnMessage(role = "assistant", content = m.text))
+            }
+            if (m.role != MessageRole.tool) nextNonTool = m
         }
+        return reversed.asReversed()
     }
 
     /** The gateway context for this turn; a failure here never stops the turn. */
@@ -431,6 +515,9 @@ class ConversationController(
 
         /** Shown when Hermes finished without producing any text. */
         const val EMPTY_REPLY_MESSAGE = "Hermes returned an empty reply."
+        const val ACTION_SESSION_EXPIRED_MESSAGE = "This session expired. Ask Hermes for fresh choices."
+        const val ACTION_FAILED_MESSAGE = "Could not confirm that choice. Continue with a typed follow-up."
+        const val ACTION_SAVE_FAILED_MESSAGE = "Could not save that choice. Please continue with a typed follow-up."
 
         private val FINISHED_STATUSES = setOf(
             "completed",

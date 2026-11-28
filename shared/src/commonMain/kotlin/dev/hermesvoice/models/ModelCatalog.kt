@@ -16,7 +16,6 @@ private const val MOONSHINE =
 
 /** Ids referenced from code. */
 object ModelIds {
-    const val piperLessac = "piper-en-us-lessac-medium"
     const val kokoro = "kokoro-multi-lang-v1-0"
     const val moonshineTiny = "moonshine-tiny-en"
     const val gemmaE2b = "gemma-4-e2b"
@@ -24,39 +23,25 @@ object ModelIds {
     const val lfm3OmniVoice = "lfm3-omni-2b-voice"
 }
 
+/**
+ * Ids of models earlier builds offered and this one no longer does. Their
+ * folders are deleted when the model manager starts.
+ *
+ * `piper-en-us-lessac-medium`: the Piper Lessac voice was trained on the
+ * Blizzard 2013 Lessac data, which is licensed for research only.
+ */
+val retiredModelIds: Set<String> = setOf("piper-en-us-lessac-medium")
+
 val defaultModelCatalog: List<ModelSpec> = listOf(
     // ------------------------------------------------------------- voices
-    ModelSpec(
-        id = ModelIds.piperLessac,
-        name = "Piper · Lessac",
-        kind = ModelKind.tts,
-        runtime = ModelRuntime.sherpaPiper,
-        summary = "Natural neural voice. Small and fast on any recent phone.",
-        languages = "English (US)",
-        languageCodes = setOf("en"),
-        files = listOf(
-            ModelFile(
-                url = "$SHERPA_TTS/vits-piper-en_US-lessac-medium-int8.tar.bz2",
-                size = 20969179L,
-                sha256 = "f1c6d0295cf16087b05f80fdca5b44daca5cd78e2c425d419a42ba34929805f9",
-                path = "model.tar.bz2",
-                extract = true,
-            ),
-        ),
-        params = mapOf(
-            "dir" to "vits-piper-en_US-lessac-medium-int8",
-            "model" to "en_US-lessac-medium.onnx",
-            "tokens" to "tokens.txt",
-            "dataDir" to "espeak-ng-data",
-        ),
-    ),
     ModelSpec(
         id = ModelIds.kokoro,
         name = "Kokoro",
         kind = ModelKind.tts,
         runtime = ModelRuntime.sherpaKokoro,
-        summary = "The most natural voice here. Larger, and slower to start each " +
-            "sentence on mid-range phones.",
+        summary = "The most natural voice here. Larger, and on mid-range phones " +
+            "it waits a moment before it starts talking so it does not pause " +
+            "between sentences.",
         languages = "English (US, UK)",
         // Only the US English lexicon is loaded (see `params`), so English is
         // all it reads here.
@@ -184,6 +169,7 @@ val defaultModelCatalog: List<ModelSpec> = listOf(
         summary = "The same model, speaking. Sound starts while the rest of the " +
             "sentence is still being made.",
         languages = "English",
+        languageCodes = setOf("en"),
         files = listOf(
             ModelFile(
                 url = "$LFM3/speech/LFM3-Omni-2B_depth_frame2_f32.tflite",
