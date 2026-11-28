@@ -35,9 +35,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private data class DashboardLogin(val username: String, val password: String)
+private class DashboardLogin(val username: String, val password: String, val address: String? = null)
 
-enum class ProfileRefreshResult { refreshed, signInRequired, unavailable }
+enum class ProfileRefreshResult { refreshed, signInRequired, dashboardAddressRequired, unavailable }
 
 private enum class ProfileConnection { switch, startup, recovery }
 
@@ -85,16 +85,21 @@ class ServersController(
 ) {
     val list: StateFlow<ServerList> get() = repository.state
 
-    suspend fun discoverProfiles(id: String, url: String, username: String, password: String): Boolean {
-        val discovery = dashboard ?: return false
-        val original = repository.state.value.byId(id) ?: return false
+    suspend fun discoverProfiles(id: String, url: String, username: String, password: String): Boolean =
+        discoverProfiles(id, url, DashboardLogin(username, password))
+
+    suspend fun discoverWithSavedLogin(id: String, url: String): Boolean {
+        val login = dashboardLogin(id) ?: return false
+        val address = dashboardAddress(url) ?: return false
+        if (login.address != null && login.address != address) return false
+        return discoverProfiles(id, address, login)
+    }
+
+    private suspend fun discoverProfiles(id: String, url: String, login: DashboardLogin): Boolean {
+        val server = list.value.byId(id) ?: return false
+        val address = dashboardAddress(url) ?: return false
         return try {
-            val profiles = discovery.list(url, username, password)
-            if (repository.state.value.byId(id)?.baseUrl != original.baseUrl) return false
-            val login = buildJsonObject { put("username", username); put("password", password) }.toString()
-            repository.saveDashboard(id, url, login)
-            repository.addDiscoveredProfiles(id, profiles)
-            true
+            refreshFromDashboard(server, address, login)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -108,14 +113,12 @@ class ServersController(
 
     suspend fun findProfiles(id: String): ProfileRefreshResult {
         val server = repository.state.value.byId(id) ?: return ProfileRefreshResult.unavailable
-        if (server.dashboardUrl.isEmpty()) return ProfileRefreshResult.signInRequired
         val login = dashboardLogin(id) ?: return ProfileRefreshResult.signInRequired
-        val discovery = dashboard ?: return ProfileRefreshResult.unavailable
+        val address = login.address ?: dashboardAddress(server.dashboardUrl)
+            ?: return ProfileRefreshResult.dashboardAddressRequired
         return try {
-            val profiles = discovery.list(server.dashboardUrl, login.username, login.password)
-            if (repository.state.value.byId(id)?.baseUrl != server.baseUrl) return ProfileRefreshResult.unavailable
-            repository.addDiscoveredProfiles(id, profiles)
-            ProfileRefreshResult.refreshed
+            if (refreshFromDashboard(server, address, login)) ProfileRefreshResult.refreshed
+            else ProfileRefreshResult.unavailable
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: DashboardAuthenticationException) {
@@ -125,14 +128,30 @@ class ServersController(
         }
     }
 
+    private suspend fun refreshFromDashboard(server: ServerProfile, address: String, login: DashboardLogin): Boolean {
+        val discovery = dashboard ?: return false
+        val profiles = discovery.list(address, login.username, login.password)
+        if (list.value.byId(server.id)?.baseUrl != server.baseUrl) return false
+        if (login.address != address || server.dashboardUrl != address) {
+            val record = buildJsonObject {
+                put("username", login.username)
+                put("password", login.password)
+                put("dashboardUrl", address)
+            }.toString()
+            repository.saveDashboard(server.id, address, record)
+        }
+        repository.addDiscoveredProfiles(server.id, profiles)
+        return true
+    }
+
     suspend fun profileDetails(id: String, route: String): HermesProfile? {
         val server = list.value.byId(id) ?: return null
         val profile = server.profile(route) ?: return null
         val discovery = dashboard ?: return null
-        if (server.dashboardUrl.isEmpty()) return null
         return try {
             val login = dashboardLogin(id) ?: return null
-            discovery.details(server.dashboardUrl, login.username, login.password, profile)
+            val address = login.address ?: dashboardAddress(server.dashboardUrl) ?: return null
+            discovery.details(address, login.username, login.password, profile)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -144,15 +163,18 @@ class ServersController(
         return try {
             val saved = repository.dashboardLogin(id) ?: return null
             val json = Json.parseToJsonElement(saved) as? JsonObject ?: return null
-            val username = (json["username"] as? JsonPrimitive)?.content ?: return null
-            val password = (json["password"] as? JsonPrimitive)?.content ?: return null
-            DashboardLogin(username, password)
+            fun field(name: String) = (json[name] as? JsonPrimitive)?.takeIf { it.isString }?.content
+            val username = field("username") ?: return null
+            val password = field("password") ?: return null
+            DashboardLogin(username, password, field("dashboardUrl")?.let(::dashboardAddress))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
             null
         }
     }
+
+    private fun dashboardAddress(url: String): String? = parseServerUrl(url)?.takeIf { it.route.isEmpty() }?.baseUrl
 
     private val _health = MutableStateFlow<Map<String, ServerHealth>>(emptyMap())
     val health: StateFlow<Map<String, ServerHealth>> = _health.asStateFlow()
