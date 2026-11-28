@@ -20,6 +20,7 @@ import dev.hermesvoice.models.finder.FinderAnswers
 import dev.hermesvoice.models.finder.FinderMatch
 import dev.hermesvoice.models.finder.findModels
 import dev.hermesvoice.models.finder.languageNote
+import dev.hermesvoice.models.finder.voiceChoices
 import dev.hermesvoice.nav.FinderKey
 import dev.hermesvoice.nav.FinderNavigator
 import dev.hermesvoice.nav.FinderStep
@@ -68,26 +69,47 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
     val result = remember(answers, statuses, free) {
         findModels(answers, deps.device, deps.manager.catalog, statuses, free, deps.runsModels, ::formatBytes)
     }
+    val voices = remember(answers, statuses) {
+        voiceChoices(answers, deps.manager.catalog, statuses, deps.runsModels, ::formatBytes)
+    }
+    val preferServer = answers.preferServerVoice ?: (current.voiceRoute == VoiceRoutePreference.automatic)
     var confirm by remember { mutableStateOf<FinderMatch?>(null) }
 
+    /** The voice to set and fetch: the match's own, else the first language's downloaded-model pick. */
+    fun voiceToUse(match: FinderMatch?): ModelSpec? =
+        match?.candidate?.voice
+            ?: result.voices.firstNotNullOfOrNull { plan -> plan.voiceId?.let { deps.manager.spec(it) } }
+
+    /** Parts still to download for [match] and its voice (with any model the voice needs). */
+    fun toFetch(match: FinderMatch?): List<ModelSpec> {
+        val voice = voiceToUse(match)
+        val wanted = (match?.candidate?.parts.orEmpty() + listOfNotNull(voice) +
+            voice?.requires.orEmpty().mapNotNull { deps.manager.spec(it) }).distinctBy { it.id }
+        return wanted.filter { statuses[it.id]?.phase != ModelPhase.installed }
+    }
+
     fun apply(match: FinderMatch?) {
+        val voice = voiceToUse(match)
         deps.launch {
             deps.settings.update {
                 it.copy(
                     sttModelId = match?.candidate?.id,
-                    ttsModelId = match?.candidate?.voice?.id ?: it.ttsModelId,
-                    voiceRoute = if (answers.offlineOnly) VoiceRoutePreference.onDevice else it.voiceRoute,
+                    ttsModelId = voice?.id ?: it.ttsModelId,
+                    voiceRoute = when {
+                        answers.offlineOnly -> VoiceRoutePreference.onDevice
+                        answers.preferServerVoice == true -> VoiceRoutePreference.automatic
+                        answers.preferServerVoice == false -> VoiceRoutePreference.onDevice
+                        else -> it.voiceRoute
+                    },
                 )
             }
         }
-        match?.candidate?.parts
-            ?.filter { statuses[it.id]?.phase != ModelPhase.installed }
-            ?.forEach { part -> deps.launch { deps.manager.download(part.id) } }
+        toFetch(match).forEach { part -> deps.launch { deps.manager.download(part.id) } }
         nav.done()
     }
 
     fun choose(match: FinderMatch?) {
-        if (match != null && match.toDownload > BIG_DOWNLOAD_BYTES) confirm = match else apply(match)
+        if (toFetch(match).sumOf { it.downloadBytes } > BIG_DOWNLOAD_BYTES) confirm = match else apply(match)
     }
 
     when (key.step) {
@@ -104,6 +126,15 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
             answers = answers,
             onAnswers = { session.answers = it },
             languageNote = languageNote(answers.languages, deps.manager.catalog),
+            onBack = nav.back,
+            onSkip = { nav.go(FinderStep.results, null) },
+            onNext = { nav.go(FinderStep.voice, null) },
+        )
+        FinderStep.voice -> FinderVoiceScreen(
+            answers = answers,
+            onAnswers = { session.answers = it },
+            choices = voices,
+            preferServer = preferServer,
             onBack = nav.back,
             onSkip = { nav.go(FinderStep.results, null) },
             onNext = { nav.go(FinderStep.results, null) },
@@ -124,6 +155,7 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
                 onEdit = { nav.backTo(FinderStep.device) },
                 onCompare = { id -> nav.go(FinderStep.compare, id) },
                 onChoose = { if (inUse) nav.done() else choose(best) },
+                onChangeVoices = { nav.backTo(FinderStep.voice) },
             )
         }
         FinderStep.compare -> {
@@ -154,7 +186,7 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
             title = { Text("Download ${m.candidate.name}?", style = AppText.title) },
             text = {
                 Text(
-                    "This is a ${formatBytes(m.toDownload)} download. Use Wi-Fi. It keeps going on the " +
+                    "This is a ${formatBytes(toFetch(m).sumOf { it.downloadBytes })} download. Use Wi-Fi. It keeps going on the " +
                         "Models tab, and the model is used as soon as it is ready.",
                     style = AppText.bodyMuted,
                 )

@@ -82,6 +82,13 @@ enum class Depth(val label: String, val caption: String) {
     deep("Deep", "Reason, code"),
 }
 
+/** What matters most in a voice, asked on the "How it sounds" step. */
+enum class VoicePriority(val label: String, val caption: String) {
+    natural("Natural", "Sounds human"),
+    quick("Quick", "Starts at once"),
+    small("Small", "Least space"),
+}
+
 /** A language the person may speak. [native] is its own name in its own script. */
 data class FinderLanguage(val code: String, val name: String, val native: String? = null)
 
@@ -118,6 +125,14 @@ data class FinderAnswers(
     val depth: Depth = Depth.everyday,
     /** Memory the person set by hand when the app read it wrong, in bytes. */
     val memoryOverride: Long? = null,
+    val voicePriority: VoicePriority = VoicePriority.quick,
+    /** Voices picked by hand on the "How it sounds" step: language code to voice id. */
+    val voicePicks: Map<String, String> = emptyMap(),
+    /**
+     * Whether a server's own voice should speak when it has one (route Automatic) or the phone
+     * should always speak (On this phone). Null leaves the route as it is.
+     */
+    val preferServerVoice: Boolean? = null,
 )
 
 /** One model the finder can suggest: a listening model and any part it needs to speak. */
@@ -170,6 +185,32 @@ data class VoicePlan(
     val state: String,
     /** True when this runs a downloaded model rather than the phone's own voice. */
     val neural: Boolean,
+    /** Catalogue id of the voice, or null for the phone's own voice. */
+    val voiceId: String? = null,
+)
+
+/** One voice that can read a language, as the "How it sounds" step lists it. */
+data class VoiceOption(
+    /** Catalogue id, or null for the phone's own voice. */
+    val id: String?,
+    val name: String,
+    /** "Natural, starts fast · 21 MB". */
+    val caption: String,
+    val installed: Boolean,
+    /** Bytes still to download for it, the model it needs included. */
+    val toDownload: Long,
+    /** More than the space the person set aside on the first step. */
+    val overBudget: Boolean,
+)
+
+/** The voices for one language: the one that will speak, and the others it could be. */
+data class LanguageVoices(
+    val code: String,
+    val language: String,
+    val chosen: VoiceOption,
+    val others: List<VoiceOption>,
+    /** [chosen] is the top pick for the voice priority rather than one picked by hand. */
+    val bestForPriority: Boolean,
 )
 
 /** The finder's answer. */
@@ -301,7 +342,8 @@ fun findModels(
     val best = ranked.firstOrNull()?.takeIf { it.fits }
     val others = if (best == null) ranked else ranked.drop(1)
 
-    val voices = langs.map { code -> voiceFor(code, best?.candidate, catalog, ::installed, runsModels, formatBytes) }
+    val choices = voiceChoices(answers, catalog, statuses, runsModels, formatBytes).associateBy { it.code }
+    val voices = langs.map { code -> voiceFor(code, best?.candidate, choices[code]) }
 
     val basedOn = buildList {
         add(answers.priority.label)
@@ -322,34 +364,104 @@ fun findModels(
     return FinderResult(best, others, voices, basedOn)
 }
 
-private fun voiceFor(
-    code: String,
-    best: Candidate?,
-    catalog: List<ModelSpec>,
-    installed: (ModelSpec) -> Boolean,
-    runsModels: Boolean,
-    formatBytes: (Long) -> String,
-): VoicePlan {
+private fun voiceFor(code: String, best: Candidate?, choice: LanguageVoices?): VoicePlan {
     val language = languageName(code)
     val own = best?.voice
     if (own != null && understands(own, code)) {
-        return VoicePlan(language, own.name, "Comes with it", neural = true)
+        return VoicePlan(language, own.name, "Comes with it", neural = true, voiceId = own.id)
     }
-    val voice = if (!runsModels) null else catalog
-        .filter { it.kind == ModelKind.tts && it.available && it.requires.isEmpty() && code in it.languageCodes }
-        .sortedWith(compareByDescending<ModelSpec> { installed(it) }.thenBy { it.downloadBytes })
-        .firstOrNull()
-    return if (voice == null) {
-        VoicePlan(language, "Phone voice", "Built in", neural = false)
+    val voice = choice?.chosen
+    return if (voice == null || voice.id == null) {
+        VoicePlan(language, PHONE_VOICE, "Built in", neural = false)
     } else {
         VoicePlan(
             language,
             voice.name,
-            if (installed(voice)) "Installed" else formatBytes(voice.downloadBytes),
+            if (voice.installed) "Installed" else voice.caption.substringAfterLast(" · "),
             neural = true,
+            voiceId = voice.id,
         )
     }
 }
+
+/** How natural a voice sounds and how soon it starts, 0–3. The catalogue does not say. */
+private data class VoiceTraits(val natural: Int, val quick: Int, val words: String)
+
+private fun voiceTraits(runtime: ModelRuntime): VoiceTraits = when (runtime) {
+    ModelRuntime.sherpaPiper -> VoiceTraits(natural = 2, quick = 3, words = "Natural, starts fast")
+    ModelRuntime.sherpaKokoro -> VoiceTraits(natural = 3, quick = 1, words = "Most natural, slower to start")
+    ModelRuntime.litertLfm3Voice -> VoiceTraits(natural = 2, quick = 2, words = "Speaks mid-sentence")
+    else -> VoiceTraits(natural = 1, quick = 1, words = "On-device voice")
+}
+
+private const val PHONE_VOICE = "Phone voice"
+
+/**
+ * The voices that can read each of [answers]'s languages, best first for its voice priority,
+ * with the person's own picks honoured. The phone's voice is always last and always fits.
+ */
+fun voiceChoices(
+    answers: FinderAnswers,
+    catalog: List<ModelSpec>,
+    statuses: Map<String, ModelStatus>,
+    runsModels: Boolean,
+    formatBytes: (Long) -> String,
+): List<LanguageVoices> {
+    fun installed(spec: ModelSpec) = statuses[spec.id]?.phase == ModelPhase.installed
+    val byId = catalog.associateBy { it.id }
+    val limit = answers.space.bytes
+    val phone = VoiceOption(null, PHONE_VOICE, "Built in · sounds robotic", installed = true, toDownload = 0, overBudget = false)
+
+    return answers.languages.ifEmpty { listOf("en") }.map { code ->
+        val voices = if (!runsModels) emptyList() else catalog
+            .filter { it.kind == ModelKind.tts && it.available && code in it.languageCodes }
+            .map { spec ->
+                val t = voiceTraits(spec.runtime)
+                val needs = spec.requires.mapNotNull { byId[it] }.filterNot(::installed)
+                val toDownload = if (installed(spec)) 0 else spec.downloadBytes + needs.sumOf { it.downloadBytes }
+                val size = buildString {
+                    append(formatBytes(spec.downloadBytes))
+                    for (n in needs) append(" + ${formatBytes(n.downloadBytes)} model")
+                }
+                spec to VoiceOption(
+                    id = spec.id,
+                    name = spec.name,
+                    caption = "${t.words} · $size",
+                    installed = installed(spec),
+                    toDownload = toDownload,
+                    overBudget = limit != null && toDownload > limit,
+                )
+            }
+        val ranked = voices.sortedWith(
+            compareBy<Pair<ModelSpec, VoiceOption>> { it.second.overBudget }
+                .thenByDescending {
+                    val t = voiceTraits(it.first.runtime)
+                    when (answers.voicePriority) {
+                        VoicePriority.natural -> t.natural * 2 + t.quick
+                        VoicePriority.quick -> t.quick * 2 + t.natural
+                        VoicePriority.small -> 0
+                    }
+                }
+                .thenBy { if (answers.voicePriority == VoicePriority.small) it.second.toDownload else 0L }
+                .thenByDescending { it.second.installed },
+        ).map { it.second } + phone
+        val top = ranked.first()
+        val picked = answers.voicePicks[code]?.let { id ->
+            ranked.firstOrNull { (it.id ?: PHONE_VOICE) == id && !it.overBudget }
+        }
+        val chosen = picked ?: top
+        LanguageVoices(
+            code = code,
+            language = languageName(code),
+            chosen = chosen,
+            others = ranked - chosen,
+            bestForPriority = chosen == top && voices.isNotEmpty(),
+        )
+    }
+}
+
+/** The key a hand-picked voice is stored under in [FinderAnswers.voicePicks]. */
+fun voicePickKey(option: VoiceOption): String = option.id ?: PHONE_VOICE
 
 /** The phrase under the size bar on the "Your phone" step. */
 fun tierSentence(tier: DeviceTier?): String = when (tier) {

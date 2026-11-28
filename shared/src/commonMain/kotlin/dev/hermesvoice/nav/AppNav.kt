@@ -62,7 +62,7 @@ data object VoicePickerKey : NavKey
 data class ServerEditKey(val serverId: String? = null, val url: String? = null, val name: String? = null) : NavKey
 
 /** The steps of "Find the right model". */
-enum class FinderStep { device, use, results, compare }
+enum class FinderStep { device, use, voice, results, compare }
 
 /**
  * One step of "Find the right model", shown full screen above the Models tab. [compareId] is
