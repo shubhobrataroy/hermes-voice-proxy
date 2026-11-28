@@ -59,6 +59,8 @@ kotlin {
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.ktor.client.okhttp)
             implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.appcompat)
+            implementation(libs.androidx.work.runtime)
             implementation(libs.commons.compress)
             implementation(libs.litert)
             implementation(libs.litert.gpu)
@@ -67,6 +69,10 @@ kotlin {
             // Transcription SDK (see androidApp/libs/README.md). A library module cannot bundle a
             // local AAR, so it only compiles against it; the app module packages it.
             compileOnly(files("../androidApp/libs/sbr-transcriber-litert-lm-release.aar"))
+        }
+        getByName("androidHostTest").dependencies {
+            // The MCP code uses Android's org.json, which host tests only have as stubs.
+            implementation(libs.org.json)
         }
         iosMain.dependencies {
             implementation(libs.ktor.client.darwin)

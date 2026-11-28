@@ -309,9 +309,14 @@ class SpeechGenerator(
     continueState: Boolean = false,
     /** The depth decoder form of this answer (the engine's default form when not given). */
     depth: DepthDecoder = this.depth,
+    speechPromptIds: IntArray? = null,
   ): Result {
     val t0 = System.nanoTime()
-    var hidden = if (continueState) lm.extend(promptRows, decodeLast = true)!! else lm.prefill(promptRows)
+    var hidden = when {
+      speechPromptIds != null -> lm.prefillSpeech(speechPromptIds)
+      continueState -> lm.extend(promptRows, decodeLast = true)!!
+      else -> lm.prefill(promptRows)
+    }
     val prefillNs = System.nanoTime() - t0
     var firstSlotNs = -1L
     var mode = initialMode
@@ -345,6 +350,10 @@ class SpeechGenerator(
         orders.add(order)
         val isEos = codes.any { it == Tokens.AUDIO_EOS_CODE }
         if (isEos) {
+          if (speechPromptIds != null) {
+            finished = true
+            break
+          }
           codes = IntArray(Tokens.NUM_CODEBOOKS) { Tokens.AUDIO_EOS_CODE }
           mode = Mode.TEXT
         } else {

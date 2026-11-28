@@ -5,12 +5,12 @@ import kotlinx.coroutines.flow.Flow
 /*
  * The voice session state machine:
  *
- *     idle -> listening -> thinking -> speaking -> (listening | idle)
+ *     idle -> preparing -> listening -> thinking -> speaking -> (preparing | idle)
  *
  * with interrupt from thinking/speaking back to listening.
  */
 
-enum class VoicePhase { idle, listening, thinking, speaking }
+enum class VoicePhase { idle, preparing, listening, thinking, speaking }
 
 data class VoiceSessionState(
     val phase: VoicePhase = VoicePhase.idle,
@@ -30,6 +30,8 @@ data class VoiceSessionState(
     val holdingLine: String = "",
     /** Human-readable problem with the last turn; cleared on the next one. */
     val error: String? = null,
+    /** The chat reply currently being replayed. */
+    val replayingMessageId: String? = null,
 ) {
     val active: Boolean get() = phase != VoicePhase.idle
 }

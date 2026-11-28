@@ -43,13 +43,13 @@ fun ThinkingActivity(view: ThinkingView, holdingLine: String, modifier: Modifier
                         AppIconView(
                             icon = AppIcons.check(),
                             size = 14.dp,
-                            color = AppColors.amber,
+                            color = AppColors.accent,
                             modifier = Modifier.testTag("thinking-step-check"),
                         )
                     } else {
                         CircularProgressIndicator(
                             modifier = Modifier.size(10.dp).testTag("thinking-step-spinner"),
-                            color = AppColors.amber,
+                            color = AppColors.accent,
                             strokeWidth = 1.5.dp,
                             trackColor = AppColors.transparent,
                         )
@@ -61,7 +61,7 @@ fun ThinkingActivity(view: ThinkingView, holdingLine: String, modifier: Modifier
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = AppText.body.copy(
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         color = if (step.done) AppColors.muted else AppColors.text,
                     ),
                     modifier = Modifier.weight(1f),
@@ -73,10 +73,7 @@ fun ThinkingActivity(view: ThinkingView, holdingLine: String, modifier: Modifier
                 text = view.reasoning,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                style = AppText.caption.copy(
-                    lineHeight = (12 * 1.4f).sp,
-                    fontStyle = FontStyle.Italic,
-                ),
+                style = AppText.caption.copy(fontStyle = FontStyle.Italic),
                 modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
             )
         }
@@ -92,7 +89,7 @@ fun ThinkingActivity(view: ThinkingView, holdingLine: String, modifier: Modifier
                     text = "“$holdingLine”",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = AppText.bodyMuted.copy(fontSize = 13.sp),
+                    style = AppText.bodyMuted.copy(fontSize = 14.sp),
                     modifier = Modifier.weight(1f),
                 )
             }

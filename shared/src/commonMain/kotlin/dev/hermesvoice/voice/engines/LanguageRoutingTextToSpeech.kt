@@ -54,6 +54,9 @@ class LanguageRoutingTextToSpeech(
         engineFor(language).speak(text, localeFor(language, locale))
     }
 
+    override val lookAhead: Int
+        get() = (primary as? PrefetchingTextToSpeech)?.lookAhead ?: 1
+
     override fun prefetch(text: String) {
         val engine = engineFor(detectLanguage(text))
         (engine as? PrefetchingTextToSpeech)?.prefetch(text)

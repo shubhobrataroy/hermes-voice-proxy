@@ -1,5 +1,6 @@
 package dev.hermesvoice.chat
 
+import dev.hermesvoice.chat.a2ui.ReplySurface
 import kotlin.time.Instant
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharedFlow
@@ -10,7 +11,7 @@ import kotlinx.serialization.json.JsonPrimitive
 enum class MessageRole { user, assistant, tool }
 
 /** How a user message was entered. */
-enum class MessageOrigin { typed, spoken }
+enum class MessageOrigin { typed, spoken, choice }
 
 enum class MessageStatus {
     /** Assistant reply still streaming (or waiting for its first byte). */
@@ -33,6 +34,12 @@ data class ChatMessage(
     val toolName: String? = null,
     /** Human-readable failure reason when [status] is failed. */
     val error: String? = null,
+    val surface: ReplySurface? = null,
+    val choicesConsumed: Boolean = false,
+    val surfaceSessionId: String? = null,
+    val surfaceEndpoint: String? = null,
+    /** Serialized selection sent to Hermes; the visible row remains [text]. */
+    val actionContent: String? = null,
 ) {
     fun toJson(): JsonObject = JsonObject(
         mapOf(
@@ -44,7 +51,13 @@ data class ChatMessage(
             "status" to JsonPrimitive(status.name),
             "toolName" to (toolName?.let { JsonPrimitive(it) } ?: JsonNull),
             "error" to (error?.let { JsonPrimitive(it) } ?: JsonNull),
-        ),
+        ) + buildMap {
+            surface?.let { put("surface", JsonPrimitive(it.encode())) }
+            if (choicesConsumed) put("choicesConsumed", JsonPrimitive(true))
+            surfaceSessionId?.let { put("surfaceSessionId", JsonPrimitive(it)) }
+            surfaceEndpoint?.let { put("surfaceEndpoint", JsonPrimitive(it)) }
+            actionContent?.let { put("actionContent", JsonPrimitive(it)) }
+        },
     )
 
     companion object {
@@ -67,6 +80,11 @@ data class ChatMessage(
                     ?: MessageStatus.complete,
                 toolName = json.stringOrNull("toolName"),
                 error = json.stringOrNull("error"),
+                surface = json.stringOrNull("surface")?.let(ReplySurface::parse),
+                choicesConsumed = (json["choicesConsumed"] as? JsonPrimitive)?.content == "true",
+                surfaceSessionId = json.stringOrNull("surfaceSessionId"),
+                surfaceEndpoint = json.stringOrNull("surfaceEndpoint"),
+                actionContent = json.stringOrNull("actionContent"),
             )
         }
     }

@@ -47,13 +47,15 @@ class VoiceSession(
     private val voicer: ReplyVoicer = ReplyVoicer(),
     /** Quick questions answered on the phone instead of by Hermes. */
     private val localAnswer: LocalAnswerFor? = null,
-    timeSource: TimeSource = TimeSource.Monotonic,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val log: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(VoiceSessionState())
     val state: StateFlow<VoiceSessionState> = _state.asStateFlow()
 
     /** Bumped on every transition that invalidates in-flight async work. */
     private var epoch = 0
+    private var turn = 0
     private var disposed = false
 
     private var sttJob: Job? = null
@@ -62,7 +64,21 @@ class VoiceSession(
     /** The on-device model writing the spoken script for a finished reply. */
     private var scriptJob: Job? = null
     private val speakQueue = ArrayDeque<String>()
-    private var speakLoopRunning = false
+
+    /**
+     * The epoch [speakLoop] is running for, or null. A loop left over from an
+     * interrupted turn may still be waiting for its voice to return; it does
+     * not count as running for the next turn.
+     */
+    private var loopEpoch: Int? = null
+
+    /**
+     * The epoch whose sentence [speakLoop] is speaking, or null. Sentences
+     * queued meanwhile are prefetched at once (as many as the voice works
+     * ahead on), so a voice that synthesizes before it plays (Kokoro, Piper)
+     * makes them while this one is heard.
+     */
+    private var playingEpoch: Int? = null
     private var replyDone = false
     private var silentRetries = 0
 
@@ -102,8 +118,13 @@ class VoiceSession(
 
     private fun set(next: VoiceSessionState) {
         if (disposed) return
+        if (next.phase != _state.value.phase) {
+            trace("phase from=${_state.value.phase} to=${next.phase}")
+        }
         _state.value = next
     }
+
+    private fun trace(event: String) = log("turn=$turn $event")
 
     /** Starts [block] and runs it to its first suspension before returning. */
     private fun launchNow(block: suspend CoroutineScope.() -> Unit): Job =
@@ -111,9 +132,18 @@ class VoiceSession(
 
     // ---------------------------------------------------------------- commands
 
+    /** Forget the previous conversation without tearing down the device's loaded speech engines. */
+    fun resetForProfile() {
+        check(!_state.value.active)
+        epoch++
+        silentRetries = 0
+        narrator.stop()
+        set(VoiceSessionState(muted = _state.value.muted))
+    }
+
     /** Start (or restart) listening. No-op while already listening. */
     suspend fun start() {
-        if (disposed || _state.value.phase == VoicePhase.listening) return
+        if (disposed || _state.value.phase == VoicePhase.listening || _state.value.phase == VoicePhase.preparing) return
         silentRetries = 0
         interruptWork()
         beginListening(clearTurn = false)
@@ -121,19 +151,33 @@ class VoiceSession(
 
     /**
      * The big talk button. Its meaning depends on the phase:
-     * idle -> listen; listening -> finish the utterance now;
+     * idle -> listen; preparing -> cancel; listening -> finish the utterance now;
      * thinking / speaking -> interrupt Hermes and listen.
      */
     suspend fun talkPressed() {
         if (disposed) return
+        trace("talk_pressed phase=${_state.value.phase}")
         when (_state.value.phase) {
             VoicePhase.idle -> {
                 if (_state.value.muted) set(_state.value.copy(muted = false))
                 start()
             }
+            VoicePhase.preparing -> end()
             VoicePhase.listening -> stt.stop()
             VoicePhase.thinking, VoicePhase.speaking -> interrupt()
         }
+    }
+
+    /**
+     * A turn started from [text] instead of speech: whatever runs is stopped, then [text] is
+     * sent and the reply spoken, exactly as if it had been heard.
+     */
+    suspend fun startTextTurn(text: String) {
+        if (disposed || text.isBlank()) return
+        trace("text_turn")
+        silentRetries = 0
+        interruptWork()
+        beginThinking(text.trim())
     }
 
     /** Stop Hermes (generation and speech) and listen to the user instead. */
@@ -151,6 +195,7 @@ class VoiceSession(
     /** End the session: stop everything and go idle. */
     suspend fun end() {
         if (disposed) return
+        trace("session_end phase=${_state.value.phase}")
         interruptWork()
         set(_state.value.copy(phase = VoicePhase.idle, level = 0.0, partialTranscript = ""))
     }
@@ -161,7 +206,8 @@ class VoiceSession(
      */
     suspend fun setMuted(muted: Boolean) {
         if (disposed || muted == _state.value.muted) return
-        if (muted && _state.value.phase == VoicePhase.listening) {
+        trace("mute changed=$muted")
+        if (muted && (_state.value.phase == VoicePhase.listening || _state.value.phase == VoicePhase.preparing)) {
             epoch++
             stopListening()
             set(
@@ -181,26 +227,28 @@ class VoiceSession(
      * Speaks arbitrary text once (the Chat screen's "Play again"). Interrupts
      * whatever the session is doing; ends idle.
      */
-    suspend fun speakOnce(text: String) {
+    suspend fun speakOnce(text: String, messageId: String? = null) {
         if (disposed) return
-        interruptWork()
-        val mine = epoch
         val script = voicer.newScript()
         val chunks = script.add(text) + script.flush() + listOfNotNull(script.notice())
         if (chunks.isEmpty()) return
-        set(_state.value.copy(phase = VoicePhase.speaking, level = 0.0, error = null))
+        val mine = interruptWork()
+        if (mine != epoch) return
+        turn++
+        trace("replay started")
+        set(_state.value.copy(phase = VoicePhase.speaking, level = 0.0, error = null, replayingMessageId = messageId))
         try {
             for (chunk in chunks) {
                 if (mine != epoch) return
-                tts.speak(chunk, options().locale)
+                speak(chunk, kind = "replay")
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (mine == epoch) fail(e)
-            return
+        } finally {
+            if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle, replayingMessageId = null))
         }
-        if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle))
     }
 
     suspend fun dispose() {
@@ -218,12 +266,15 @@ class VoiceSession(
             return
         }
         val mine = ++epoch
-        // Load the on-device model while the user is still talking, so it is
-        // ready by the time Hermes has answered.
+        if (silentRetries == 0) turn++
+        val listenStarted = timeSource.markNow()
+        val locale = options().locale
+        trace("stt started engine=${stt.id} locale=${locale ?: "default"} retry=$silentRetries")
+        // Start warming the reply companion before the user speaks.
         warmUpVoicer()
         set(
             _state.value.copy(
-                phase = VoicePhase.listening,
+                phase = VoicePhase.preparing,
                 level = 0.0,
                 partialTranscript = "",
                 lastUserText = if (clearTurn) "" else _state.value.lastUserText,
@@ -237,25 +288,39 @@ class VoiceSession(
             if (!ok) {
                 throw SpeechEngineException("Speech recognition is not available on this device.")
             }
+            trace("stt prepared elapsed_ms=${listenStarted.elapsedNow().inWholeMilliseconds}")
         } catch (e: CancellationException) {
+            if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle))
             throw e
         } catch (e: Exception) {
             if (mine == epoch) fail(e)
             return
         }
-        val events = stt.listen(options().locale)
-        sttJob = launchNow {
+        set(_state.value.copy(phase = VoicePhase.listening))
+        val job = launchNow {
+            var heardPartial = false
             try {
-                events.collect { event ->
+                stt.listen(locale).collect { event ->
                     if (mine != epoch) return@collect
                     when (event) {
                         is SttLevel -> set(_state.value.copy(level = event.level))
-                        is SttPartial -> set(_state.value.copy(partialTranscript = event.text))
+                        is SttPartial -> {
+                            if (!heardPartial && event.text.isNotBlank()) {
+                                heardPartial = true
+                                trace("stt first_partial elapsed_ms=${listenStarted.elapsedNow().inWholeMilliseconds}")
+                            }
+                            set(_state.value.copy(partialTranscript = event.text))
+                        }
                         is SttFinal -> {
+                            trace("stt final empty=${event.text.isBlank()} elapsed_ms=${listenStarted.elapsedNow().inWholeMilliseconds}")
                             sttJob = null
                             onUtterance(event.text.trim())
                         }
                     }
+                }
+                if (mine == epoch) {
+                    trace("stt closed_without_final partial=$heardPartial")
+                    throw SpeechEngineException("Speech recognition stopped before returning a result. Tap to try again.")
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -265,6 +330,7 @@ class VoiceSession(
                 fail(e)
             }
         }
+        if (mine == epoch && job.isActive) sttJob = job
     }
 
     private suspend fun stopListening() {
@@ -285,6 +351,7 @@ class VoiceSession(
             val opts = options()
             if (opts.handsFree && silentRetries < opts.maxSilentRetries) {
                 silentRetries++
+                trace("stt retry reason=no_speech attempt=$silentRetries")
                 launchNow { beginListening(clearTurn = false) }
             } else {
                 epoch++
@@ -319,10 +386,13 @@ class VoiceSession(
         )
         val local = localAnswer?.invoke(userText)
         if (local != null) {
+            trace("local_answer started")
             launchNow { answerLocally(local, mine) }
             return
         }
         val reply: Flow<String>
+        val replyStarted = timeSource.markNow()
+        trace("hermes reply_started rewrite=$rewrite")
         try {
             reply = send(userText)
         } catch (e: Exception) {
@@ -331,9 +401,14 @@ class VoiceSession(
         }
         narrator.start(speak = options().narrate)
         replyJob = launchNow {
+            var sawText = false
             try {
                 reply.collect { delta ->
                     if (mine != epoch) return@collect
+                    if (!sawText && delta.isNotBlank()) {
+                        sawText = true
+                        trace("hermes first_text elapsed_ms=${replyStarted.elapsedNow().inWholeMilliseconds}")
+                    }
                     if (!rewrite && delta.isNotBlank()) stopHolding()
                     set(_state.value.copy(lastReplyText = _state.value.lastReplyText + delta))
                     if (!rewrite) enqueue(script.add(delta), mine)
@@ -353,6 +428,7 @@ class VoiceSession(
             }
             if (mine != epoch) return@launchNow
             replyJob = null
+            trace("hermes reply_finished has_text=$sawText elapsed_ms=${replyStarted.elapsedNow().inWholeMilliseconds}")
             if (rewrite && _state.value.lastReplyText.trim().isNotEmpty()) {
                 voiceFinishedReply(userText, mine)
                 return@launchNow
@@ -360,7 +436,7 @@ class VoiceSession(
             replyDone = true
             stopHolding()
             enqueue(script.flush() + listOfNotNull(script.notice()), mine)
-            if (!speakLoopRunning && speakQueue.isEmpty()) finishTurn(mine)
+            if (loopEpoch != mine && speakQueue.isEmpty()) finishTurn(mine)
         }
     }
 
@@ -372,10 +448,11 @@ class VoiceSession(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(IllegalStateException("Could not answer that on the phone."))
+            if (mine == epoch) fail(IllegalStateException("Could not answer that on the phone.", e))
             return
         }
         if (mine != epoch || disposed) return
+        trace("local_answer finished")
         replyDone = true
         set(_state.value.copy(lastReplyText = text))
         enqueue(listOf(text), mine)
@@ -386,13 +463,15 @@ class VoiceSession(
      * speak it sentence by sentence as it is written.
      */
     private fun voiceFinishedReply(userText: String, mine: Int) {
+        trace("rewrite started")
         narrator.finishing("Putting it into words")
         fun done() {
             if (mine != epoch) return
+            trace("rewrite finished")
             scriptJob = null
             replyDone = true
             stopHolding()
-            if (!speakLoopRunning && speakQueue.isEmpty()) finishTurn(mine)
+            if (loopEpoch != mine && speakQueue.isEmpty()) finishTurn(mine)
         }
 
         val sentences = voicer.script(userText = userText, reply = _state.value.lastReplyText)
@@ -408,6 +487,7 @@ class VoiceSession(
             } catch (e: Exception) {
                 // The voicer falls back by itself; an error here only means there
                 // is nothing more to say.
+                if (mine == epoch) trace("rewrite failed type=${e::class.simpleName}")
                 done()
                 return@launchNow
             }
@@ -417,12 +497,24 @@ class VoiceSession(
 
     private fun enqueue(sentences: List<String>, mine: Int) {
         if (sentences.isEmpty()) return
+        val before = speakQueue.size
         speakQueue.addAll(sentences)
-        if (!speakLoopRunning) launchNow { speakLoop(mine) }
+        if (loopEpoch != mine) {
+            launchNow { speakLoop(mine) }
+            return
+        }
+        // The loop is already speaking: start preparing the new sentences the
+        // voice can work ahead on, instead of waiting for the current one to end.
+        val voice = tts
+        if (playingEpoch == mine && voice is PrefetchingTextToSpeech) {
+            for (i in before until minOf(speakQueue.size, voice.lookAhead)) {
+                voice.prefetch(speakQueue[i])
+            }
+        }
     }
 
     private suspend fun speakLoop(mine: Int) {
-        speakLoopRunning = true
+        loopEpoch = mine
         try {
             val stopped = holdingStopped
             if (stopped != null) {
@@ -436,25 +528,30 @@ class VoiceSession(
                 val sentence = speakQueue.removeFirst()
                 val locale = options().locale
                 val speaking = scope.async(start = CoroutineStart.UNDISPATCHED) {
-                    runCatching { tts.speak(sentence, locale) }
+                    runCatching { speak(sentence, kind = "reply", locale = locale) }
                 }
                 val voice = tts
-                if (voice is PrefetchingTextToSpeech && speakQueue.isNotEmpty()) {
-                    voice.prefetch(speakQueue.first())
+                if (voice is PrefetchingTextToSpeech) {
+                    for (next in speakQueue.take(voice.lookAhead)) voice.prefetch(next)
                 }
-                speaking.await().getOrThrow()
+                playingEpoch = mine
+                try {
+                    speaking.await().getOrThrow()
+                } finally {
+                    if (playingEpoch == mine) playingEpoch = null
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (mine == epoch) {
-                speakLoopRunning = false
+                loopEpoch = null
                 cancelReply()
                 fail(e)
             }
             return
         } finally {
-            speakLoopRunning = false
+            if (loopEpoch == mine) loopEpoch = null
         }
         if (mine != epoch) return
         if (replyDone) {
@@ -467,8 +564,10 @@ class VoiceSession(
     private fun finishTurn(mine: Int) {
         if (mine != epoch) return
         if (options().handsFree && !_state.value.muted) {
+            trace("turn finished next=listening")
             launchNow { beginListening(clearTurn = false) }
         } else {
+            trace("turn finished next=idle")
             epoch++
             set(_state.value.copy(phase = VoicePhase.idle, level = 0.0))
         }
@@ -487,14 +586,14 @@ class VoiceSession(
         set(_state.value.copy(holdingLine = line))
         launchNow {
             try {
-                tts.speak(line, options().locale)
+                speak(line, kind = "holding")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // A holding line that cannot be spoken is simply skipped.
             }
-            holdingSpeaking = false
             if (mine != epoch || disposed) return@launchNow
+            holdingSpeaking = false
             if (_state.value.holdingLine.isNotEmpty()) {
                 set(_state.value.copy(holdingLine = ""))
             }
@@ -524,6 +623,19 @@ class VoiceSession(
 
     // ------------------------------------------------------------------ shared
 
+    private suspend fun speak(text: String, kind: String, locale: String? = options().locale) {
+        val started = timeSource.markNow()
+        val speakingTurn = turn
+        log("turn=$speakingTurn tts started kind=$kind engine=${tts.id}")
+        try {
+            tts.speak(text, locale)
+            log("turn=$speakingTurn tts finished kind=$kind elapsed_ms=${started.elapsedNow().inWholeMilliseconds}")
+        } catch (e: Exception) {
+            log("turn=$speakingTurn tts ended kind=$kind type=${e::class.simpleName} elapsed_ms=${started.elapsedNow().inWholeMilliseconds}")
+            throw e
+        }
+    }
+
     private fun warmUpVoicer() {
         launchNow { voicer.warmUp() }
     }
@@ -552,8 +664,9 @@ class VoiceSession(
     }
 
     /** Invalidate and stop everything in flight (listen, reply, speech). */
-    private suspend fun interruptWork() {
-        epoch++
+    private suspend fun interruptWork(): Int {
+        val mine = ++epoch
+        if (_state.value.replayingMessageId != null) set(_state.value.copy(replayingMessageId = null))
         narrator.stop()
         holdingSpeaking = false
         holdingStopped = null
@@ -565,6 +678,7 @@ class VoiceSession(
         stopQuietly()
         stopListening()
         if (replyInFlight) cancelReply()
+        return mine
     }
 
     /**
@@ -579,6 +693,7 @@ class VoiceSession(
     }
 
     private fun fail(error: Throwable) {
+        trace("failed phase=${_state.value.phase} type=${error::class.simpleName} cause=${error.cause?.let { it::class.simpleName }}")
         epoch++
         narrator.stop()
         stopScript()
@@ -594,6 +709,7 @@ class VoiceSession(
                 level = 0.0,
                 partialTranscript = "",
                 error = describeError(error),
+                replayingMessageId = null,
             ),
         )
     }

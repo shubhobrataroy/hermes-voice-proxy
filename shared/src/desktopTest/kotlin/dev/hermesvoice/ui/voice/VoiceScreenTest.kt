@@ -1,5 +1,6 @@
 package dev.hermesvoice.ui.voice
 
+import kotlin.test.assertTrue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -7,6 +8,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -84,6 +86,42 @@ private fun ComposeUiTest.assertNoText(text: String, substring: Boolean = false)
 @OptIn(ExperimentalTestApi::class)
 class VoiceScreenTest {
     @Test
+    fun longServerNameDoesNotHideProfileOrConnectionStatus() = runComposeUiTest {
+        val recorder = Recorder()
+        setContent {
+            AppTheme {
+                Box(Modifier.size(360.dp, 640.dp)) {
+                    VoiceScreen(
+                        VoiceSessionState(),
+                        ActiveVoiceRoute.onDevice,
+                        connectedHost,
+                        recorder.actions,
+                        profileLabel = "192.168.50.115:8642 \u00b7 Coding",
+                        profileName = "Coding",
+                        serverName = "192.168.50.115:8642",
+                    )
+                }
+            }
+        }
+        onNodeWithTag("voice-profile-name", useUnmergedTree = true).assertTextEquals("Coding")
+        onNodeWithTag("voice-server-name", useUnmergedTree = true).assertTextEquals("192.168.50.115:8642")
+        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals(
+            "Connection: 192.168.50.115:8642 \u00b7 Coding, Connected. Open servers",
+        )
+        assertText("Connected")
+    }
+
+    @Test
+    fun profileChipShowsSelectionAndOpensPicker() = runComposeUiTest {
+        val recorder = Recorder()
+        setContent { AppTheme { Box(Modifier.size(360.dp, 640.dp)) {
+            VoiceScreen(VoiceSessionState(), ActiveVoiceRoute.onDevice, connectedHost, recorder.actions, profileLabel = "Home lab · Coding")
+        } } }
+        onNodeWithTag("voice-connection-chip").assertContentDescriptionEquals("Connection: Home lab · Coding, Connected. Open servers").performClick()
+        assertEquals(1, recorder.connection)
+    }
+
+    @Test
     fun idleShowsReady() = runComposeUiTest {
         showScreen(VoiceSessionState())
         assertText("Ready")
@@ -97,6 +135,15 @@ class VoiceScreenTest {
         showScreen(VoiceSessionState(muted = true))
         assertText("Microphone muted")
         assertText("Tap the mic to unmute and talk.")
+    }
+
+    @Test
+    fun preparingShowsLoadingAndACancelButton() = runComposeUiTest {
+        val recorder = showScreen(VoiceSessionState(phase = VoicePhase.preparing))
+        assertText("Loading recogniser…")
+        assertNoText("Listening")
+        onNodeWithTag("voice-talk").assertContentDescriptionEquals("Cancel loading recogniser").performClick()
+        assertEquals(1, recorder.talk)
     }
 
     @Test
@@ -115,10 +162,41 @@ class VoiceScreenTest {
             onAllNodesWithText("what is still open", substring = true, useUnmergedTree = true)
                 .fetchSemanticsNodes().size,
         )
-        assertText("ASR")
-        assertText("Hermes agent")
-        assertText("TTS")
+        // The on-device route is one line until it is opened.
         assertText("On-device voice")
+        assertText("Your voice stays on this phone")
+        assertNoText("Listens")
+    }
+
+    @Test
+    fun onDeviceRouteCardOpensAndClosesOnTap() = runComposeUiTest {
+        showScreen(VoiceSessionState())
+        assertNoText("Listens")
+        assertTrue(onAllNodesWithTag("voice-route-stepper").isEmpty())
+
+        onNodeWithTag("voice-route-toggle").performClick()
+        waitForIdle()
+        assertText("Listens")
+        assertText("Answers")
+        assertText("Speaks")
+        // Who does each step, and that only text goes to Hermes, is read out as one line.
+        val said = routeDescription()
+        assertTrue("Only text goes to Hermes" in said, said)
+
+        onNodeWithTag("voice-route-toggle").performClick()
+        waitForIdle()
+        assertNoText("Listens")
+    }
+
+    @Test
+    fun routeStepperFollowsTheTurn() = runComposeUiTest {
+        showScreen(VoiceSessionState(phase = VoicePhase.thinking))
+        onNodeWithTag("voice-route-toggle").performClick()
+        waitForIdle()
+        val said = routeDescription()
+        assertTrue("Listens, done" in said, said)
+        assertTrue("Answers, in progress" in said, said)
+        assertTrue("Speaks, next" in said, said)
     }
 
     @Test
@@ -212,8 +290,11 @@ class VoiceScreenTest {
     @Test
     fun textOnlyRouteShowsTextOnly() = runComposeUiTest {
         showScreen(VoiceSessionState(), route = ActiveVoiceRoute.textOnly)
+        // A route that needs attention starts open.
         assertText("Text only")
+        assertText("Voice is off for this server")
         assertText("Keyboard")
+        assertText("Answers")
     }
 
     @Test
@@ -344,3 +425,8 @@ class VoiceScreenTest {
     private fun ComposeUiTest.onAllNodesWithTag(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
 }
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.routeDescription(): String =
+    onNodeWithTag("voice-route-stepper").fetchSemanticsNode()
+        .config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].joinToString(" ")
