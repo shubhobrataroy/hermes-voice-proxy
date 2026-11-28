@@ -77,6 +77,7 @@ import dev.hermesvoice.servers.ServerList
 import dev.hermesvoice.servers.ServerProfile
 import dev.hermesvoice.servers.ServerStatus
 import dev.hermesvoice.servers.ServersController
+import dev.hermesvoice.servers.ProfileRefreshResult
 import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
@@ -142,6 +143,7 @@ fun ServersRoute(
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<Pair<String, HermesProfile?>?>(null) }
     var dashboardServer by remember { mutableStateOf<String?>(null) }
+    var findingProfiles by remember { mutableStateOf(false) }
     var selectionError by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
 
@@ -173,7 +175,7 @@ fun ServersRoute(
         list = list,
         health = health,
         found = found,
-        switchBlocked = blocked || selecting,
+        switchBlocked = blocked || selecting || findingProfiles,
         actions = ServersActions(
             onBack = { if (!selecting) onBack() },
             onRefresh = {
@@ -208,11 +210,28 @@ fun ServersRoute(
                 }
             },
             onEditProfile = { id, profile -> if (!selecting) editing = id to profile },
-            onDiscoverProfiles = { id -> if (!selecting) dashboardServer = id },
+            onDiscoverProfiles = { id ->
+                if (!selecting && !findingProfiles) {
+                    findingProfiles = true
+                    selectionError = null
+                    scope.launch {
+                        try {
+                            when (controller.findProfiles(id)) {
+                                ProfileRefreshResult.refreshed -> Unit
+                                ProfileRefreshResult.signInRequired -> dashboardServer = id
+                                ProfileRefreshResult.unavailable -> selectionError = "Could not reach the dashboard. Check the address and try again."
+                            }
+                        } finally {
+                            findingProfiles = false
+                        }
+                    }
+                }
+            },
         ),
         modifier = modifier,
         selectionError = selectionError,
         connecting = selecting,
+        findingProfiles = findingProfiles,
     )
     editing?.let { (serverId, profile) ->
         ProfileEditorDialog(
@@ -249,6 +268,7 @@ fun ServersScreen(
     modifier: Modifier = Modifier,
     selectionError: String? = null,
     connecting: Boolean = false,
+    findingProfiles: Boolean = false,
 ) {
     var removing by remember { mutableStateOf<ServerProfile?>(null) }
     var renaming by remember { mutableStateOf<ServerProfile?>(null) }
@@ -295,6 +315,7 @@ fun ServersScreen(
                     modifier = Modifier.testTag("profile-connecting").semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
+            else if (findingProfiles) Text("Finding profiles…", style = AppText.caption)
             else if (switchBlocked) BlockedNote()
             selectionError?.let { Text(it, style = AppText.caption.copy(color = AppColors.danger), modifier = Modifier.testTag("profile-selection-error")) }
             if (list.servers.isEmpty()) {

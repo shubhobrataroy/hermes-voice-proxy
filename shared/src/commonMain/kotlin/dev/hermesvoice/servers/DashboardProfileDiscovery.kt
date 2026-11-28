@@ -16,6 +16,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+class DashboardAuthenticationException : IllegalStateException("Dashboard sign-in failed.")
+
 /** Reads the dashboard roster using the dashboard's own password session. */
 class DashboardProfileDiscovery(private val client: () -> HttpClient) {
     suspend fun list(url: String, username: String, password: String): List<HermesProfile> {
@@ -31,8 +33,10 @@ class DashboardProfileDiscovery(private val client: () -> HttpClient) {
             val login = http.post(parsed.baseUrl + "/auth/password-login") {
                 setBody(TextContent(body, ContentType.Application.Json))
             }
+            if (login.status.value == 401 || login.status.value == 403) throw DashboardAuthenticationException()
             check(login.status.value == 200) { "Dashboard sign-in failed." }
             val response = http.get(parsed.baseUrl + "/api/profiles")
+            if (response.status.value == 401 || response.status.value == 403) throw DashboardAuthenticationException()
             check(response.status.value == 200) { "Could not read dashboard profiles." }
             val roster = Json.parseToJsonElement(response.bodyAsText()) as? JsonObject
             val profiles = roster?.get("profiles") as? JsonArray ?: error("Invalid dashboard response.")
