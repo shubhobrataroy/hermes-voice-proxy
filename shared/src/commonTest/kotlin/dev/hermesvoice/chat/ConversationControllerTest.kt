@@ -22,6 +22,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -29,6 +31,69 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class ConversationControllerTest {
+    @Test
+
+    fun aDelayedSaveFinishesInTheOriginalStoreBeforeAnotherProfileOpens() = runTest {
+        val release = CompletableDeferred<Unit>()
+        val saved = InMemoryConversationStore()
+        val slow = object : ConversationStore {
+            override suspend fun load() = saved.load()
+            override suspend fun save(state: ConversationState) {
+                release.await()
+                saved.save(state)
+            }
+        }
+        val other = InMemoryConversationStore()
+        val ctl = ConversationController(ConversationState(), { api }, slow, backgroundScope, FakeClock())
+        backgroundScope.record(ctl.send("Personal marker"))
+        api.last.open("personal-session")
+        api.last.delta("First reply")
+        api.last.done()
+        runCurrent()
+
+        assertTrue(ctl.beginSwitch())
+        val loading = async { ctl.loadForSwitch(other) }
+        runCurrent()
+        assertFalse(loading.isCompleted)
+        release.complete(Unit)
+        ctl.activate(other, loading.await())
+        ctl.endSwitch()
+
+        assertTrue(ctl.state.value.messages.isEmpty())
+        assertNull(other.load())
+        assertEquals("personal-session", saved.load()?.sessionId)
+        assertEquals(listOf("Personal marker", "First reply"), saved.load()?.messages?.map { it.text })
+    }
+
+    @Test
+    fun switchingRestoresOwnHistoryAndSessionAndBlocksSendsDuringTransition() = runTest {
+        val a = InMemoryConversationStore()
+        val b = InMemoryConversationStore()
+        val ctl = ConversationController(ConversationState(), { api }, a, backgroundScope, FakeClock())
+        backgroundScope.record(ctl.send("personal"))
+        api.last.open("same")
+        api.last.delta("personal reply")
+        api.last.done()
+        runCurrent()
+        assertTrue(ctl.beginSwitch())
+        assertTrue(ctl.send("blocked").toList().isEmpty())
+        ctl.activate(b, ctl.loadForSwitch(b))
+        ctl.endSwitch()
+        backgroundScope.record(ctl.send("coding"))
+        assertNull(api.last.sessionId)
+        assertEquals(listOf("coding"), api.last.messages.map { it.content })
+        api.last.open("same")
+        api.last.delta("coding reply")
+        api.last.done()
+        runCurrent()
+        assertTrue(ctl.beginSwitch())
+        ctl.activate(a, ctl.loadForSwitch(a))
+        ctl.endSwitch()
+        backgroundScope.record(ctl.send("followup"))
+        assertEquals("same", api.last.sessionId)
+        assertEquals(listOf("personal", "personal reply", "followup"), api.last.messages.map { it.content })
+    }
+
     @Test
     fun cancelledAndFailedServerTurnsKeepTheirPartialText() = runTest {
         for ((reason, status) in listOf("cancelled" to MessageStatus.cancelled, "error" to MessageStatus.failed)) {
@@ -41,6 +106,7 @@ class ConversationControllerTest {
             assertEquals(status, ctl.state.value.messages.last().status)
             assertEquals("Partial reply", ctl.state.value.messages.last().text)
         }
+
     }
     private val api = FakeHermesApi()
     private val store = InMemoryConversationStore()
@@ -659,5 +725,23 @@ class ConversationControllerTest {
         assertFalse(s.busy)
         assertTrue(store.saved!!.messages.isEmpty())
         assertNull(store.saved!!.sessionId)
+    }
+
+    @Test
+    fun clearingAnotherProfileDoesNotResetTheBoundConversation() = runTest {
+        val current = ConversationState(sessionId = "bound-session")
+        val other = InMemoryConversationStore(ConversationState(sessionId = "other-session"))
+        val ctl = make(initial = current)
+        assertTrue(ctl.beginSwitch())
+        try {
+            ctl.clearProfileHistory(other)
+            assertEquals(current, ctl.state.value)
+            assertNull(other.saved?.sessionId)
+            ctl.clearProfileHistory(null)
+            assertNull(ctl.state.value.sessionId)
+            assertNull(store.saved?.sessionId)
+        } finally {
+            ctl.endSwitch()
+        }
     }
 }

@@ -21,9 +21,12 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.connection.ServerProbe
+import dev.hermesvoice.connection.ServerTester
 import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesUnauthorized
 import dev.hermesvoice.hermes.HermesUnreachable
+import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.AppSettings
 import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.testing.FakeHermesApi
@@ -33,16 +36,18 @@ import dev.hermesvoice.testing.nativeVoiceCaps
 import dev.hermesvoice.ui.theme.AppTheme
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CompletableDeferred
 
 @OptIn(ExperimentalTestApi::class)
 class ConnectScreenTest {
     private class Rig(val connection: ConnectionController, var connected: Int = 0, var models: Int = 0)
 
     private fun ComposeUiTest.pump(
-        keys: MemoryApiKeyStore = MemoryApiKeyStore(),
+        keys: ApiKeyStore = MemoryApiKeyStore(),
+        initialUrl: String? = null,
         build: HermesApiFactory = { FakeHermesApi(it) },
     ): Rig {
-        val settings = SettingsController(AppSettings(), MemorySettingsStore())
+        val settings = SettingsController(AppSettings(serverUrl = initialUrl), MemorySettingsStore())
         val rig = Rig(ConnectionController(settings, keys, build))
         setContent {
             AppTheme {
@@ -65,6 +70,61 @@ class ConnectScreenTest {
         onNodeWithTag("connect-test").performClick()
         waitForIdle()
     }
+
+    @Test
+    fun firstRunClearsKeyWhenHostOrProfileChanges() = runComposeUiTest {
+        pump(initialUrl = "http://home:8642", keys = MemoryApiKeyStore("secret"))
+        onNodeWithTag("connect-url").performTextReplacement("http://other:8642")
+        assertEquals(0, keyLength())
+        onNodeWithTag("connect-key").performTextInput("different")
+        onNodeWithTag("connect-url").performTextReplacement("http://other:8642/p/coding")
+        assertEquals(0, keyLength())
+    }
+
+    @Test
+    fun firstRunDoesNotRestoreDelayedKeyAfterAddressChange() = runComposeUiTest {
+        val delayed = CompletableDeferred<String?>()
+        val keys = object : ApiKeyStore {
+            override suspend fun read(): String? = delayed.await()
+            override suspend fun write(key: String?) = Unit
+        }
+        pump(keys = keys, initialUrl = "http://home:8642")
+        onNodeWithTag("connect-url").performTextReplacement("http://other:8642")
+        delayed.complete("secret")
+        waitForIdle()
+        assertEquals(0, keyLength())
+    }
+
+    @Test
+    fun editorClearsKeyOnBindingChangeAndIgnoresDelayedPrefill() = runComposeUiTest {
+        val delayed = CompletableDeferred<String?>()
+        setContent {
+            AppTheme {
+                Box(Modifier.size(390.dp, 844.dp)) {
+                    ServerEditorScreen(
+                        tester = ServerTester(ServerProbe(apiFactory = { FakeHermesApi(it) })),
+                        title = "Edit server",
+                        initialName = "Home",
+                        initialUrl = "http://home:8642",
+                        loadKey = { delayed.await() },
+                        onSave = { _, _, _ -> null },
+                        onSaved = {},
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        onNodeWithTag("connect-url").performTextReplacement("http://other:8642")
+        delayed.complete("secret")
+        waitForIdle()
+        assertEquals(0, keyLength())
+        onNodeWithTag("connect-key").performTextInput("new key")
+        onNodeWithTag("connect-url").performTextReplacement("http://other:8642/p/coding")
+        assertEquals(0, keyLength())
+    }
+
+    private fun ComposeUiTest.keyLength(): Int =
+        onNodeWithTag("connect-key").fetchSemanticsNode().config[SemanticsProperties.EditableText].text.length
 
     @Test
     fun initialStateDashesAndDisabledStartButton() = runComposeUiTest {
@@ -97,8 +157,9 @@ class ConnectScreenTest {
 
         onNodeWithTag("connect-url").performTextReplacement("192.168.1.10:8642")
         waitForIdle()
-        onNodeWithTag("connect-start").assertIsEnabled()
-
+        onNodeWithTag("connect-start").assertIsNotEnabled()
+        onNodeWithTag("connect-test").performClick()
+        waitForIdle()
         onNodeWithTag("connect-start").performClick()
         assertEquals(1, rig.connected)
 
@@ -135,14 +196,13 @@ class ConnectScreenTest {
 
     @Test
     fun storedKeyPrefillsTheObscuredField() = runComposeUiTest {
-        pump(keys = MemoryApiKeyStore("abc"))
+        pump(keys = MemoryApiKeyStore("abc"), initialUrl = "http://h:1")
         val field = onNodeWithTag("connect-key")
         field.assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
         // The field shows bullets, not the key; the three characters of "abc" were prefilled.
         val shown = field.fetchSemanticsNode().config[SemanticsProperties.EditableText].text
         assertEquals(3, shown.length)
         // The prefilled key counts as the tested one: a connect with it needs no re-typing.
-        onNodeWithTag("connect-url").performTextInput("http://h:1")
         onNodeWithTag("connect-test").performClick()
         waitForIdle()
         onNodeWithTag("connect-start").assertIsEnabled()

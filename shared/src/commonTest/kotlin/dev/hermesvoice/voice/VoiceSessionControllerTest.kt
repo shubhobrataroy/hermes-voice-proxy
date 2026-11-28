@@ -50,6 +50,7 @@ private class ControllerRig(
     initial: AppSettings = AppSettings(),
     installed: List<String> = emptyList(),
     micPermission: Boolean = true,
+    canStartTurn: () -> Boolean = { true },
     sherpa: SherpaBackend = UnsupportedSherpaBackend,
     catalog: List<ModelSpec> = defaultModelCatalog,
 ) {
@@ -75,11 +76,41 @@ private class ControllerRig(
         scope = test.backgroundScope,
         timeSource = test.testScheduler.timeSource,
         platformName = "Android",
+        canStartTurn = canStartTurn,
     )
     val state: VoiceSessionState get() = controller.state.value
 }
 
 class VoiceSessionControllerTest {
+    @Test
+    fun switchingDisablesMicrophoneAndReplayUntilTheBindingIsReady() = runTest {
+        var ready = false
+        val r = ControllerRig(this, canStartTurn = { ready })
+        r.controller.talkPressed()
+        r.controller.speakOnce("Previous profile")
+        assertEquals(0, r.platform.micPermissionRequests)
+        assertFalse(r.controller.isBusy)
+        ready = true
+        r.controller.talkPressed()
+        assertTrue(r.controller.isBusy)
+    }
+
+    @Test
+    fun switchingClearsTheOldVoiceTurnAndDropsLateRecognition() = runTest {
+        val r = ControllerRig(this)
+        r.controller.talkPressed()
+        val previous = r.stt.current!!
+        previous.trySend(SttPartial("Old partial"))
+        runCurrent()
+        assertEquals("Old partial", r.state.partialTranscript)
+        r.controller.end()
+        r.controller.onProfileSwitch()
+        previous.trySend(SttFinal("Late result"))
+        runCurrent()
+        assertEquals(VoiceSessionState(), r.state)
+        assertEquals(1, r.stt.listenCount)
+    }
+
     @Test
     fun theSessionIsRebuiltWhenTheSelectedRecognitionModelChanges() = runTest {
         val r = ControllerRig(this, installed = listOf(ModelIds.moonshineTiny))

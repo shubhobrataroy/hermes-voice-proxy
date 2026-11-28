@@ -14,13 +14,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Reads legacy preferences until the first file-backed conversation snapshot is saved. */
-internal fun desktopConversationStore(legacy: Settings, path: Path): ConversationStore =
+internal fun desktopConversationStore(legacy: Settings, path: Path, key: String = PrefsConversationStore.KEY): ConversationStore =
     PrefsConversationStore(
         read = {
             withContext(Dispatchers.IO) {
                 // A present but unreadable file must not revive stale choices from preferences.
                 if (Files.notExists(path)) {
-                    legacy.getStringOrNull(PrefsConversationStore.KEY)
+                    legacy.getStringOrNull(key)
                 } else {
                     try {
                         Files.readString(path, StandardCharsets.UTF_8)
