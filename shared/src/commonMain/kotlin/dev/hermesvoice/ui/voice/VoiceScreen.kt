@@ -82,7 +82,7 @@ import kotlin.math.min
  * @property onTalk the big round button (start talking, done talking, interrupt).
  * @property onToggleMute the mute button.
  * @property onEnd the end-session button; only enabled while a session is active.
- * @property onOpenConnection the host chip in the header (opens the Connect screen).
+ * @property onOpenConnection the host chip in the header (opens the Servers screen).
  * @property onOpenTranscript the transcript button in the header (opens Chat).
  */
 class VoiceScreenActions(
@@ -111,6 +111,7 @@ fun VoiceScreen(
         )
         RouteCard(
             route = route,
+            phase = session.phase,
             modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp),
         )
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -176,7 +177,7 @@ private fun Header(
                     .testTag("voice-connection-chip")
                     .heightIn(min = 44.dp)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "Connection: $host, $word. Open connection settings"
+                        contentDescription = "Connection: $host, $word. Open servers"
                     }
                     .cardShadow(shape, elevation = 4.dp)
                     .background(AppColors.surface, shape)

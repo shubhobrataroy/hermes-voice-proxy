@@ -59,7 +59,13 @@ class AppNavTest {
                                 Trigger("connect-models", onChooseModels)
                             }
                         },
-                        voice = { Page("voice") },
+                        voice = {
+                            Column {
+                                Page("voice")
+                                val nav = LocalAppNavigator.current
+                                Trigger("voice-pill", nav.openServers)
+                            }
+                        },
                         chat = { Page("chat") },
                         models = {
                             Column {
@@ -75,12 +81,30 @@ class AppNavTest {
                                 Trigger("open-voice", LocalAppNavigator.current.openVoicePicker)
                             }
                         },
-                        voicePicker = { nav ->
+                        voicePicker = { back, openSettings ->
+                            val nav = LocalAppNavigator.current
                             Column {
                                 Text("PICKER page")
-                                Trigger("picker-back", nav.back)
-                                Trigger("picker-models", nav.openModels)
-                                Trigger("picker-settings", nav.openSettings)
+                                Trigger("picker-back", back)
+                                // As the app does it for "Get": leave, then switch tab.
+                                Trigger("picker-models") {
+                                    back()
+                                    nav.openModels()
+                                }
+                                Trigger("picker-settings", openSettings)
+                            }
+                        },
+                        servers = { nav ->
+                            Column {
+                                Text("SERVERS page")
+                                Trigger("servers-back", nav.back)
+                                Trigger("servers-edit", { nav.edit(ServerEditKey(serverId = "s1")) })
+                            }
+                        },
+                        serverEditor = { key, done ->
+                            Column {
+                                Text("EDITOR page ${key.serverId}")
+                                Trigger("editor-save", done)
                             }
                         },
                     )
@@ -178,14 +202,41 @@ class AppNavTest {
     }
 
     @Test
-    fun changeServerOpensConnectOnTop() = runComposeUiTest {
+    fun changeServerOpensServersWithoutTheBarAndBackReturnsToSettings() = runComposeUiTest {
         pump()
         onNodeWithTag("nav-settings").performClick()
         waitForIdle()
         onNodeWithTag("change-server").performClick()
         waitForIdle()
-        onNodeWithText("CONNECT page").assertExists()
+        onNodeWithText("SERVERS page").assertExists()
+        onAllNodesWithText("CONNECT page").assertCountEquals(0)
         onAllNodesWithText("Settings").assertCountEquals(0)
+        onNodeWithTag("servers-back").performClick()
+        waitForIdle()
+        onNodeWithText("settings page").assertExists()
+    }
+
+    @Test
+    fun theVoicePillOpensServers() = runComposeUiTest {
+        pump()
+        onNodeWithTag("voice-pill").performClick()
+        waitForIdle()
+        onNodeWithText("SERVERS page").assertExists()
+        onAllNodesWithText("CONNECT page").assertCountEquals(0)
+    }
+
+    @Test
+    fun savingInTheEditorReturnsToServers() = runComposeUiTest {
+        pump()
+        onNodeWithTag("voice-pill").performClick()
+        waitForIdle()
+        onNodeWithTag("servers-edit").performClick()
+        waitForIdle()
+        onNodeWithText("EDITOR page s1").assertExists()
+        onNodeWithTag("editor-save").performClick()
+        waitForIdle()
+        onNodeWithText("SERVERS page").assertExists()
+        onAllNodesWithText("EDITOR page s1").assertCountEquals(0)
     }
 
     @Test

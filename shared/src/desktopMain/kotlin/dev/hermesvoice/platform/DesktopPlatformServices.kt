@@ -4,6 +4,8 @@ import dev.hermesvoice.models.finder.DeviceProfile
 
 import com.russhwolf.settings.PreferencesSettings
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.servers.InMemoryServerKeyStore
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.InMemoryApiKeyStore
 import dev.hermesvoice.voice.SpeechEngineException
@@ -36,9 +38,14 @@ class DesktopPlatformServices : PlatformServices {
     override val settings: Settings =
         PreferencesSettings(Preferences.userRoot().node("dev/hermesvoice"))
 
+    override val conversationStore = desktopConversationStore(
+        settings, File(System.getProperty("user.home"), ".hermesvoice/conversation_v1.json").toPath(),
+    )
+
     // Deliberately not written to disk: a development aid should not leave the key lying
     // around in plain text, so it is asked for again on each launch.
     override val apiKeyStore: ApiKeyStore = InMemoryApiKeyStore()
+    override val serverKeyStore: ServerKeyStore = InMemoryServerKeyStore()
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 
@@ -83,6 +90,7 @@ class DesktopPlatformServices : PlatformServices {
             accelerator = null,
         )
     }
+    override val platformName: String = "desktop"
 
     override suspend fun requestMicPermission(): Boolean = false
 

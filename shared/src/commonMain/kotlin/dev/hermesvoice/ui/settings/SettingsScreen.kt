@@ -67,8 +67,8 @@ import dev.hermesvoice.ui.theme.AppRadius
 import dev.hermesvoice.ui.theme.AppSizes
 import dev.hermesvoice.ui.theme.AppSpacing
 import dev.hermesvoice.ui.theme.AppText
-import dev.hermesvoice.voice.PHONE_VOICE_NAME
 import kotlinx.coroutines.launch
+import dev.hermesvoice.voice.PHONE_VOICE_NAME
 
 /** Spoken-language choices: tag (null = auto-detect) and display name. */
 private val languages: List<Pair<String?, String>> = listOf(
@@ -119,10 +119,11 @@ private val rowMinHeight = 50.dp
  * Settings tab content. The app shell supplies navigation and safe area.
  *
  * [companionSpec] is the installed model that can word spoken updates and rewrite replies (or
- * null). [voiceName] is the voice that speaks now, shown on the "Voice" row, which opens the
- * voice picker with [onOpenVoice]. [modelName] resolves a catalogue id to its display name
- * for the "Voice models" row, which names the recogniser; ids it does not know show the
- * phone's built-in name. [onChangeServer] opens Connect; [onOpenModels] opens the Models tab. [phoneTools] is the phone's MCP server for Hermes; the
+ * null). [voiceName] is the voice that speaks now, shown on the "Voice" row. [modelName]
+ * resolves a catalogue id to its display name for the "Voice models" row, which names the
+ * recogniser; ids it does not know show the phone's built-in one. [onChangeServer] opens Servers, whose
+ * row shows [activeServerName] (the server in use);
+ * [onOpenModels] opens the Models tab and [onOpenVoice] opens "How Hermes sounds". [phoneTools] is the phone's MCP server for Hermes; the
  * "Hermes on this phone" section is left out where there is none.
  */
 @Composable
@@ -134,9 +135,10 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     modelName: (String) -> String? = { null },
     onOpenModels: () -> Unit = {},
-    phoneTools: PhoneTools? = null,
-    voiceName: String = PHONE_VOICE_NAME,
     onOpenVoice: () -> Unit = {},
+    phoneTools: PhoneTools? = null,
+    activeServerName: String? = null,
+    voiceName: String = PHONE_VOICE_NAME,
 ) {
     val current by settings.state.collectAsStateWithLifecycle()
     val conn by connection.state.collectAsStateWithLifecycle()
@@ -219,9 +221,10 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             Group {
                 NavRow(
-                    title = "Hermes server",
-                    value = if (conn.serverUrl == null) "Not connected" else conn.hostLabel,
-                    mono = conn.serverUrl != null,
+                    title = "Servers",
+                    value = activeServerName
+                        ?: if (conn.serverUrl == null) "Not connected" else conn.hostLabel,
+                    mono = activeServerName == null && conn.serverUrl != null,
                     tag = "row-server",
                     onTap = onChangeServer,
                 )
@@ -235,7 +238,7 @@ fun SettingsScreen(
                 GroupDivider()
                 NavRow(
                     title = "Voice models",
-                    value = recogniserName(current, modelName),
+                    value = recogniserSummary(current, modelName),
                     tag = "row-model",
                     onTap = onOpenModels,
                 )
@@ -263,11 +266,9 @@ fun SettingsScreen(
     }
 }
 
-/** The recogniser's name, or the phone's built-in one when unset. */
-private fun recogniserName(settings: AppSettings, modelName: (String) -> String?): String {
-    val id = settings.sttModelId ?: return "Phone recogniser"
-    return modelName(id) ?: "Phone recogniser"
-}
+/** The recogniser's name, or the phone's built-in one when unset. The voice has its own row. */
+private fun recogniserSummary(settings: AppSettings, modelName: (String) -> String?): String =
+    settings.sttModelId?.let(modelName) ?: "Phone recogniser"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

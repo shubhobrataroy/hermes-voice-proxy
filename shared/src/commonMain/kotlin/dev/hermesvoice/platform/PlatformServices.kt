@@ -1,8 +1,13 @@
 package dev.hermesvoice.platform
 
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.chat.ConversationStore
+import dev.hermesvoice.chat.PrefsConversationStore
 import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.models.finder.DeviceProfile
+import dev.hermesvoice.servers.NoServerDiscovery
+import dev.hermesvoice.servers.ServerDiscovery
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -22,11 +27,21 @@ import okio.Path
  * any other way.
  */
 interface PlatformServices {
+    suspend fun prepare() {}
     /** Plain preferences: settings and the saved conversation. */
     val settings: Settings
 
+    /** Storage for conversation history; defaults to the platform preferences. */
+    val conversationStore: ConversationStore get() = PrefsConversationStore(settings)
+
     /** Where the Hermes API key is kept (the platform keystore where there is one). */
     val apiKeyStore: ApiKeyStore
+
+    /** Where each saved server's API key is kept: the same secure storage as [apiKeyStore]. */
+    val serverKeyStore: ServerKeyStore
+
+    /** Finds Hermes servers on the local network, where the platform can. */
+    val serverDiscovery: ServerDiscovery get() = NoServerDiscovery
 
     val fileSystem: FileSystem
 
@@ -63,6 +78,9 @@ interface PlatformServices {
      * them, but nothing can be loaded.
      */
     val runsModels: Boolean
+
+    /** Short device family told to Hermes in the gateway context: `Android`, `iOS`, `desktop`. */
+    val platformName: String get() = "unknown"
 
     /** Asks for microphone access if needed. True when it is (now) granted. */
     suspend fun requestMicPermission(): Boolean

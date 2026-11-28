@@ -8,6 +8,7 @@ import dev.hermesvoice.hermes.HermesUnauthorized
 import dev.hermesvoice.hermes.HermesUnreachable
 import dev.hermesvoice.settings.AppSettings
 import dev.hermesvoice.settings.SettingsController
+import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.MemoryApiKeyStore
 import dev.hermesvoice.testing.MemorySettingsStore
@@ -23,6 +24,18 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 
 class ConnectionControllerTest {
+    @Test
+    fun failedKeyPersistenceReportsFailureWithoutSavingUrl() = runTest {
+        val store = MemorySettingsStore()
+        val keyStore = object : ApiKeyStore {
+            override suspend fun read(): String? = null
+            override suspend fun write(key: String?) { error("storage unavailable") }
+        }
+        val controller = ConnectionController(SettingsController(AppSettings(), store), keyStore) { FakeHermesApi(it) }
+        assertFalse(controller.connect("http://example.invalid", "synthetic"))
+        assertNull(store.saved.serverUrl)
+        assertEquals(ConnectionStatus.failed, controller.state.value.status)
+    }
     private val keys = MemoryApiKeyStore()
     private val made = mutableListOf<FakeHermesApi>()
     private lateinit var settings: MemorySettingsStore

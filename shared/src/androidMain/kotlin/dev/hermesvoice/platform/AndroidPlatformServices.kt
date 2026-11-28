@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.activity.ComponentActivity
 import com.russhwolf.settings.Settings
 import com.russhwolf.settings.SharedPreferencesSettings
+import dev.hermesvoice.chat.PrefsConversationStore
 import dev.hermesvoice.audio.AudioTrackPcmPlayer
 import dev.hermesvoice.gemma.GemmaEngine
 import dev.hermesvoice.lfm3.Lfm3Bridge
 import dev.hermesvoice.mcp.AndroidPhoneTools
 import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.phonetools.PhoneTools
+import dev.hermesvoice.servers.ServerDiscovery
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -21,6 +24,8 @@ import dev.hermesvoice.voice.engines.SherpaBackend
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import okio.FileSystem
 import okio.Path
@@ -34,14 +39,29 @@ import okio.Path.Companion.toOkioPath
 class AndroidPlatformServices(context: Context) : PlatformServices {
     private val app: Context = context.applicationContext
 
-    override val settings: Settings = run {
-        val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
-        // Someone updating from the Flutter build keeps their settings and chat history.
+    private val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
+
+    override val settings: Settings = SharedPreferencesSettings(prefs)
+
+    // Someone updating from the Flutter build keeps their settings and chat history.
+    override suspend fun prepare() = withContext(Dispatchers.IO) {
         migrateFlutterPreferences(app, prefs)
-        SharedPreferencesSettings(prefs)
     }
 
+    override val conversationStore = PrefsConversationStore(
+        read = { withContext(Dispatchers.IO) { prefs.getString(PrefsConversationStore.KEY, null) } },
+        write = { value ->
+            withContext(Dispatchers.IO) {
+                check(prefs.edit().putString(PrefsConversationStore.KEY, value).commit()) {
+                    "Could not save conversation"
+                }
+            }
+        },
+    )
+
     override val apiKeyStore: ApiKeyStore = KeystoreApiKeyStore(app)
+    override val serverKeyStore: ServerKeyStore = KeystoreServerKeyStore(app)
+    override val serverDiscovery: ServerDiscovery = NsdServerDiscovery(app)
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 
@@ -72,6 +92,7 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
 
     private val androidPhoneTools = AndroidPhoneTools(app)
     override val phoneTools: PhoneTools = androidPhoneTools
+    override val platformName: String = "Android"
 
     private var micPermission: MicPermissionRequester? = null
     private var keepAwake: KeepAwake? = null

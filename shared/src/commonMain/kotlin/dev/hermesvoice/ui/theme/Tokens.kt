@@ -39,6 +39,12 @@ object AppColors {
     val text = Color(0xFF121317)
     val muted = Color(0xFF5F6470)
 
+    /** Secondary body text, between [text] and [muted]: 10.5:1 on white. */
+    val subtle = Color(0xFF3A3F4D)
+
+    /** Icons and borders of something that cannot be used. 3.2:1, never for text. */
+    val disabled = Color(0xFF8A90A0)
+
     /** Main buttons and the selected tab. */
     val primary = Color(0xFF121317)
 
@@ -85,6 +91,22 @@ object AppColors {
     /** Resting bars of the voice orb, and the faint end of a "working" dot row. */
     val idleBar = Color(0xFFC9C8D6)
 
+    /** Dashed outline of a server that is offline, and its empty radio. */
+    val lineDashed = Color(0xFFC9CDE0)
+
+    /** Columns of the voice route stepper: a faint mint for the phone, a faint indigo for Hermes. */
+    val routePhoneWash = Color(0xFFEEF8F5)
+    val routeHermesWash = Color(0xFFEEF0FC)
+
+    /** Small captions inside the route stepper; 7.6:1 on its washes. */
+    val routeCaption = Color(0xFF4E5361)
+
+    /** Dashed connector to a route step that has not started yet. */
+    val routeDashed = Color(0xFFB4B9C8)
+
+    /** Outline of the small "text" chips that sit on the route connectors. */
+    val chipLine = Color(0xFFD5D8E6)
+
     /** Tint of card shadows. */
     val shadow = Color(0xFF3A3F7A)
 
@@ -96,6 +118,9 @@ object AppColors {
 object AppBrushes {
     /** Periwinkle to lilac, left to right. */
     val accent: Brush = Brush.horizontalGradient(listOf(AppColors.gradientStart, AppColors.gradientEnd))
+
+    /** Periwinkle to lilac from the top left corner: small tiles such as the Automatic voice. */
+    val accentDiagonal: Brush = Brush.linearGradient(listOf(AppColors.gradientStart, AppColors.gradientEnd))
 
     /** The page wash: lilac at the top, mint at the bottom. */
     val backdrop: Brush = Brush.verticalGradient(
@@ -113,15 +138,15 @@ object AppAlpha {
     /** Opacity of a control that has no action right now. */
     const val disabled = 0.45f
 
-    /** A see-through card for something that is not on offer (the server's voice). */
-    const val ghostCard = 0.55f
-
     /** Text selection highlight drawn over the accent. */
     const val selection = 0.25f
 
     /** The second and third dot of a "working" dot row, drawn in the accent. */
     const val dotMid = 0.5f
     const val dotFaint = 0.22f
+
+    /** Fill opacity of a row whose server is offline; its text keeps full contrast. */
+    const val offlineRow = 0.6f
 
     /** Card shadow strength (ambient and spot). */
     const val shadowAmbient = 0.06f
@@ -293,4 +318,10 @@ object AppTypeScale {
     val tag: TextUnit = 12.sp
     val navLabel: TextUnit = 12.sp
     val inputHint: TextUnit = 15.sp
+
+    /** Overline and micro caption: 11 sp, on 13 and 14 sp lines; the overline tracks +0.6. */
+    val overline: TextUnit = 11.sp
+    val overlineLine: TextUnit = 13.sp
+    val overlineTracking: TextUnit = 0.6.sp
+    val microLine: TextUnit = 14.sp
 }

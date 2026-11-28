@@ -96,12 +96,33 @@ class VoicePreviewTest {
     }
 
     @Test
+    fun stoppingABuiltVoiceReloadsTheOneInUseBeforeAnythingElseRuns() {
+        val scope = TestScope()
+        val rig = Rig(scope)
+        rig.preview.play(VoicePick("kokoro"))
+        scope.settle()
+        // Without waiting for the preview to wind down: its load may still be under way.
+        rig.preview.stop()
+        assertEquals(1, rig.reloads)
+    }
+
+    @Test
+    fun stoppingForgetsAnEarlierFailure() {
+        val scope = TestScope()
+        val rig = Rig(scope)
+        rig.engines["kokoro"] = FakeTts().apply { failWith = SpeechEngineException("x") }
+        rig.preview.play(VoicePick("kokoro"))
+        scope.settle()
+        rig.preview.stop()
+        assertEquals(VoicePreviewState(), rig.preview.state.value)
+    }
+
+    @Test
     fun nothingPlaysWhileASessionRuns() {
         val scope = TestScope()
         val rig = Rig(scope, busy = true)
         rig.preview.play(VoicePick("kokoro"))
         scope.settle()
-        assertTrue(rig.preview.blocked)
         assertNull(rig.preview.state.value.playing)
         assertTrue(rig.engines.isEmpty())
     }

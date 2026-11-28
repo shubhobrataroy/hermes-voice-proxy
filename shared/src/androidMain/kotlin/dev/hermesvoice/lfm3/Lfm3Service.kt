@@ -31,6 +31,7 @@ object Lfm3Service {
   private var engine: Lfm3Engine? = null
   private var engineKey: String? = null
   private var speechDir: File? = null
+  private val depthOptions by lazy { deviceDepthOptions() }
 
   private val lock = Any()
   private var current: Job? = null
@@ -55,8 +56,8 @@ object Lfm3Service {
   private fun speedFile(workDir: File) = File(workDir, "speed.json")
 
   /**
-   * Loads what is asked for (blocking; call off the main thread). The first speech load on a
-   * phone measures the depth decoder on the GPU and on the CPU and keeps the faster one.
+   * Loads what is asked for (blocking; call off the main thread). Phones with more memory
+   * measure GPU and CPU on first speech load; memory-constrained phones use CPU directly.
    * Returns the load record.
    */
   fun load(bundle: File, workDir: File, speech: File?, recognition: Boolean): JSONObject = onEngine {
@@ -72,8 +73,10 @@ object Lfm3Service {
     if (recognition) e.ensureRecognition()
     if (speech != null) {
       speechDir = speech
-      if (e.savedDepthChoice() == null) {
-        val measured = e.chooseDepth(speech, CALIBRATION_TEXT)
+      if (depthOptions.size == 1) {
+        e.ensureSpeech(speech, "cpu")
+      } else if (e.savedDepthChoice() == null) {
+        val measured = e.chooseDepth(speech, CALIBRATION_TEXT, depthOptions)
         Log.i(TAG, "depth decoder choice: $measured")
         e.load.put("depth_choice", measured)
         saveSpeed(workDir, measured.optJSONObject(measured.optString("chosen")))
@@ -110,11 +113,11 @@ object Lfm3Service {
     }
   }
 
-  /** Both depth decoder placements measured on [text] (silent); the faster one stays loaded. */
+  /** Measure the safe depth decoder placements on [text]; the faster one stays loaded. */
   fun benchmark(text: String, workDir: File): JSONObject = onEngine {
     val e = engine ?: error("LFM3 Omni is not loaded.")
     val dir = speechDir ?: error("The LFM3 Omni voice is not loaded.")
-    e.chooseDepth(dir, text).also {
+    e.chooseDepth(dir, text, depthOptions).also {
       Log.i(TAG, "benchmark: $it")
       saveSpeed(workDir, it.optJSONObject(it.optString("chosen")))
     }
@@ -248,6 +251,9 @@ object Lfm3Service {
       var written = 0L
       var firstSoundNs = -1L
       try {
+        // Playback already has its lead-in buffered above. A short utterance can
+        // end before it fills AudioTrack's default one-second start threshold.
+        t.setStartThresholdInFrames(minOf(t.startThresholdInFrames.toLong(), heldSamples, (RATE / 10).toLong()).toInt())
         t.play()
         fun write(chunk: FloatArray) {
           var off = 0

@@ -23,8 +23,6 @@ data class VoicePreviewState(
     /** The voice whose last preview failed, with [error] saying why. */
     val failed: VoicePick? = null,
     val error: String? = null,
-    /** Milliseconds to first sound of the last finished LFM3 preview, else null. */
-    val lfm3FirstSoundMs: Double? = null,
 )
 
 /**
@@ -39,10 +37,9 @@ class PreviewEngine(val tts: TextToSpeech, val owned: Boolean)
  *
  * [engineFor] gives the engine for a model id (null = phone voice). A new [play] stops the
  * one before; [stop] ends it at once. Nothing plays while [busy] (a voice session is
- * running), so a preview never talks over a session. After an [PreviewEngine.owned] engine
- * is disposed, [afterOwned] runs (the voice in use reloads its model, which the preview may
- * have replaced in a shared backend). [firstSoundMs] reads the time to first sound from an
- * engine that reports it (LFM3 Omni).
+ * running), so a preview never talks over a session. [afterOwned] runs when an
+ * [PreviewEngine.owned] engine is stopped or disposed (the voice in use reloads its model,
+ * which the preview may have replaced in a shared backend).
  *
  * Like the voice session, this assumes a single-threaded [scope].
  */
@@ -51,17 +48,12 @@ class VoicePreview(
     private val busy: () -> Boolean,
     private val scope: CoroutineScope,
     private val afterOwned: () -> Unit = {},
-    private val firstSoundMs: (TextToSpeech) -> Double? = { null },
-    private val line: String = PREVIEW_LINE,
 ) {
     private val _state = MutableStateFlow(VoicePreviewState())
     val state: StateFlow<VoicePreviewState> = _state.asStateFlow()
 
     private var current: PreviewEngine? = null
     private var job: Job? = null
-
-    /** True while previews are not allowed (a voice session is running). */
-    val blocked: Boolean get() = busy()
 
     /** Plays the preview line with [pick], stopping any preview already playing. */
     fun play(pick: VoicePick) {
@@ -76,13 +68,11 @@ class VoicePreview(
             return
         }
         current = engine
-        _state.value = VoicePreviewState(playing = pick, lfm3FirstSoundMs = _state.value.lfm3FirstSoundMs)
+        _state.value = VoicePreviewState(playing = pick)
         job = scope.launch {
             var error: String? = null
-            var ms: Double? = null
             try {
-                engine.tts.speak(line, null)
-                ms = firstSoundMs(engine.tts)
+                engine.tts.speak(PREVIEW_LINE, null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -93,22 +83,21 @@ class VoicePreview(
             if (current === engine) {
                 current = null
                 job = null
-                _state.value = VoicePreviewState(
-                    failed = if (error != null) pick else null,
-                    error = error,
-                    lfm3FirstSoundMs = ms ?: _state.value.lfm3FirstSoundMs,
-                )
+                _state.value = VoicePreviewState(failed = if (error != null) pick else null, error = error)
             }
         }
     }
 
-    /** Stops the preview that is playing, if any. */
+    /** Stops the preview that is playing, if any, and forgets the last failure. */
     fun stop() {
+        _state.value = VoicePreviewState()
         val engine = current ?: return
         val playing = job
         current = null
         job = null
-        _state.value = _state.value.copy(playing = null)
+        // Now, not only on disposal: the job may still be inside a blocking model load, and
+        // whatever speaks next must queue its own load behind that one.
+        if (engine.owned) afterOwned()
         scope.launch {
             try {
                 engine.tts.stop()

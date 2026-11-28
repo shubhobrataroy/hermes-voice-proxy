@@ -68,8 +68,8 @@ class SettingsScreenTest {
                         companionSpec = companion,
                         onChangeServer = { rig.changeServer++ },
                         modelName = { if (it == "gemma-4-e2b") "Gemma 4 E2B" else null },
-                        onOpenModels = { rig.openModels++ },
                         voiceName = voiceName,
+                        onOpenModels = { rig.openModels++ },
                         onOpenVoice = { rig.openVoice++ },
                     )
                 }
@@ -140,26 +140,18 @@ class SettingsScreenTest {
     }
 
     @Test
-    fun serverVoiceAndModelRowsNavigate() = runComposeUiTest {
+    fun serverAndModelRowsNavigate() = runComposeUiTest {
         val rig = pump(initial = AppSettings(sttModelId = "gemma-4-e2b"), voiceName = "Piper · Lessac")
-        // "Voice models" names the recogniser only; the voice has its own row.
-        onAllNodesWithText("Gemma 4 E2B").assertCountEquals(1)
+        // The voice has its own row; "Voice models" names the recogniser.
         onAllNodesWithText("Piper · Lessac").assertCountEquals(1)
+        onAllNodesWithText("Gemma 4 E2B").assertCountEquals(1)
         onAllNodesWithText("Who does the talking").assertCountEquals(1)
         onAllNodesWithText("Voice models").assertCountEquals(1)
-        onAllNodesWithText("Voice").assertCountEquals(1)
         onNodeWithTag("row-server").performScrollTo().performClick()
-        onNodeWithTag("row-voice").performScrollTo().performClick()
         onNodeWithTag("row-model").performScrollTo().performClick()
+        onNodeWithTag("row-voice").performScrollTo().performClick()
         assertEquals(1, rig.changeServer)
-        assertEquals(1, rig.openVoice)
         assertEquals(1, rig.openModels)
-    }
-
-    @Test
-    fun voiceModelsShowsThePhoneRecogniserWhenNoneIsChosen() = runComposeUiTest {
-        pump()
-        onAllNodesWithText("Phone recogniser").assertCountEquals(1)
-        onAllNodesWithText("Phone voice").assertCountEquals(1)
+        assertEquals(1, rig.openVoice)
     }
 }

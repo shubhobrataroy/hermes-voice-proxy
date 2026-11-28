@@ -2,6 +2,7 @@ package dev.hermesvoice.platform
 
 import com.russhwolf.settings.NSUserDefaultsSettings
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -51,6 +52,7 @@ class IosPlatformServices : PlatformServices {
     override val settings: Settings = NSUserDefaultsSettings(NSUserDefaults.standardUserDefaults)
 
     override val apiKeyStore: ApiKeyStore = KeychainApiKeyStore()
+    override val serverKeyStore: ServerKeyStore = KeychainServerKeyStore()
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 
@@ -88,6 +90,8 @@ class IosPlatformServices : PlatformServices {
     override val gemma: GemmaBackend = UnsupportedGemmaBackend
     override val lfm3: Lfm3Backend = UnsupportedLfm3Backend
     override val runsModels: Boolean = false
+
+    override val platformName: String = "iOS"
 
     @Suppress("DEPRECATION")
     override suspend fun requestMicPermission(): Boolean = suspendCoroutine { continuation ->

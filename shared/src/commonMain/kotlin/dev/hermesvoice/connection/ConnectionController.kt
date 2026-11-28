@@ -3,11 +3,6 @@ package dev.hermesvoice.connection
 import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesCapabilities
 import dev.hermesvoice.hermes.HermesEndpoint
-import dev.hermesvoice.hermes.HermesException
-import dev.hermesvoice.hermes.HermesHttpError
-import dev.hermesvoice.hermes.HermesTimeout
-import dev.hermesvoice.hermes.HermesUnauthorized
-import dev.hermesvoice.hermes.HermesUnreachable
 import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.SettingsController
@@ -53,8 +48,12 @@ data class ServerConnectionState(
 class ConnectionController(
     private val settings: SettingsController,
     private val apiKeys: ApiKeyStore,
-    private val apiFactory: HermesApiFactory,
+    /** The connection test, shared with the health checks on the Servers screen. */
+    private val probe: ServerProbe,
 ) {
+    constructor(settings: SettingsController, apiKeys: ApiKeyStore, apiFactory: HermesApiFactory) :
+        this(settings, apiKeys, ServerProbe(apiFactory))
+
     private fun log(message: String) = println("HermesConnection: $message")
     private var generation = 0
 
@@ -89,6 +88,24 @@ class ConnectionController(
         _state.value = ServerConnectionState(serverUrl = _state.value.serverUrl)
     }
 
+    /**
+     * Drops the current connection, then connects to [url]. Used when the
+     * server in use changes, so nothing keeps talking to the old one while the
+     * new one is checked.
+     */
+    suspend fun switchTo(url: String, apiKey: String): Boolean {
+        disconnect()
+        return connect(url, apiKey)
+    }
+
+    /** Disconnects and forgets the saved server and key (the last server was removed). */
+    suspend fun forget() {
+        disconnect()
+        settings.update { it.copy(serverUrl = null) }
+        apiKeys.write(null)
+        _state.value = ServerConnectionState()
+    }
+
     suspend fun connect(url: String, apiKey: String): Boolean {
         val mine = ++generation
         fun stale() = mine != generation
@@ -99,8 +116,7 @@ class ConnectionController(
             _state.value = ServerConnectionState(
                 status = ConnectionStatus.failed,
                 serverUrl = _state.value.serverUrl,
-                error = "That is not a valid server address. " +
-                    "Use a form like http://192.168.1.10:8642.",
+                error = ServerProbe.INVALID_ADDRESS,
             )
             return false
         }
@@ -111,80 +127,36 @@ class ConnectionController(
             serverUrl = base,
         )
 
-        val api = apiFactory(HermesEndpoint(baseUrl = base, apiKey = key.ifEmpty { null }))
-        var reachable: Boolean? = null
-        var authorized: Boolean? = null
-        var caps: HermesCapabilities? = null
-        var error: String? = null
-        var stage = "health"
         log("connection check started")
-        try {
-            api.health()
-            reachable = true
-            stage = "authentication"
-            api.checkAuth()
-            authorized = true
-            stage = "capabilities"
-            caps = api.capabilities()
-        } catch (e: CancellationException) {
-            log("connection check cancelled stage=$stage")
-            throw e
-        } catch (_: HermesUnauthorized) {
-            authorized = false
-            error = if (key.isEmpty()) {
-                "This server requires an API key."
-            } else {
-                "The server rejected the API key."
-            }
-        } catch (_: HermesUnreachable) {
-            reachable = false
-            error = "Could not reach the server. Check the address and that this " +
-                "phone is on the same network."
-        } catch (_: HermesTimeout) {
-            reachable = false
-            error = "The server did not answer in time."
-        } catch (e: HermesHttpError) {
-            if (reachable == null) reachable = true
-            error = "The server answered with an unexpected response " +
-                "(HTTP ${e.statusCode})."
-        } catch (_: HermesException) {
-            if (reachable == null) reachable = true
-            error = "The server answered with an unexpected response."
-        } catch (_: Throwable) {
-            error = "Something went wrong while checking the server."
-        } finally {
-            api.close()
-        }
-
-        if (caps == null) log("connection check failed stage=$stage reachable=$reachable authorized=$authorized")
+        val result = probe.probe(base, key)
 
         if (stale()) return false
 
+        val caps = result.capabilities
         if (caps != null) {
             log("connection check succeeded")
-            settings.update { it.copy(serverUrl = base) }
-            apiKeys.write(key.ifEmpty { null })
+            try {
+                apiKeys.write(key.ifEmpty { null })
+                settings.update { it.copy(serverUrl = base) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.value = ServerConnectionState(
+                    status = ConnectionStatus.failed,
+                    serverUrl = _activeEndpoint.value?.baseUrl,
+                    error = "Could not save the connection. Please try again.",
+                )
+                return false
+            }
             if (stale()) return false
             _activeEndpoint.value = HermesEndpoint(baseUrl = base, apiKey = key.ifEmpty { null })
             _activeCapabilities.value = caps
-            _state.value = ServerConnectionState(
-                status = ConnectionStatus.connected,
-                serverUrl = base,
-                reachable = true,
-                authorized = true,
-                capabilities = caps,
-            )
+            _state.value = result.toState()
             return true
         }
 
         dropEndpointIfSameServer(base)
-        _state.value = ServerConnectionState(
-            status = ConnectionStatus.failed,
-            serverUrl = base,
-            reachable = reachable,
-            authorized = authorized,
-            error = error,
-        )
+        _state.value = result.toState()
         return false
     }
 

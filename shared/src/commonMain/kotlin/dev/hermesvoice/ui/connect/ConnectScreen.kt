@@ -61,10 +61,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.connection.ConnectionController
 import dev.hermesvoice.connection.ConnectionStatus
 import dev.hermesvoice.connection.ServerConnectionState
+import dev.hermesvoice.connection.ServerTester
 import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
+import dev.hermesvoice.ui.components.CircleIconButton
 import dev.hermesvoice.ui.components.PrimaryButton
 import dev.hermesvoice.ui.components.SecondaryButton
 import dev.hermesvoice.ui.theme.AppColors
@@ -190,6 +192,161 @@ fun ConnectScreen(
     }
 }
 
+/**
+ * Connect opened from Servers: add a server, or edit one ([title] says which). Testing only
+ * probes the address through [tester]; it never changes the server in use. "Save server"
+ * hands the form to [onSave], which returns an error to show or null when saved; [onSaved]
+ * then goes back to Servers. [loadKey] supplies the stored key of the server being edited.
+ */
+@Composable
+fun ServerEditorScreen(
+    tester: ServerTester,
+    title: String,
+    initialName: String,
+    initialUrl: String,
+    loadKey: suspend () -> String?,
+    onSave: suspend (name: String, url: String, apiKey: String) -> String?,
+    onSaved: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val conn by tester.state.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
+
+    var name by rememberSaveable { mutableStateOf(initialName) }
+    var url by rememberSaveable { mutableStateOf(initialUrl) }
+    var key by rememberSaveable { mutableStateOf("") }
+    var testedWithKey by rememberSaveable { mutableStateOf(false) }
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(tester) {
+        tester.reset()
+        val stored = loadKey()
+        if (stored != null && key.isEmpty()) key = stored
+    }
+
+    val checking = conn.status == ConnectionStatus.checking
+    val canSave = normalizeServerUrl(url) != null && !saving
+
+    fun test() {
+        focus.clearFocus()
+        val trimmed = key.trim()
+        testedWithKey = trimmed.isNotEmpty()
+        val typedUrl = url
+        scope.launch { withContext(NonCancellable) { tester.test(typedUrl, trimmed) } }
+    }
+
+    fun save() {
+        focus.clearFocus()
+        saving = true
+        scope.launch {
+            val problem = onSave(name, url, key)
+            saving = false
+            error = problem
+            if (problem == null) onSaved()
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = AppSpacing.screen, top = 16.dp, end = AppSpacing.screen),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleIconButton(
+                icon = AppIcons.chevronLeft(AppIconStroke.bold),
+                semanticLabel = "Back to servers",
+                onPressed = onBack,
+                raised = true,
+                modifier = Modifier.testTag("editor-back"),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = AppSpacing.screen, top = 14.dp, end = AppSpacing.screen, bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = AppText.screenTitle, modifier = Modifier.semantics { heading() })
+                Text("Test it, then save it to your servers.", style = AppText.bodyMuted)
+            }
+            AppCard(modifier = Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Field(
+                        label = "Name",
+                        optional = true,
+                        value = name,
+                        onValueChange = { name = it },
+                        hint = "Home lab",
+                        semanticLabel = "Server name, optional",
+                        tag = "editor-name",
+                        keyboardType = KeyboardType.Text,
+                        obscure = false,
+                        mono = false,
+                    )
+                    Field(
+                        label = "Server address",
+                        value = url,
+                        onValueChange = {
+                            url = it
+                            error = null
+                        },
+                        hint = "http://192.168.1.10:8642",
+                        semanticLabel = "Server address",
+                        tag = "connect-url",
+                        keyboardType = KeyboardType.Uri,
+                        obscure = false,
+                    )
+                    Field(
+                        label = "API key",
+                        optional = true,
+                        value = key,
+                        onValueChange = { key = it },
+                        hint = "Paste key",
+                        semanticLabel = "API key, optional",
+                        tag = "connect-key",
+                        keyboardType = KeyboardType.Password,
+                        obscure = true,
+                        helper = "Kept in the phone's secure keystore.",
+                        onDone = { focus.clearFocus() },
+                    )
+                    SecondaryButton(
+                        label = "Test connection",
+                        busy = checking,
+                        onPressed = if (checking) null else ::test,
+                        modifier = Modifier.testTag("connect-test"),
+                    )
+                }
+            }
+            if (conn.status != ConnectionStatus.disconnected) {
+                ServerCheckCard(conn = conn, keyEntered = testedWithKey, onChooseModels = null)
+            }
+            error?.let {
+                Text(
+                    it,
+                    style = AppText.caption.copy(color = AppColors.danger),
+                    modifier = Modifier.testTag("editor-error").semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+        Box(Modifier.padding(start = AppSpacing.screen, top = 10.dp, end = AppSpacing.screen, bottom = 24.dp)) {
+            PrimaryButton(
+                label = "Save server",
+                onPressed = if (canSave) ::save else null,
+                modifier = Modifier.testTag("editor-save"),
+            )
+        }
+    }
+}
+
 @Composable
 private fun Field(
     label: String,
@@ -203,6 +360,7 @@ private fun Field(
     optional: Boolean = false,
     helper: String? = null,
     onDone: () -> Unit = {},
+    mono: Boolean = true,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(AppRadius.field)
@@ -223,7 +381,7 @@ private fun Field(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = AppText.mono(14.sp),
+            textStyle = if (mono) AppText.mono(14.sp) else AppText.body,
             cursorBrush = SolidColor(AppColors.accent),
             visualTransformation = if (obscure) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(
@@ -247,7 +405,9 @@ private fun Field(
                         .padding(horizontal = fieldPadding),
                     contentAlignment = Alignment.CenterStart,
                 ) {
-                    if (value.isEmpty()) Text(hint, style = AppText.mono(14.sp, color = AppColors.muted))
+                    if (value.isEmpty()) {
+                        Text(hint, style = if (mono) AppText.mono(14.sp, color = AppColors.muted) else AppText.body.copy(color = AppColors.muted))
+                    }
                     inner()
                 }
             },
@@ -290,7 +450,7 @@ private fun Header() {
 private enum class RowTone { good, neutral, bad }
 
 @Composable
-private fun ServerCheckCard(conn: ServerConnectionState, keyEntered: Boolean, onChooseModels: () -> Unit) {
+private fun ServerCheckCard(conn: ServerConnectionState, keyEntered: Boolean, onChooseModels: (() -> Unit)?) {
     val caps = conn.capabilities
     val checked = conn.status == ConnectionStatus.connected || conn.status == ConnectionStatus.failed
 
@@ -351,9 +511,10 @@ private fun CheckRow(label: String, value: String, tone: RowTone, tag: String) {
 }
 
 @Composable
-private fun Outcome(conn: ServerConnectionState, onChooseModels: () -> Unit) {
+private fun Outcome(conn: ServerConnectionState, onChooseModels: (() -> Unit)?) {
     val failed = conn.status == ConnectionStatus.failed
     val native = conn.capabilities?.hasNativeVoice ?: false
+    val link = !failed && !native && onChooseModels != null
 
     val tint: Color
     val titleColor: Color
@@ -385,7 +546,7 @@ private fun Outcome(conn: ServerConnectionState, onChooseModels: () -> Unit) {
             .fillMaxWidth()
             .testTag("connect-outcome")
             .background(tint, RoundedCornerShape(AppRadius.field))
-            .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = if (!failed && !native) 0.dp else 12.dp),
+            .padding(start = 14.dp, top = 12.dp, end = 14.dp, bottom = if (link) 0.dp else 12.dp),
     ) {
         Text(
             title,
@@ -394,7 +555,7 @@ private fun Outcome(conn: ServerConnectionState, onChooseModels: () -> Unit) {
         )
         Spacer(Modifier.height(4.dp))
         Text(caption, style = AppText.caption.copy(color = bodyColor))
-        if (!failed && !native) {
+        if (link && onChooseModels != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
