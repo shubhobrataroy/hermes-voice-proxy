@@ -51,6 +51,7 @@ android {
 dependencies {
     implementation(project(":shared"))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.appcompat)
     implementation(libs.compose.runtime)
     implementation(libs.compose.ui)
     // Transcription SDK (see libs/README.md); :shared compiles against it, this module ships it.

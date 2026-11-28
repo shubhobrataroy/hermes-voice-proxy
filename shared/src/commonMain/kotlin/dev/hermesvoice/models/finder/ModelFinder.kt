@@ -503,3 +503,18 @@ fun languageNote(languages: List<String>, catalog: List<ModelSpec>): String? {
     if (ruledOut.isEmpty()) return null
     return "${languageName(other)} rules out English-only models like ${joinNames(ruledOut)}."
 }
+
+/**
+ * The models still to download to use [candidate] with [voice]: the candidate's parts, the
+ * voice, and any model the voice needs, each once and only if not installed yet.
+ */
+fun modelsToFetch(
+    candidate: Candidate?,
+    voice: ModelSpec?,
+    specOf: (String) -> ModelSpec?,
+    statuses: Map<String, ModelStatus>,
+): List<ModelSpec> {
+    val wanted = (candidate?.parts.orEmpty() + listOfNotNull(voice) + voice?.requires.orEmpty().mapNotNull(specOf))
+        .distinctBy { it.id }
+    return wanted.filter { statuses[it.id]?.phase != ModelPhase.installed }
+}

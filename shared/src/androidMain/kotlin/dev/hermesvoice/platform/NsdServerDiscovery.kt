@@ -3,6 +3,7 @@ package dev.hermesvoice.platform
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import dev.hermesvoice.servers.DiscoveredServer
 import dev.hermesvoice.servers.HERMES_SERVICE_TYPE
@@ -24,6 +25,15 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class NsdServerDiscovery(context: Context) : ServerDiscovery {
     private val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as NsdManager
+
+    // Some Wi‑Fi drivers drop multicast (mDNS) packets unless an app holds this lock.
+    private val multicast: WifiManager.MulticastLock? = try {
+        (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createMulticastLock("hermes-discovery")
+            .apply { setReferenceCounted(false) }
+    } catch (_: Exception) {
+        null
+    }
     private val lock = Any()
 
     private val _found = MutableStateFlow<List<DiscoveredServer>>(emptyList())
@@ -39,6 +49,7 @@ class NsdServerDiscovery(context: Context) : ServerDiscovery {
             if (listener != null) return
             val l = Listener()
             listener = l
+            runCatching { multicast?.acquire() }
             try {
                 nsd.discoverServices(HERMES_SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, l)
             } catch (e: Exception) {
@@ -52,6 +63,7 @@ class NsdServerDiscovery(context: Context) : ServerDiscovery {
         synchronized(lock) {
             val l = listener ?: return
             listener = null
+            runCatching { multicast?.release() }
             pending.clear()
             byName.clear()
             _found.value = emptyList()
