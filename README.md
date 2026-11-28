@@ -6,6 +6,7 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 
 ## What it does
 
+- **Onboarding** – on first launch, six steps (Welcome, How it works, Permissions, Find your server, Voice setup, Ready) before the main screens. The app language can be switched to Bangla (per-app language); permissions are asked one card at a time; servers announced on the Wi‑Fi are listed and connected with the usual health check; "No server — use this phone only" makes the on-device model (Gemma 4 E2B) answer instead of Hermes; the voice step recommends models for the chosen languages from the model finder and downloads them in the background (WorkManager, optionally Wi‑Fi only); Ready offers suggestions that start a spoken turn. Skip jumps to Ready. A killed app resumes at the step it reached; installs that already have a server skip it; Settings → About → Replay onboarding shows it again (`onboarding/`, `ui/onboarding/`, diagram in [docs/diagrams/onboarding.md](docs/diagrams/onboarding.md)).
 - **Connect** – enter server URL and API key, probe `/health`, `/v1/models` (auth) and `/v1/capabilities`; the URL is kept in preferences, the key in the platform keystore.
 - **Chat** – streamed `POST /v1/chat/completions` (SSE, keepalives, `X-Hermes-Session-Id` continuity, cancel, long waits), history kept on the phone.
 - **Reply cards** – Hermes can show information as a card or offer choices you tap to continue the current chat. Voice reads the accompanying prose. See [A2UI reply format](#a2ui-reply-format).
@@ -17,7 +18,7 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 - **Models** – downloads resume, files are checked against SHA-256, archives are unpacked, and a download can be paused or deleted. You choose the active voice and recogniser there. Model state survives a restart.
 - **Find the right model** – from the Models tab, three short steps (this phone, how you'll use it, your matches) suggest the listening model that fits: the phone's memory, chip and free space are read on the device, and the answers on speed, space, offline, uses, languages and question depth rank Gemma 4 E2B, LFM3 Omni and Moonshine Tiny, each with its reasons or what rules it out. A compare view times a sample recording on the downloaded models, and choosing one downloads it and makes it the active recogniser (`models/finder/`, `ui/finder/`).
 - **Gateway context** – every chat request tells Hermes what the app is doing for that turn: whether the message was typed or spoken (and by which recogniser, in which language), whether the reply will be shown or spoken (which voice, which languages it reads, whether the companion model rewrites it, whether tool events are narrated, whether hands-free listens again), and how to word the reply for that. It goes as a `system` message Hermes reads and as flat strings in the request's `metadata` object (`GatewayContext`, diagram in `docs/gateway-context.png`).
-- **Settings** – voice route (Automatic / Always on-device / Always Hermes), hands-free, keep-awake, spoken language, and the thinking narration switch.
+- **Settings** – voice route (Automatic / Always on-device / Always Hermes), hands-free, keep-awake, spoken language, the thinking narration switch, and About → Replay onboarding.
 - **Phone tools** – on Android, Hermes can set alarms and reminders on the phone through a small MCP server in the app (see "Phone tools for Hermes").
 
 ## A2UI reply format
@@ -122,8 +123,10 @@ shared/                      all logic and all UI (Kotlin Multiplatform)
                   backend interfaces each platform implements
     platform/     PlatformServices: everything the app needs from the device
     phonetools/   the contract for the phone's MCP server (alarms and reminders for Hermes)
+    onboarding/   first-run state machine, permission mapping, voice-step recommendation
     ui/           theme, shared components, one package per screen
-  src/commonMain/composeResources/   fonts, the sample recording
+  src/commonMain/composeResources/   fonts (Inter, JetBrains Mono, Noto Sans Bengali), the sample
+                                     recording, onboarding strings (values/, values-bn/)
   src/androidMain/                   Android services, sherpa-onnx, Gemma, LFM3, the MCP server
   src/iosMain/                       iOS services
   src/desktopMain/                   desktop services, window, hermes smoke tool
@@ -163,6 +166,13 @@ LFM3 on a debug build can be driven over adb; see the comment at the top of `and
 - The API key is never written to preferences, logs or source.
 - The Android app keeps the application id of the earlier Flutter build. Installed over it, it finds the downloaded models again and imports the settings and chat history once; the API key has to be entered again.
 - sherpa-onnx's Android library is fetched by Gradle from the project's GitHub releases (see `settings.gradle.kts`).
+
+## Roadmap
+
+- **Bangla copy:** the onboarding strings in `composeResources/values-bn/strings.xml` are still English, each marked `TODO(bn)`, waiting for a native speaker. The rest of the app's text is not in string resources yet.
+- **Server discovery:** Hermes does not announce itself over mDNS yet, so the onboarding server list stays empty unless `_hermes._tcp` is published (for example with `avahi-publish-service`).
+- **iOS and desktop:** the app language is remembered but not applied on iOS; desktop applies it on the next launch. Neither shows the nearby-devices or notifications cards.
+- **On-device answers:** phone-only mode answers with the companion model and no tools; replies are limited to the last few turns.
 
 ## Contributing
 

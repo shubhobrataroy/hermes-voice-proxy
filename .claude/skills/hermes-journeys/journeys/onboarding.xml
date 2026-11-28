@@ -1,0 +1,31 @@
+<journey name="First-run onboarding">
+  <description>
+    The six onboarding steps, from Settings → About → Replay onboarding (so no data has to be
+    cleared). A Hermes server is optional: without one, use "No server — use this phone only".
+    The install's app language is put back to English at the end.
+  </description>
+  <actions>
+    <action>Tap the Settings tab</action>
+    <action>Scroll to About and tap "Replay onboarding"</action>
+    <action>Verify that Welcome shows "Talk to Hermes. Keep your voice." and the language pill "English · বাংলা"</action>
+    <action>Tap the language pill and wait for the screen to redraw</action>
+    <action>Verify that the pill's description says the app language is বাংলা</action>
+    <action>Tap the language pill again to go back to English</action>
+    <action>Tap "Get started"</action>
+    <action>Verify the progress dots read "Step 2 of 6" and three route cards are shown</action>
+    <action>Tap "Continue"</action>
+    <action>Verify a Microphone card marked "Needed", and Nearby devices and Notifications cards on Android 13 or newer</action>
+    <action>Tap "Continue"</action>
+    <action>Verify "Find your Hermes" shows "Searching…", then after about 12 seconds "Search finished" if nothing announces itself</action>
+    <action>Force-stop the app and open it again</action>
+    <action>Verify it opens on "Find your Hermes" (step 4 of 6)</action>
+    <action>Tap "No server — use this phone only"</action>
+    <action>Verify "Set up your voice" with a "Recommended for this phone" card</action>
+    <action>Tap the বাংলা Bangla chip</action>
+    <action>Verify a "Speaks Bangla" row with "Phone voice" unless a Bangla voice is installed</action>
+    <action>Tap "Later"</action>
+    <action>Verify "You're ready", three suggestions including one in Bangla, and that "Start talking" is disabled with a reason unless an on-device model is installed</action>
+    <action>Tap "Go to the app" (or "Start talking" when enabled)</action>
+    <action>Verify the Voice tab is shown</action>
+  </actions>
+</journey>
