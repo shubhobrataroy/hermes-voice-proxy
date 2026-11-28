@@ -134,8 +134,19 @@ class ConnectionController(
         val caps = result.capabilities
         if (caps != null) {
             log("connection check succeeded")
-            settings.update { it.copy(serverUrl = base) }
-            apiKeys.write(key.ifEmpty { null })
+            try {
+                apiKeys.write(key.ifEmpty { null })
+                settings.update { it.copy(serverUrl = base) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.value = ServerConnectionState(
+                    status = ConnectionStatus.failed,
+                    serverUrl = _activeEndpoint.value?.baseUrl,
+                    error = "Could not save the connection. Please try again.",
+                )
+                return false
+            }
             if (stale()) return false
             _activeEndpoint.value = HermesEndpoint(baseUrl = base, apiKey = key.ifEmpty { null })
             _activeCapabilities.value = caps
