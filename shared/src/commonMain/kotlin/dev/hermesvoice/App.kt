@@ -97,6 +97,7 @@ private fun AppContent(graph: AppGraph) {
             canAnswerOnDevice = { graph.engines.companionSpec() != null },
             startTextTurn = { text -> graph.scope.launch { graph.voice.startTextTurn(text) } },
             launch = { work -> graph.scope.launch { work() } },
+            seedFinder = { languages -> finderSession.answers = finderSession.answers.withLanguages(languages) },
         )
     }
     val finderDeps = remember(graph) {

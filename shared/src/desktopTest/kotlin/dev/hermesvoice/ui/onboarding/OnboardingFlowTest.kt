@@ -121,6 +121,7 @@ private class Rig {
     val downloads = RecordingScheduler()
     val permissions = FakePermissions()
     val textTurns = mutableListOf<String>()
+    val seededLanguages = mutableListOf<List<String>>()
     val deps = OnboardingDeps(
         controller = controller,
         settings = settings,
@@ -138,6 +139,7 @@ private class Rig {
         canAnswerOnDevice = { models.statuses.value[ModelIds.gemmaE2b]?.phase == ModelPhase.installed },
         startTextTurn = { textTurns += it },
         launch = { work -> scope.launch { work() } },
+        seedFinder = { seededLanguages += it },
     )
 }
 
@@ -180,6 +182,15 @@ private fun ComposeUiTest.waitFor(tag: String) {
 
 @OptIn(ExperimentalTestApi::class)
 class OnboardingFlowTest {
+    @Test
+    fun helpMeChooseHandsThePickedLanguagesToTheFinder() = runComposeUiTest {
+        val rig = Rig()
+        show(rig, start = OnboardingStep.voice)
+        tap("lang-bn")
+        tap("onboarding-help-choose")
+        assertEquals(listOf(listOf("en", "bn")), rig.seededLanguages)
+    }
+
     @Test
     fun theHappyPathGoesFromWelcomeToReadyAndIntoTheApp() = runComposeUiTest {
         val rig = Rig()

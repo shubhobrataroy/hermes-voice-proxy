@@ -28,6 +28,14 @@ private fun find(
 
 class ModelFinderTest {
     @Test
+    fun languagesPickedElsewhereReplaceTheDefaultEnglish() {
+        val seeded = FinderAnswers(voicePicks = mapOf("en" to "kokoro", "hi" to "phone")).withLanguages(listOf("bn", "en", "bn"))
+        assertEquals(listOf("en", "bn"), seeded.languages)
+        assertEquals(mapOf("en" to "kokoro"), seeded.voicePicks)
+        assertEquals(FinderAnswers(), FinderAnswers().withLanguages(emptyList()))
+    }
+
+    @Test
     fun memoryShowsAsTheSizeThePhoneIsSoldAs() {
         assertEquals(16, nominalMemoryGb(15_300_000_000L))
         assertEquals(12, nominalMemoryGb(11_400_000_000L))
