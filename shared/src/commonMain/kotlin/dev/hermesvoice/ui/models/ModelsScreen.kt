@@ -205,7 +205,7 @@ fun ModelsScreen(
             status = st(m.id),
             selected = selectedId == m.id,
             blockedReason = blockedReason(m),
-            recommended = m.id == ModelIds.piperLessac,
+            recommended = m.id == ModelIds.kokoro,
             onUse = {
                 scope.launch {
                     settings.update {

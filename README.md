@@ -52,13 +52,25 @@ The catalog IDs identify the app's supported subsets. The message definitions co
 
 | Model | Kind | Size | Runtime |
 | --- | --- | --- | --- |
-| Piper · Lessac | Voice | 21 MB | sherpa-onnx |
 | Kokoro | Voice | 132 MB | sherpa-onnx |
 | Moonshine Tiny (English) | Recogniser | 124 MB | sherpa-onnx |
 | Gemma 4 E2B (multilingual, including Bangla) | Recogniser and voice companion | 2.6 GB | LiteRT-LM, one engine shared by both jobs (`GemmaEngine`); the transcription prompt comes from the Transcription SDK AAR in `androidApp/libs/` |
 | LFM3 Omni 2B | Speech in and out | 4.0 GB | LiteRT graphs (`shared/src/androidMain/.../lfm3/`) |
 
-The phone's built-in voice and recogniser remain as no-download fallbacks. Android 12 or newer (`minSdk` 31).
+The phone's built-in voice and recogniser remain as no-download fallbacks. Earlier builds also offered the Piper · Lessac voice; it was removed because its training data (Blizzard 2013 Lessac) is licensed for research only, and the app deletes its files on start. Android 12 or newer (`minSdk` 31).
+
+### Model and library licences
+
+The model files are not in this repository. The app downloads them at runtime, and each comes with its own terms, which are separate from this project's licence. Check them before any commercial use.
+
+| Component | Licence | Commercial use |
+| --- | --- | --- |
+| Gemma 4 E2B | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Yes. Google also publishes Gemma terms of use and a prohibited-use policy; check those too. |
+| LFM3 Omni 2B | [LFM Open License v1.0](https://huggingface.co/litert-community/LFM3-Omni-2B-LiteRT/blob/main/LICENSE) | Only for organisations under US$10M annual revenue. Redistribution must include the licence and keep its notices. |
+| Moonshine Tiny | [MIT](https://github.com/usefulsensors/moonshine/blob/main/LICENSE) | Yes |
+| Kokoro | [Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M) | Yes |
+| sherpa-onnx, LiteRT-LM | Apache 2.0 | Yes |
+| Transcription SDK AAR (`androidApp/libs/`) | Closed source, all rights reserved | Only in builds of this app; see `androidApp/libs/README.md` |
 
 ## Phone tools for Hermes (MCP)
 
