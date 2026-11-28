@@ -106,12 +106,14 @@ jobs:
             fi
           else
             # The first manual beta predates the history rewrite and has no common ancestor.
-            notes=(--generate-notes)
+            args=(-f "tag_name=$TAG" -f "target_commitish=$GITHUB_SHA")
             if previous=$(git describe --tags --abbrev=0 --match 'v*-beta.*' "$GITHUB_SHA^" 2>/dev/null); then
-              notes+=(--notes-start-tag "$previous")
+              args+=(-f "previous_tag_name=$previous")
             fi
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > "$RUNNER_TEMP/generated.md"
+            python3 .github/scripts/format-beta-notes.py < "$RUNNER_TEMP/generated.md" > "$RUNNER_TEMP/beta-notes.md"
             gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease \
-              --title "Hermes Voice ${TAG#v}" --notes "Install the attached Android beta APK." "${notes[@]}"
+              --title "Hermes Voice ${TAG#v}" --notes-file "$RUNNER_TEMP/beta-notes.md"
           fi
           gh release upload "$TAG" "$ASSET" --clobber
           gh release edit "$TAG" --draft=false --prerelease --latest=false
