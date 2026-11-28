@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -42,6 +44,18 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class ServersScreenTest {
+    @Test
+    fun dashboardLoginReportsFailureAndRetainsAddress() = runComposeUiTest {
+        val server = ServerProfile("home", "Home", "http://home:8642")
+        setContent {
+            DashboardLoginDialog(server, { _, _, _ -> false }, {})
+        }
+        onNodeWithTag("dashboard-user").performTextInput("synthetic")
+        onNodeWithTag("dashboard-password").performTextInput("wrong")
+        onNodeWithText("Sign in and find").performClick()
+        waitForIdle()
+        onNodeWithText("Could not sign in or read profiles. Check the dashboard address and login.").assertExists()
+    }
     private val home = ServerProfile("home", "Home lab", "http://192.168.1.10:8642")
     private val office = ServerProfile("office", "Office", "http://10.0.0.42:8642")
     private val cloud = ServerProfile("cloud", "Cloud", "https://hermes.example.com", hasApiKey = true)
@@ -154,7 +168,7 @@ class ServersScreenTest {
     fun pickingAServerSelectsItAndOneThatNeedsAKeyOpensEdit() = runComposeUiTest {
         pump()
         onNodeWithTag("server-radio-office").performClick()
-        onNodeWithTag("server-radio-cloud").performClick()
+        onNodeWithTag("server-radio-cloud").performScrollTo().performClick()
         waitForIdle()
         assertEquals(listOf("select:office", "edit:cloud"), calls)
     }
