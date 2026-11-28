@@ -86,6 +86,11 @@ class OnboardingDeps(
     val startTextTurn: (String) -> Unit,
     /** Runs work that must outlive the screen. */
     val launch: (suspend () -> Unit) -> Unit,
+    /**
+     * Called with the languages picked on the voice step when "Help me choose instead" opens
+     * the model finder, so it starts from them rather than from English alone.
+     */
+    val seedFinder: (languages: List<String>) -> Unit = {},
 )
 
 /** Draws onboarding step [key] and carries out what it asks. */
@@ -286,7 +291,10 @@ private fun VoiceRoute(
         },
         onToggleMore = { session.showMoreLanguages = !session.showMoreLanguages },
         onWifiOnly = { session.wifiOnly = it },
-        onHelpChoose = nav.onboardingFinder,
+        onHelpChoose = {
+            deps.seedFinder(session.languages)
+            nav.onboardingFinder()
+        },
         onDownload = ::apply,
         onLater = {
             session.queued = emptyList()

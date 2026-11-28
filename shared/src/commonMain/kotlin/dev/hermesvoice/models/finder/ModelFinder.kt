@@ -133,7 +133,18 @@ data class FinderAnswers(
      * should always speak (On this phone). Null leaves the route as it is.
      */
     val preferServerVoice: Boolean? = null,
-)
+) {
+    /**
+     * These answers for the languages picked somewhere else (onboarding's voice step): English
+     * first when chosen, no repeats, and hand-picked voices kept only for languages still chosen.
+     * An empty [codes] changes nothing.
+     */
+    fun withLanguages(codes: List<String>): FinderAnswers {
+        val picked = codes.distinct().sortedBy { if (it == "en") 0 else 1 }
+        if (picked.isEmpty() || picked == languages) return this
+        return copy(languages = picked, voicePicks = voicePicks.filterKeys { it in picked })
+    }
+}
 
 /** One model the finder can suggest: a listening model and any part it needs to speak. */
 data class Candidate(
