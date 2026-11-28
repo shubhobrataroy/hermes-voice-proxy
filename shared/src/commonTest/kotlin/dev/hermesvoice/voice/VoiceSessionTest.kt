@@ -1,5 +1,14 @@
 package dev.hermesvoice.voice
 
+import dev.hermesvoice.chat.ConversationController
+import dev.hermesvoice.chat.ConversationState
+import dev.hermesvoice.chat.MessageOrigin
+import dev.hermesvoice.chat.a2ui.ReplyComponent
+import dev.hermesvoice.chat.a2ui.ReplySurface
+import dev.hermesvoice.testing.FakeHermesApi
+import dev.hermesvoice.testing.InMemoryConversationStore
+import dev.hermesvoice.testing.FakeCompanionModel
+import kotlinx.coroutines.flow.flowOf
 import dev.hermesvoice.testing.FakeTts
 import dev.hermesvoice.testing.ReplyFeed
 import dev.hermesvoice.testing.ScriptedStt
@@ -61,6 +70,48 @@ internal class SessionRig(
 }
 
 class VoiceSessionTest {
+    @Test
+    fun decodedCardsNeverReachSpeechOrCompanionRewrite() = runTest {
+        for (rewrite in listOf(false, true)) {
+            val api = FakeHermesApi()
+            val controller = ConversationController(ConversationState(), { api }, InMemoryConversationStore(), backgroundScope)
+            val stt = ScriptedStt()
+            val tts = FakeTts()
+            val model = FakeCompanionModel { flowOf("Two openings tomorrow.") }
+            val session = VoiceSession(
+                stt = stt, tts = tts,
+                send = { controller.send(it, MessageOrigin.spoken) },
+                cancelSend = { controller.cancel() },
+                scope = backgroundScope,
+                options = { VoiceSessionOptions(handsFree = false) },
+                voicer = if (rewrite) ReplyVoicer(companion = { model }, profile = { VoiceProfile(languages = setOf("en")) }) else ReplyVoicer(),
+                timeSource = testScheduler.timeSource,
+            )
+            val surface = ReplySurface("times", "2:30 PM", listOf(
+                ReplyComponent.Column("root", listOf("label")),
+                ReplyComponent.Text("label", "2:30 PM"),
+            ), ReplySurface.DISPLAY_CATALOG)
+            session.talkPressed()
+            stt.hear("Openings?")
+            runCurrent()
+            api.last.open("session")
+            val reply = "Two openings tomorrow.\n```a2ui\n${surface.encode()}\n```\n"
+            reply.chunked(2).forEach { api.last.delta(it) }
+            api.last.done()
+            runCurrent()
+            assertEquals(listOf("Two openings tomorrow."), tts.spoken)
+            if (rewrite) {
+                assertEquals(1, model.requests.size)
+                assertTrue(model.requests.single().prompt.contains("Two openings tomorrow."))
+                assertFalse(model.requests.single().prompt.contains("a2ui"))
+                assertFalse(model.requests.single().prompt.contains("2:30 PM"))
+            }
+            assertNotNull(controller.state.value.messages.last().surface)
+            session.end()
+            controller.dispose()
+        }
+    }
+
     @Test
     fun recognizerClosingWithoutFinalLetsTheUserStartAgain() = runTest {
         val r = SessionRig(this)

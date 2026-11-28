@@ -299,6 +299,11 @@ class VoiceSessionControllerTest {
         val typed = r.controller.gatewayContext(MessageOrigin.typed)
         assertEquals(GatewayContext.Input.Typed, typed.input)
         assertEquals(GatewayContext.Output.Screen, typed.output)
+
+        val choice = r.controller.gatewayContext(MessageOrigin.choice)
+        assertEquals("choice", choice.metadata()["input_mode"])
+        assertEquals(GatewayContext.Output.Screen, choice.output)
+        assertTrue("tapped a choice" in choice.systemNote())
     }
 
     @Test
