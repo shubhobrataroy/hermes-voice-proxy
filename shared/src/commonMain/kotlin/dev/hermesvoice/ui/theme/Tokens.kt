@@ -39,6 +39,12 @@ object AppColors {
     val text = Color(0xFF121317)
     val muted = Color(0xFF5F6470)
 
+    /** Secondary body text, between [text] and [muted]: 10.5:1 on white. */
+    val subtle = Color(0xFF3A3F4D)
+
+    /** Icons and borders of something that cannot be used. 3.2:1, never for text. */
+    val disabled = Color(0xFF8A90A0)
+
     /** Main buttons and the selected tab. */
     val primary = Color(0xFF121317)
 
@@ -87,6 +93,19 @@ object AppColors {
 
     /** Dashed outline of a server that is offline, and its empty radio. */
     val lineDashed = Color(0xFFC9CDE0)
+
+    /** Columns of the voice route stepper: a faint mint for the phone, a faint indigo for Hermes. */
+    val routePhoneWash = Color(0xFFEEF8F5)
+    val routeHermesWash = Color(0xFFEEF0FC)
+
+    /** Small captions inside the route stepper; 7.6:1 on its washes. */
+    val routeCaption = Color(0xFF4E5361)
+
+    /** Dashed connector to a route step that has not started yet. */
+    val routeDashed = Color(0xFFB4B9C8)
+
+    /** Outline of the small "text" chips that sit on the route connectors. */
+    val chipLine = Color(0xFFD5D8E6)
 
     /** Tint of card shadows. */
     val shadow = Color(0xFF3A3F7A)
@@ -296,4 +315,10 @@ object AppTypeScale {
     val tag: TextUnit = 12.sp
     val navLabel: TextUnit = 12.sp
     val inputHint: TextUnit = 15.sp
+
+    /** Overline and micro caption: 11 sp, on 13 and 14 sp lines; the overline tracks +0.6. */
+    val overline: TextUnit = 11.sp
+    val overlineLine: TextUnit = 13.sp
+    val overlineTracking: TextUnit = 0.6.sp
+    val microLine: TextUnit = 14.sp
 }
