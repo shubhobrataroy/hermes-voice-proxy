@@ -205,16 +205,16 @@ class VoiceSession(
      * Speaks arbitrary text once (the Chat screen's "Play again"). Interrupts
      * whatever the session is doing; ends idle.
      */
-    suspend fun speakOnce(text: String) {
+    suspend fun speakOnce(text: String, messageId: String? = null) {
         if (disposed) return
-        interruptWork()
-        val mine = epoch
         val script = voicer.newScript()
         val chunks = script.add(text) + script.flush() + listOfNotNull(script.notice())
         if (chunks.isEmpty()) return
+        val mine = interruptWork()
+        if (mine != epoch) return
         turn++
         trace("replay started")
-        set(_state.value.copy(phase = VoicePhase.speaking, level = 0.0, error = null))
+        set(_state.value.copy(phase = VoicePhase.speaking, level = 0.0, error = null, replayingMessageId = messageId))
         try {
             for (chunk in chunks) {
                 if (mine != epoch) return
@@ -224,9 +224,9 @@ class VoiceSession(
             throw e
         } catch (e: Exception) {
             if (mine == epoch) fail(e)
-            return
+        } finally {
+            if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle, replayingMessageId = null))
         }
-        if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle))
     }
 
     suspend fun dispose() {
@@ -641,8 +641,9 @@ class VoiceSession(
     }
 
     /** Invalidate and stop everything in flight (listen, reply, speech). */
-    private suspend fun interruptWork() {
-        epoch++
+    private suspend fun interruptWork(): Int {
+        val mine = ++epoch
+        if (_state.value.replayingMessageId != null) set(_state.value.copy(replayingMessageId = null))
         narrator.stop()
         holdingSpeaking = false
         holdingStopped = null
@@ -654,6 +655,7 @@ class VoiceSession(
         stopQuietly()
         stopListening()
         if (replyInFlight) cancelReply()
+        return mine
     }
 
     /**
@@ -684,6 +686,7 @@ class VoiceSession(
                 level = 0.0,
                 partialTranscript = "",
                 error = describeError(error),
+                replayingMessageId = null,
             ),
         )
     }
