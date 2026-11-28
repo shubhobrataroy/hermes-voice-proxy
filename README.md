@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://shubhobrataroy.github.io/hermes-voice-proxy/">Website</a> ·
   <a href="#why-it-exists">Why</a> ·
   <a href="#screens">Screens</a> ·
   <a href="#what-it-does">Features</a> ·
@@ -52,7 +53,7 @@ Captures of the real Android build.
 | <img src="docs/site/connect.webp" width="200" alt="Connect screen with server address, API key and connection checks"> | <img src="docs/site/reply-cards.webp" width="200" alt="A Hermes reply offering two appointment times as buttons"> | <img src="docs/site/models.webp" width="200" alt="Models screen listing on-device voices and recognisers"> | <img src="docs/site/servers.webp" width="200" alt="Servers screen with four Hermes servers and their status"> |
 | Enter the address and test it | Cards and choices you tap | Download and choose voices | Several servers, automatic switch |
 
-The same story as a web page is in [`docs/index.html`](docs/index.html), ready for GitHub Pages.
+The same story as a web page: **[shubhobrataroy.github.io/hermes-voice-proxy](https://shubhobrataroy.github.io/hermes-voice-proxy/)** (source in [`docs/index.html`](docs/index.html)).
 
 ## How it is built
 
