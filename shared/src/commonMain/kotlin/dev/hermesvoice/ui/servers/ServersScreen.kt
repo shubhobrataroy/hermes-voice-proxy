@@ -897,7 +897,6 @@ internal fun ProfileEditorDialog(
     loadKey: suspend () -> String?,
     onSave: suspend (String, String, String) -> Boolean,
     onDismiss: () -> Unit,
-    onSaved: () -> Unit = onDismiss,
 ) {
     var route by remember(profile) { mutableStateOf(profile?.route.orEmpty()) }
     var label by remember(profile) { mutableStateOf(profile?.label.orEmpty()) }
@@ -954,7 +953,7 @@ internal fun ProfileEditorDialog(
                             scope.launch {
                                 val ok = onSave(canonicalRoute, label.trim(), key.trim())
                                 saving = false
-                                if (ok) onSaved() else error = "Could not connect. Check the route and API key."
+                                if (ok) onDismiss() else error = "Could not connect. Check the route and API key."
                             }
                         }
                     }

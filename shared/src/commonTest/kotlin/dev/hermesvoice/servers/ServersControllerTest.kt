@@ -113,6 +113,23 @@ class ServersControllerTest {
     }
 
     @Test
+    fun discoveredProfilesSwitchUsingTheirOwnStoredKeyOrWithoutOne() = runTest {
+        val c = make()
+        val server = repo.save(null, "Home", "http://home:8642", "root-key")
+        repo.addDiscoveredProfiles(server.id, listOf(HermesProfile(route = "coding"), HermesProfile(route = "open")))
+        keys.write("${server.id}/profile/coding", "coding-key")
+        val coding = "${server.baseUrl}/p/coding"
+        val open = "${server.baseUrl}/p/open"
+        online(coding)
+        online(open)
+        assertFalse(repo.state.value.byId(server.id)!!.profile("coding")!!.hasApiKey)
+        assertTrue(c.selectProfile(server.id, "coding"))
+        assertEquals(HermesEndpoint(coding, "coding-key"), connection.activeEndpoint.value)
+        assertTrue(c.selectProfile(server.id, "open"))
+        assertEquals(HermesEndpoint(open, null), connection.activeEndpoint.value)
+    }
+
+    @Test
     fun pastedNamedProfileDoesNotReplaceRootCredential() = runTest {
         online("http://a:1")
         online("http://a:1/p/coding")

@@ -17,10 +17,10 @@ flowchart TD
     Details -->|Open| Info["DashboardProfileDiscovery: read profile SOUL and skills"]:::new
     Details -->|Change voice| Saved
     Details -->|Clear local chat| Clear["ConversationController: clear the scoped store"]:::new
-    Picker -->|Select| Guard["ProfilesRoute: request credentials or confirm ending Voice"]:::new
+    Picker -->|Select| Guard["ProfilesRoute: confirm only when ending an active voice turn"]:::new
     Manage -->|Select| Guard
     Details -->|Talk| Guard
-    Guard -->|Proceed| Switch["ServersController: reserve the switch and probe the target"]
+    Guard -->|Proceed| Switch["ServersController: probe the route using its own stored key if available"]
     Switch -->|Probe succeeds| Bind["Bind the target conversation and activate its endpoint"]
     Switch -->|Probe fails| Current["Keep the existing conversation and endpoint"]
     classDef new fill:#dff5e1,stroke:#2e7d32
