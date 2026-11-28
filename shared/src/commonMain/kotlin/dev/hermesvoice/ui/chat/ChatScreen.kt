@@ -89,7 +89,7 @@ import kotlinx.coroutines.launch
  * The text conversation with Hermes: transcript plus composer. The app shell provides the
  * safe area and the bottom navigation.
  *
- * @param speaking true while the voice session is speaking; "Play again" turns into "Stop".
+ * @param replayingMessageId the reply whose playback can currently be stopped.
  * @param onPlayAgain speaks a reply once; when null the "Play again" action is not offered.
  * @param onStopSpeaking ends the speech that is playing.
  * @param onOpenVoice the mic button of the composer (switches to the Voice tab).
@@ -98,9 +98,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun ChatScreen(
     conversation: ConversationController,
-    onPlayAgain: ((String) -> Unit)?,
+    onPlayAgain: ((ChatMessage) -> Unit)?,
     modifier: Modifier = Modifier,
-    speaking: Boolean = false,
+    replayingMessageId: String? = null,
     onStopSpeaking: () -> Unit = {},
     onOpenVoice: () -> Unit = {},
     clock: Clock = Clock.System,
@@ -129,7 +129,7 @@ fun ChatScreen(
                     activeEndpoint = activeEndpoint,
                     busy = state.busy || !choicesAvailable,
                     onChoice = onChoice,
-                    speaking = speaking,
+                    replayingMessageId = replayingMessageId,
                     clock = clock,
                     onPlay = onPlayAgain,
                     onStopSpeaking = onStopSpeaking,
@@ -232,9 +232,9 @@ private fun MessageList(
     activeEndpoint: String?,
     busy: Boolean,
     onChoice: (String, String) -> Unit,
-    speaking: Boolean,
+    replayingMessageId: String?,
     clock: Clock,
-    onPlay: ((String) -> Unit)?,
+    onPlay: ((ChatMessage) -> Unit)?,
     onStopSpeaking: () -> Unit,
     onCancel: () -> Unit,
     onRetry: () -> Unit,
@@ -292,9 +292,9 @@ private fun MessageList(
                         m.surfaceEndpoint == activeEndpoint && !m.choicesConsumed && m.status == MessageStatus.complete,
                     retryAllowed = retryAllowed,
                     onChoice = { componentId -> onChoice(m.id, componentId) },
-                    speaking = speaking,
+                    speaking = m.id == replayingMessageId,
                     clock = clock,
-                    onPlay = onPlay?.let { play -> { play(m.text) } },
+                    onPlay = onPlay?.let { play -> { play(m) } },
                     onStopSpeaking = onStopSpeaking,
                     onCancel = onCancel,
                     onRetry = onRetry,

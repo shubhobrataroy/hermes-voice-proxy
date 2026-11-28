@@ -30,6 +30,8 @@ data class VoiceSessionState(
     val holdingLine: String = "",
     /** Human-readable problem with the last turn; cleared on the next one. */
     val error: String? = null,
+    /** The chat reply currently being replayed. */
+    val replayingMessageId: String? = null,
 ) {
     val active: Boolean get() = phase != VoicePhase.idle
 }
