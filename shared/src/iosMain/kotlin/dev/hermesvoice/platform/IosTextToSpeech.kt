@@ -25,9 +25,15 @@ class IosTextToSpeech : TextToSpeech {
 
     private val synthesizer = AVSpeechSynthesizer()
     private var speaking: CompletableDeferred<Unit>? = null
+    private var onStart: (() -> Unit)? = null
 
     // The synthesizer holds its delegate weakly, so this object must be kept here.
     private val delegate = object : NSObject(), AVSpeechSynthesizerDelegateProtocol {
+        @kotlinx.cinterop.ObjCSignatureOverride
+        override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didStartSpeechUtterance: AVSpeechUtterance) {
+            onStart?.invoke()
+        }
+
         @kotlinx.cinterop.ObjCSignatureOverride
         override fun speechSynthesizer(synthesizer: AVSpeechSynthesizer, didFinishSpeechUtterance: AVSpeechUtterance) {
             speaking?.complete(Unit)
@@ -55,7 +61,12 @@ class IosTextToSpeech : TextToSpeech {
         return ready
     }
 
-    override suspend fun speak(text: String, locale: String?) {
+    override suspend fun speak(text: String, locale: String?) = speakUtterance(text, locale, null)
+
+    override suspend fun speakPreview(text: String, onPlaybackStarted: () -> Unit) =
+        speakUtterance(text, null, onPlaybackStarted)
+
+    private suspend fun speakUtterance(text: String, locale: String?, onPlaybackStarted: (() -> Unit)?) {
         if (text.isBlank()) return
         prepare()
         withContext(Dispatchers.Main) {
@@ -64,6 +75,9 @@ class IosTextToSpeech : TextToSpeech {
             val done = CompletableDeferred<Unit>()
             speaking = done
             val utterance = AVSpeechUtterance(string = text)
+            onStart = onPlaybackStarted?.let { callback ->
+                { if (speaking === done) callback() }
+            }
             if (locale != null) {
                 AVSpeechSynthesisVoice.voiceWithLanguage(locale)?.let { utterance.voice = it }
             }
@@ -71,7 +85,10 @@ class IosTextToSpeech : TextToSpeech {
             try {
                 done.await()
             } finally {
-                if (speaking === done) speaking = null
+                if (speaking === done) {
+                    onStart = null
+                    speaking = null
+                }
                 if (!done.isCompleted) synthesizer.stopSpeakingAtBoundary(AVSpeechBoundary.AVSpeechBoundaryImmediate)
             }
         }

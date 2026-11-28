@@ -101,6 +101,15 @@ class VoiceScreenTest {
     }
 
     @Test
+    fun preparingShowsLoadingAndACancelButton() = runComposeUiTest {
+        val recorder = showScreen(VoiceSessionState(phase = VoicePhase.preparing))
+        assertText("Loading recogniser…")
+        assertNoText("Listening")
+        onNodeWithTag("voice-talk").assertContentDescriptionEquals("Cancel loading recogniser").performClick()
+        assertEquals(1, recorder.talk)
+    }
+
+    @Test
     fun listeningShowsPartialTranscriptAndOnDeviceRoute() = runComposeUiTest {
         showScreen(
             VoiceSessionState(

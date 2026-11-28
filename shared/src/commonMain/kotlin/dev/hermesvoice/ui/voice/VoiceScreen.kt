@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -228,6 +229,7 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
     val phase = session.phase
     val thinkingView = session.thinking
     val (label, hint) = when (phase) {
+        VoicePhase.preparing -> "Loading recogniser…" to "Wait for Listening before speaking."
         VoicePhase.listening -> "Listening" to "Speak naturally. Pause when you are done."
         VoicePhase.thinking ->
             (thinkingView.headline.ifEmpty { "Thinking" }) to "Hermes is working on it."
@@ -274,6 +276,12 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
             Spacer(Modifier.size(6.dp))
             if (thinking) {
                 ThinkingHint(base = hint)
+            } else if (phase == VoicePhase.preparing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = AppColors.device, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    HintText(hint, Modifier.weight(1f, fill = false))
+                }
             } else {
                 HintText(hint)
             }
@@ -328,12 +336,12 @@ private fun lineStyle(color: Color): TextStyle =
     AppText.body.copy(fontSize = 14.sp, lineHeight = (14 * 1.45f).sp, color = color)
 
 @Composable
-private fun HintText(text: String) {
+private fun HintText(text: String, modifier: Modifier = Modifier.fillMaxWidth()) {
     Text(
         text = text,
         textAlign = TextAlign.Center,
         style = AppText.bodyMuted,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
     )
 }
 
@@ -384,9 +392,10 @@ private fun Controls(
     modifier: Modifier = Modifier,
 ) {
     val phase = session.phase
-    val busy = phase == VoicePhase.thinking || phase == VoicePhase.speaking
+    val busy = phase == VoicePhase.preparing || phase == VoicePhase.thinking || phase == VoicePhase.speaking
     val talkLabel = when (phase) {
         VoicePhase.idle -> "Start talking"
+        VoicePhase.preparing -> "Cancel loading recogniser"
         VoicePhase.listening -> "Done talking"
         VoicePhase.thinking, VoicePhase.speaking -> "Interrupt Hermes"
     }
@@ -415,6 +424,7 @@ private fun Controls(
             label = talkLabel,
             caption = when (phase) {
                 VoicePhase.idle -> "Tap to talk"
+                VoicePhase.preparing -> "Cancel"
                 VoicePhase.listening -> "Done"
                 VoicePhase.thinking, VoicePhase.speaking -> "Interrupt"
             },

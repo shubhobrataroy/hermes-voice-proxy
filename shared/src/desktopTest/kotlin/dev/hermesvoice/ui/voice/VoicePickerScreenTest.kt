@@ -36,6 +36,7 @@ import dev.hermesvoice.voice.PreviewEngine
 import dev.hermesvoice.voice.SpeechEngineException
 import dev.hermesvoice.voice.VoicePick
 import dev.hermesvoice.voice.VoicePreview
+import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -138,6 +139,51 @@ class VoicePickerScreenTest {
         tap("voice-preview-${ModelIds.kokoro}")
         assertEquals(1, p.engines[ModelIds.kokoro]!!.stopCount)
         assertNull(p.preview.state.value.playing)
+        onNodeWithContentDescription("Preview Kokoro").assertExists()
+    }
+
+    @Test
+    fun slowPreviewLoadShowsProgressAndCanBeStopped() = runComposeUiTest {
+        val p = showPicker(statuses = both)
+        val loaded = CompletableDeferred<Boolean>()
+        val voice = object : FakeTts() {
+            override suspend fun prepare() = loaded.await()
+        }
+        p.engines[ModelIds.kokoro] = voice
+
+        tap("voice-preview-${ModelIds.kokoro}")
+        assertHas("voice-${ModelIds.kokoro}", "Loading voice model")
+        assertTrue(voice.spoken.isEmpty())
+        onNodeWithContentDescription("Stop preview of Kokoro").assertExists()
+
+        tap("voice-preview-${ModelIds.kokoro}")
+        loaded.complete(true)
+        waitForIdle()
+        assertTrue(voice.spoken.isEmpty())
+        onNodeWithContentDescription("Preview Kokoro").assertExists()
+    }
+
+    @Test
+    fun preparingPreviewAudioShowsProgressUntilPlaybackStarts() = runComposeUiTest {
+        val p = showPicker(statuses = both)
+        val audioReady = CompletableDeferred<Unit>()
+        val voice = object : FakeTts() {
+            override suspend fun speakPreview(text: String, onPlaybackStarted: () -> Unit) {
+                audioReady.await()
+                super.speakPreview(text, onPlaybackStarted)
+            }
+        }
+        p.engines[ModelIds.kokoro] = voice
+
+        tap("voice-preview-${ModelIds.kokoro}")
+        assertHas("voice-${ModelIds.kokoro}", "Preparing preview audio")
+        assertTrue(voice.spoken.isEmpty())
+
+        audioReady.complete(Unit)
+        waitForIdle()
+        assertHas("voice-${ModelIds.kokoro}", "Playing")
+        voice.finishSentence()
+        waitForIdle()
         onNodeWithContentDescription("Preview Kokoro").assertExists()
     }
 
