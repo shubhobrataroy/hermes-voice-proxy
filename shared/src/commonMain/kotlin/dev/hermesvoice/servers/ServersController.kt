@@ -34,6 +34,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+enum class ProfileRefreshResult { refreshed, signInRequired, unavailable }
+
 /** How a saved server looked at its last check. */
 enum class ServerStatus { unknown, checking, online, needsKey, offline }
 
@@ -93,16 +95,34 @@ class ServersController(
     }
 
     suspend fun refreshProfiles(id: String): Boolean {
-        val server = repository.state.value.byId(id) ?: return false
-        if (server.dashboardUrl.isEmpty()) return false
+        return findProfiles(id) == ProfileRefreshResult.refreshed
+    }
+
+    suspend fun findProfiles(id: String): ProfileRefreshResult {
+        val server = repository.state.value.byId(id) ?: return ProfileRefreshResult.unavailable
+        if (server.dashboardUrl.isEmpty()) return ProfileRefreshResult.signInRequired
         val login = try {
-            Json.parseToJsonElement(repository.dashboardLogin(id) ?: return false) as JsonObject
+            Json.parseToJsonElement(repository.dashboardLogin(id) ?: return ProfileRefreshResult.signInRequired) as JsonObject
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
-            return false
+            return ProfileRefreshResult.signInRequired
         }
-        val username = (login["username"] as? JsonPrimitive)?.content ?: return false
-        val password = (login["password"] as? JsonPrimitive)?.content ?: return false
-        return discoverProfiles(id, server.dashboardUrl, username, password)
+        val username = (login["username"] as? JsonPrimitive)?.content ?: return ProfileRefreshResult.signInRequired
+        val password = (login["password"] as? JsonPrimitive)?.content ?: return ProfileRefreshResult.signInRequired
+        val discovery = dashboard ?: return ProfileRefreshResult.unavailable
+        return try {
+            val profiles = discovery.list(server.dashboardUrl, username, password)
+            if (repository.state.value.byId(id)?.baseUrl != server.baseUrl) return ProfileRefreshResult.unavailable
+            repository.addDiscoveredProfiles(id, profiles)
+            ProfileRefreshResult.refreshed
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: DashboardAuthenticationException) {
+            ProfileRefreshResult.signInRequired
+        } catch (_: Exception) {
+            ProfileRefreshResult.unavailable
+        }
     }
 
     private val _health = MutableStateFlow<Map<String, ServerHealth>>(emptyMap())

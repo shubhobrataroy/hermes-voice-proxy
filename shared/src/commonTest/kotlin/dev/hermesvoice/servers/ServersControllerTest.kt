@@ -15,6 +15,7 @@ import dev.hermesvoice.testing.MemoryApiKeyStore
 import dev.hermesvoice.testing.MemorySettingsStore
 import dev.hermesvoice.testing.nativeVoiceCaps
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -29,6 +30,11 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.http.HttpStatusCode
 
 private class FakeDiscovery : ServerDiscovery {
     val announced = MutableStateFlow<List<DiscoveredServer>>(emptyList())
@@ -45,6 +51,29 @@ private class FakeDiscovery : ServerDiscovery {
 }
 
 class ServersControllerTest {
+    @Test
+    fun findProfilesUsesSavedLoginAndDistinguishesAuthenticationFromNetworkFailure() = runTest {
+        var status = HttpStatusCode.OK
+        var requests = 0
+        val dashboard = DashboardProfileDiscovery {
+            HttpClient(MockEngine { request ->
+                requests++
+                if (request.url.encodedPath == "/auth/password-login") respond("{}", status)
+                else respond("""{"profiles":[{"name":"coding"}]}""")
+            }) { install(HttpCookies) }
+        }
+        val controller = make(dashboard = dashboard)
+        val server = repo.save(null, "Home", "http://home:8642", "key")
+        assertEquals(ProfileRefreshResult.signInRequired, controller.findProfiles(server.id))
+        assertEquals(0, requests)
+        repo.saveDashboard(server.id, "http://home:9119", """{"username":"user","password":"synthetic"}""")
+        assertEquals(ProfileRefreshResult.refreshed, controller.findProfiles(server.id))
+        assertNotNull(repo.state.value.byId(server.id)?.profile("coding"))
+        status = HttpStatusCode.Unauthorized
+        assertEquals(ProfileRefreshResult.signInRequired, controller.findProfiles(server.id))
+        status = HttpStatusCode.ServiceUnavailable
+        assertEquals(ProfileRefreshResult.unavailable, controller.findProfiles(server.id))
+    }
     @Test
     fun pastedNamedProfileDoesNotReplaceRootCredential() = runTest {
         online("http://a:1")
@@ -92,7 +121,7 @@ class ServersControllerTest {
         behaviour[url] = { FakeHermesApi(it, caps = caps) }
     }
 
-    private suspend fun TestScope.make(scope: CoroutineScope = backgroundScope): ServersController {
+    private suspend fun TestScope.make(scope: CoroutineScope = backgroundScope, dashboard: DashboardProfileDiscovery? = null): ServersController {
         repo = ServerRepository(PrefsServerStore(MapSettings()), keys, newId = { "id${++ids}" })
         repo.load(null) { null }
         connection = ConnectionController(
@@ -110,6 +139,7 @@ class ServersControllerTest {
             scope = scope,
             healthTimeout = 4.seconds,
             log = {},
+            dashboard = dashboard,
         )
         c.start()
         runCurrent()
