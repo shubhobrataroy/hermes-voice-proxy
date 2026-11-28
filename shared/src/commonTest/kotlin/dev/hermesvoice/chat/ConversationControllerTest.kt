@@ -497,4 +497,22 @@ class ConversationControllerTest {
         assertTrue(store.saved!!.messages.isEmpty())
         assertNull(store.saved!!.sessionId)
     }
+
+    @Test
+    fun clearingAnotherProfileDoesNotResetTheBoundConversation() = runTest {
+        val current = ConversationState(sessionId = "bound-session")
+        val other = InMemoryConversationStore(ConversationState(sessionId = "other-session"))
+        val ctl = make(initial = current)
+        assertTrue(ctl.beginSwitch())
+        try {
+            ctl.clearProfileHistory(other)
+            assertEquals(current, ctl.state.value)
+            assertNull(other.saved?.sessionId)
+            ctl.clearProfileHistory(null)
+            assertNull(ctl.state.value.sessionId)
+            assertNull(store.saved?.sessionId)
+        } finally {
+            ctl.endSwitch()
+        }
+    }
 }

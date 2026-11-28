@@ -27,6 +27,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -129,6 +131,9 @@ class AppGraphLoader(private val platform: PlatformServices) {
         models.init()
 
         val engines = VoiceEngines(platform, models, scope)
+        fun activeProfileVoice() = serverRepository.state.value.let { list ->
+            list.active?.profile(list.activeRoute)?.voiceModelId
+        }
         voice = VoiceSessionController(
             settings = settings,
             connection = connection,
@@ -142,6 +147,8 @@ class AppGraphLoader(private val platform: PlatformServices) {
             log = { println("HermesVoice: $it") },
             platformName = platform.platformName,
             canStartTurn = { !conversation.switching },
+            profileVoice = ::activeProfileVoice,
+            profileVoiceChanges = serverRepository.state.map { activeProfileVoice() }.distinctUntilChanged(),
         )
 
         val servers = ServersController(
@@ -155,6 +162,15 @@ class AppGraphLoader(private val platform: PlatformServices) {
             beginSwitch = { !voice.isBusy && conversation.beginSwitch() },
             endSwitch = conversation::endSwitch,
             initiallyBound = initialServer?.let { it.id to it.lastProfileRoute },
+            stopVoice = voice::end,
+            clearHistory = { server, route, isBound ->
+                if (isBound) {
+                    conversation.clearProfileHistory(null)
+                    voice.onProfileSwitch()
+                } else {
+                    conversation.clearProfileHistory(storeFor(server.id, server.baseUrl, route))
+                }
+            },
             dashboard = DashboardProfileDiscovery {
                 platform.httpClient {
                     followRedirects = false

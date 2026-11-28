@@ -2,6 +2,7 @@ package dev.hermesvoice.servers
 
 import dev.hermesvoice.hermes.HermesCapabilities
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /** What a server could do the last time it was checked. */
 @Serializable
@@ -30,7 +31,21 @@ data class HermesProfile(
     val hasApiKey: Boolean = false,
     val lastSeen: Long? = null,
     val capabilities: ServerCapabilities? = null,
-)
+    val description: String? = null,
+    val model: String? = null,
+    val skillCount: Int? = null,
+    val lastUsed: Long? = null,
+    val dashboardLabel: String? = null,
+    /** Null uses the app default; an empty id explicitly uses the built-in voice. */
+    val voiceModelId: String? = null,
+    // Read only on the detail screen. Keep SOUL.md excerpts and skill names out of preferences.
+    @Transient val personaSummary: String? = null,
+    @Transient val skills: List<String>? = null,
+) {
+    val id: String get() = route.ifEmpty { "default" }
+
+    fun resolvedVoiceModelId(defaultId: String?): String? = (voiceModelId ?: defaultId)?.ifEmpty { null }
+}
 
 /**
  * One saved Hermes server. The API key is never part of this: it lives in
@@ -60,6 +75,7 @@ data class ServerList(
     val activeId: String? = null,
     /** Move to the next online server when the one in use drops. */
     val autoSwitch: Boolean = false,
+    val confirmVoiceProfileSwitch: Boolean = true,
 ) {
     val activeRoute: String get() = active?.lastProfileRoute ?: ""
     val active: ServerProfile? get() = servers.firstOrNull { it.id == activeId }
