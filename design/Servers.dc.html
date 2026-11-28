@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Servers</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+body{margin:0}
+a{color:#121317}a:hover{color:#121317}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; display: flex; flex-direction: column; font-family: Inter, system-ui, sans-serif; color: #121317; background: linear-gradient(180deg, #EDE9FC 0%, #F7F6FB 45%, #E6F4F0 100%)">
+
+<header style="display: flex; align-items: center; gap: 12px; padding: 16px 20px 0">
+<a href="Settings.dc.html" aria-label="Back to settings" style="width: 44px; height: 44px; flex: none; border-radius: 22px; background: #FFFFFF; box-shadow: 0 4px 14px rgba(58, 63, 122, 0.10); display: flex; align-items: center; justify-content: center">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#121317" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+</a>
+<span style="flex: 1"></span>
+<button aria-label="Check all servers again" style="width: 44px; height: 44px; flex: none; border: 0; border-radius: 22px; background: #FFFFFF; box-shadow: 0 4px 14px rgba(58, 63, 122, 0.10); display: flex; align-items: center; justify-content: center; cursor: pointer">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#121317" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4"/></svg>
+</button>
+</header>
+
+<main style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 12px; padding: 14px 20px 0">
+
+<div style="display: flex; flex-direction: column; gap: 6px">
+<h1 style="margin: 0; font-size: 28px; font-weight: 400; letter-spacing: -0.4px; line-height: 1.2">Servers</h1>
+<p style="margin: 0; font-size: 15px; line-height: 1.45; color: #5F6470">Pick which Hermes this phone talks to.</p>
+</div>
+
+<div role="radiogroup" aria-label="Saved servers" style="display: flex; flex-direction: column; gap: 8px">
+
+<div style="padding: 14px 16px; border-radius: 20px; background: #FFFFFF; border: 2px solid {{accent}}; box-shadow: 0 12px 28px rgba(58, 63, 122, 0.16); display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; align-items: center; gap: 12px">
+<button role="radio" aria-checked="true" aria-label="Home lab, in use" style="width: 44px; height: 44px; margin: -8px -6px -8px -10px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
+<span style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 11px; border: 7px solid {{accent}}; background: #FFFFFF"></span>
+</button>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="font-size: 16px; font-weight: 600">Home lab</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5F6470">192.168.1.10:8642</span>
+</div>
+<span style="display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 12px; background: #DCF3EE; font-size: 12px; font-weight: 600; color: #0B6A5F"><span style="width: 6px; height: 6px; border-radius: 3px; background: #0B7D70"></span>In use</span>
+</div>
+<ul aria-label="What it can do" style="margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px">
+<li style="padding: 4px 10px; border-radius: 12px; background: #F4F3F9; font-size: 12px; font-weight: 600; color: #3A3F4D">Agent chat</li>
+<li style="padding: 4px 10px; border-radius: 12px; background: #F4F3F9; font-size: 12px; font-weight: 600; color: #3A3F4D">Streaming</li>
+<li style="padding: 4px 10px; border-radius: 12px; background: #F4F3F9; font-size: 12px; font-weight: 600; color: #3A3F4D">Voice on phone</li>
+<li style="padding: 4px 10px; border-radius: 12px; background: #F4F3F9; font-size: 12px; font-weight: 600; font-family: 'JetBrains Mono', monospace; color: #3A3F4D">[PING] ms</li>
+</ul>
+<div style="display: flex; gap: 8px">
+<button style="height: 40px; padding: 0 16px; border-radius: 20px; border: 1px solid #E2E1EB; background: #FFFFFF; font-family: Inter, system-ui, sans-serif; font-size: 14px; font-weight: 600; color: #121317; cursor: pointer">Test</button>
+<a href="Connect.dc.html" style="height: 40px; padding: 0 16px; box-sizing: border-box; border-radius: 20px; border: 1px solid #E2E1EB; background: #FFFFFF; display: flex; align-items: center; text-decoration: none; font-size: 14px; font-weight: 600; color: #121317">Edit</a>
+<span style="flex: 1"></span>
+<button style="height: 40px; padding: 0 4px; border: 0; background: transparent; font-family: Inter, system-ui, sans-serif; font-size: 14px; font-weight: 600; color: #A82A22; cursor: pointer">Remove</button>
+</div>
+</div>
+
+<div style="height: 64px; padding: 0 8px 0 6px; box-sizing: border-box; border-radius: 18px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(58, 63, 122, 0.08); display: flex; align-items: center; gap: 6px">
+<button role="radio" aria-checked="false" aria-label="Use Office" style="width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><span style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 11px; border: 2px solid #8A90A0"></span></button>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="font-size: 15px; font-weight: 600">Office</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5F6470">10.0.0.42:8642</span>
+</div>
+<span style="display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #0B6A5F"><span style="width: 6px; height: 6px; border-radius: 3px; background: #0B7D70"></span>Online · has voice</span>
+<button aria-label="Options for Office" style="width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="#5F6470"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+</div>
+
+<div style="height: 64px; padding: 0 8px 0 6px; box-sizing: border-box; border-radius: 18px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(58, 63, 122, 0.08); display: flex; align-items: center; gap: 6px">
+<button role="radio" aria-checked="false" aria-label="Use Cloud" style="width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><span style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 11px; border: 2px solid #8A90A0"></span></button>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="font-size: 15px; font-weight: 600">Cloud</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5F6470; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">[YOUR DOMAIN]</span>
+</div>
+<span style="display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #8A5A00"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#8A5A00" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z"/></svg>Needs key</span>
+<button aria-label="Options for Cloud" style="width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="#5F6470"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+</div>
+
+<div style="height: 64px; padding: 0 8px 0 6px; box-sizing: border-box; border-radius: 18px; background: rgba(255, 255, 255, 0.6); border: 1px dashed #C9CDE0; display: flex; align-items: center; gap: 6px">
+<button role="radio" aria-checked="false" aria-disabled="true" aria-label="Old laptop, offline" style="width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center"><span style="width: 22px; height: 22px; box-sizing: border-box; border-radius: 11px; border: 2px dashed #B4B9C8"></span></button>
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="font-size: 15px; font-weight: 600; color: #3A3F4D">Old laptop</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #5F6470">192.168.1.33:8642</span>
+</div>
+<span style="display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: #5F6470"><span style="width: 6px; height: 6px; box-sizing: border-box; border-radius: 3px; border: 1.5px solid #5F6470"></span>Offline</span>
+<button aria-label="Options for Old laptop" style="width: 44px; height: 44px; flex: none; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="#5F6470"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg></button>
+</div>
+
+</div>
+
+<section aria-labelledby="found" style="display: flex; flex-direction: column; gap: 8px">
+<h2 id="found" style="margin: 4px 0 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #5F6470">
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5F6470" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/></svg>
+Found on this Wi‑Fi</h2>
+<div style="height: 60px; padding: 0 8px 0 16px; box-sizing: border-box; border-radius: 18px; background: #EEF0FC; display: flex; align-items: center; gap: 12px">
+<div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
+<span style="font-size: 15px; font-weight: 600">hermes-pi</span>
+<span style="font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #3A3F4D">hermes-pi.local:8642</span>
+</div>
+<a href="Connect.dc.html" aria-label="Add hermes-pi" style="height: 40px; padding: 0 16px; border-radius: 20px; background: {{accent}}; display: flex; align-items: center; gap: 6px; text-decoration: none; font-size: 14px; font-weight: 600; color: #FFFFFF"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>Add</a>
+</div>
+</section>
+
+<label style="display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 20px; background: #FFFFFF; box-shadow: 0 8px 24px rgba(58, 63, 122, 0.10); cursor: pointer">
+<span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<span style="font-size: 15px; font-weight: 600">Switch automatically</span>
+<span style="font-size: 13px; color: #5F6470">Use the next online server if this one drops</span>
+</span>
+<input type="checkbox" role="switch" checked style="position: absolute; opacity: 0; width: 1px; height: 1px">
+<span aria-hidden="true" style="width: 52px; height: 32px; flex: none; box-sizing: border-box; border-radius: 16px; background: {{accent}}; padding: 4px; display: flex; justify-content: flex-end">
+<span style="width: 24px; height: 24px; border-radius: 12px; background: #FFFFFF; box-shadow: 0 1px 3px rgba(18, 19, 23, 0.25)"></span>
+</span>
+</label>
+
+</main>
+
+<div style="padding: 12px 20px 24px">
+<a href="Connect.dc.html" style="height: 56px; border-radius: 28px; background: #121317; box-shadow: 0 10px 24px rgba(58, 63, 122, 0.25); display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; font-size: 16px; font-weight: 600; color: #FFFFFF">
+<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+Add a server by address
+</a>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"accent":{"editor":"color","default":"#4A5FD6","options":["#4A5FD6","#0B7D70","#121317"]},"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+renderVals() {
+return { accent: this.props.accent ?? '#4A5FD6' };
+}
+}
+</script>
+</body>
+</html>
