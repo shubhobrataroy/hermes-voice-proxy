@@ -1,5 +1,6 @@
 package dev.hermesvoice.ui.voice
 
+import kotlin.test.assertTrue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -118,29 +119,38 @@ class VoiceScreenTest {
         // The on-device route is one line until it is opened.
         assertText("On-device voice")
         assertText("Your voice stays on this phone")
-        assertNoText("Phone listens")
+        assertNoText("Listens")
     }
 
     @Test
     fun onDeviceRouteCardOpensAndClosesOnTap() = runComposeUiTest {
         showScreen(VoiceSessionState())
-        assertNoText("Phone listens")
-        assertNoText("only text goes to Hermes", substring = true)
+        assertNoText("Listens")
+        assertTrue(onAllNodesWithTag("voice-route-stepper").isEmpty())
 
         onNodeWithTag("voice-route-toggle").performClick()
         waitForIdle()
-        assertText("Phone listens")
-        assertText("Hermes answers")
-        assertText("Phone speaks")
-        assertEquals(
-            1,
-            onAllNodesWithText("only text goes to Hermes", substring = true, useUnmergedTree = true)
-                .fetchSemanticsNodes().size,
-        )
+        assertText("Listens")
+        assertText("Answers")
+        assertText("Speaks")
+        // Who does each step, and that only text goes to Hermes, is read out as one line.
+        val said = routeDescription()
+        assertTrue("Only text goes to Hermes" in said, said)
 
         onNodeWithTag("voice-route-toggle").performClick()
         waitForIdle()
-        assertNoText("Phone listens")
+        assertNoText("Listens")
+    }
+
+    @Test
+    fun routeStepperFollowsTheTurn() = runComposeUiTest {
+        showScreen(VoiceSessionState(phase = VoicePhase.thinking))
+        onNodeWithTag("voice-route-toggle").performClick()
+        waitForIdle()
+        val said = routeDescription()
+        assertTrue("Listens, done" in said, said)
+        assertTrue("Answers, in progress" in said, said)
+        assertTrue("Speaks, next" in said, said)
     }
 
     @Test
@@ -238,7 +248,7 @@ class VoiceScreenTest {
         assertText("Text only")
         assertText("Voice is off for this server")
         assertText("Keyboard")
-        assertText("Hermes answers")
+        assertText("Answers")
     }
 
     @Test
@@ -369,3 +379,8 @@ class VoiceScreenTest {
     private fun ComposeUiTest.onAllNodesWithTag(tag: String) =
         onAllNodes(androidx.compose.ui.test.hasTestTag(tag), useUnmergedTree = true).fetchSemanticsNodes()
 }
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.routeDescription(): String =
+    onNodeWithTag("voice-route-stepper").fetchSemanticsNode()
+        .config[androidx.compose.ui.semantics.SemanticsProperties.ContentDescription].joinToString(" ")
