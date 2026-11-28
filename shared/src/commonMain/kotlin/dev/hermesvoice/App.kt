@@ -35,6 +35,11 @@ import dev.hermesvoice.ui.chat.ChatScreen
 import dev.hermesvoice.ui.connect.ConnectScreen
 import dev.hermesvoice.ui.connect.ServerEditorScreen
 import dev.hermesvoice.ui.servers.ServersRoute
+import dev.hermesvoice.hermes.normalizeServerUrl
+import dev.hermesvoice.onboarding.OnboardingStep
+import dev.hermesvoice.ui.onboarding.OnboardingDeps
+import dev.hermesvoice.ui.onboarding.OnboardingRoute
+import dev.hermesvoice.ui.onboarding.OnboardingSession
 import dev.hermesvoice.ui.finder.FinderDeps
 import dev.hermesvoice.ui.finder.FinderRoute
 import dev.hermesvoice.ui.finder.FinderSession
@@ -69,6 +74,27 @@ fun App(loader: AppGraphLoader) {
 private fun AppContent(graph: AppGraph) {
     // Kept above the journey's steps, so going back and forth keeps the answers.
     val finderSession = remember(graph) { FinderSession() }
+    val onboardingSession = remember(graph) { OnboardingSession() }
+    val onboardingDeps = remember(graph) {
+        OnboardingDeps(
+            controller = graph.onboarding,
+            settings = graph.settings,
+            connection = graph.connection,
+            servers = graph.servers,
+            tester = graph.serverTester,
+            models = graph.models,
+            downloads = graph.downloads,
+            permissions = graph.platform.permissions,
+            appLocale = graph.platform.appLocale,
+            device = graph.platform.deviceProfile,
+            freeSpace = graph.platform::freeSpaceBytes,
+            runsModels = graph.platform.runsModels,
+            wifiName = graph.platform::wifiNetworkName,
+            canAnswerOnDevice = { graph.engines.companionSpec() != null },
+            startTextTurn = { text -> graph.scope.launch { graph.voice.startTextTurn(text) } },
+            launch = { work -> graph.scope.launch { work() } },
+        )
+    }
     val finderDeps = remember(graph) {
         FinderDeps(
             manager = graph.models,
@@ -80,10 +106,17 @@ private fun AppContent(graph: AppGraph) {
                 graph.engines.recogniserTest(spec, dir, Res.readBytes("files/sample_en.wav"))
             },
             launch = { work -> graph.scope.launch { work() } },
+            // In the background (WorkManager on Android); from onboarding, its Wi-Fi switch applies.
+            download = { ids, fromOnboarding ->
+                graph.downloads.enqueue(ids, wifiOnly = fromOnboarding && onboardingSession.wifiOnly)
+            },
         )
     }
+    val onboarding = graph.onboarding.state.value
     AppNav(
         startConnected = graph.startConnected,
+        startOnboarding = if (onboarding.completed) null else onboarding.furthest,
+        onboarding = { key -> OnboardingRoute(key, onboardingDeps, onboardingSession) },
         connect = { onConnected, onChooseModels ->
             ConnectScreen(graph.connection, onConnected, onChooseModels = onChooseModels)
         },
@@ -104,7 +137,9 @@ private fun AppContent(graph: AppGraph) {
         voicePicker = { back, openSettings -> VoicePickerRoute(graph, back, openSettings) },
     )
     ServerNotice(graph)
-    ServerRecovery(graph)
+    // Phone-only mode has no server to keep reaching.
+    val phoneOnly by graph.settings.state.collectAsStateWithLifecycle()
+    if (!phoneOnly.phoneOnly) ServerRecovery(graph)
 }
 
 /** Reconnects to a server that went away and came back, while the app is in the foreground. */
@@ -119,14 +154,22 @@ private fun ServerRecovery(graph: AppGraph) {
 @Composable
 private fun ServerEditor(graph: AppGraph, key: ServerEditKey, done: () -> Unit) {
     val saved = key.serverId?.let { graph.servers.list.value.byId(it) }
+    val navigator = LocalAppNavigator.current
     ServerEditorScreen(
         tester = graph.serverTester,
         title = if (saved != null) "Edit server" else "Add a server",
         initialName = saved?.name ?: key.name.orEmpty(),
         initialUrl = saved?.baseUrl ?: key.url.orEmpty(),
         loadKey = { saved?.let { graph.servers.storedKey(it.id) } },
-        onSave = { name, url, apiKey -> graph.servers.save(saved?.id, name, url, apiKey) },
-        onSaved = done,
+        onSave = { name, url, apiKey ->
+            val error = graph.servers.save(saved?.id, name, url, apiKey)
+            // From onboarding the new server is also the one in use.
+            if (error == null && key.onboarding) {
+                normalizeServerUrl(url)?.let { graph.servers.list.value.byUrl(it) }?.let { graph.servers.select(it.id) }
+            }
+            error
+        },
+        onSaved = if (key.onboarding) ({ navigator.onboardingStep(OnboardingStep.voice) }) else done,
         onBack = done,
     )
 }
@@ -249,6 +292,7 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
     val companionSpec = remember(statuses) { graph.engines.companionSpec() }
     val servers by graph.servers.list.collectAsStateWithLifecycle()
     val current by graph.settings.state.collectAsStateWithLifecycle()
+    val navigator = LocalAppNavigator.current
     SettingsScreen(
         settings = graph.settings,
         connection = graph.connection,
@@ -256,9 +300,13 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
         onChangeServer = onChangeServer,
         modelName = { id -> graph.models.spec(id)?.name },
         onOpenModels = onOpenModels,
-        onOpenVoice = LocalAppNavigator.current.openVoicePicker,
+        onOpenVoice = navigator.openVoicePicker,
         phoneTools = graph.platform.phoneTools,
         activeServerName = servers.active?.name,
         voiceName = effectiveVoiceName(graph.models.catalog, statuses, current.ttsModelId),
+        onReplayOnboarding = {
+            graph.onboarding.replay()
+            navigator.replayOnboarding()
+        },
     )
 }

@@ -139,6 +139,8 @@ fun SettingsScreen(
     phoneTools: PhoneTools? = null,
     activeServerName: String? = null,
     voiceName: String = PHONE_VOICE_NAME,
+    /** Settings → About → "Replay onboarding". Null hides the About section. */
+    onReplayOnboarding: (() -> Unit)? = null,
 ) {
     val current by settings.state.collectAsStateWithLifecycle()
     val conn by connection.state.collectAsStateWithLifecycle()
@@ -251,6 +253,17 @@ fun SettingsScreen(
                 )
             }
             if (phoneTools != null) PhoneToolsSection(phoneTools)
+            if (onReplayOnboarding != null) {
+                SectionLabel("About")
+                Group {
+                    NavRow(
+                        title = "Replay onboarding",
+                        value = "Show the first-run setup again",
+                        tag = "row-replay-onboarding",
+                        onTap = onReplayOnboarding,
+                    )
+                }
+            }
         }
     }
 

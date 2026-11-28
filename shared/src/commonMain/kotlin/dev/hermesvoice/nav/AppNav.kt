@@ -25,6 +25,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import androidx.savedstate.serialization.SavedStateConfiguration
+import dev.hermesvoice.onboarding.OnboardingStep
 import dev.hermesvoice.ui.components.AppBottomNav
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
@@ -59,7 +60,24 @@ data object VoicePickerKey : NavKey
  * added, prefilled with [url] and [name] when it was found on the network.
  */
 @Serializable
-data class ServerEditKey(val serverId: String? = null, val url: String? = null, val name: String? = null) : NavKey
+data class ServerEditKey(
+    val serverId: String? = null,
+    val url: String? = null,
+    val name: String? = null,
+    /** Opened from the onboarding server step: saving goes on to the voice step. */
+    val onboarding: Boolean = false,
+) : NavKey
+
+/**
+ * One step of the first-run flow, full screen with no bottom bar. Each step is its own entry,
+ * so system back goes to the step before.
+ */
+@Serializable
+data class OnboardingKey(val step: OnboardingStep) : NavKey
+
+/** The Connect screen opened from onboarding; connecting goes on to [then]. */
+@Serializable
+data class OnboardingConnectKey(val then: OnboardingStep) : NavKey
 
 /** The steps of "Find the right model". */
 enum class FinderStep { device, use, voice, results, compare }
@@ -69,7 +87,12 @@ enum class FinderStep { device, use, voice, results, compare }
  * the model compared with the best match on the [FinderStep.compare] step.
  */
 @Serializable
-data class FinderKey(val step: FinderStep, val compareId: String? = null) : NavKey
+data class FinderKey(
+    val step: FinderStep,
+    val compareId: String? = null,
+    /** Opened from onboarding ("Help me choose instead"): leaving it returns there. */
+    val fromOnboarding: Boolean = false,
+) : NavKey
 
 /** What a "Find the right model" step can ask the navigation to do. */
 class FinderNavigator(
@@ -98,6 +121,8 @@ private val navConfig = SavedStateConfiguration {
             subclass(ServersKey::class)
             subclass(ServerEditKey::class)
             subclass(VoicePickerKey::class)
+            subclass(OnboardingKey::class)
+            subclass(OnboardingConnectKey::class)
         }
     }
 }
@@ -124,10 +149,26 @@ class AppNavigator(
     /** Opens "How Hermes sounds" on top of the current screen; back returns to it. */
     val openVoicePicker: () -> Unit = {},
     val openSettings: () -> Unit = {},
+    /** Shows onboarding [step], with the steps before it below for back. */
+    val onboardingStep: (step: OnboardingStep) -> Unit = {},
+    /** Connect from onboarding; connecting shows step `then`. */
+    val onboardingConnect: (then: OnboardingStep) -> Unit = {},
+    /** "Help me choose instead": the model finder, returning to onboarding. */
+    val onboardingFinder: () -> Unit = {},
+    /** The add-a-server form from onboarding, prefilled with a server found on the Wi‑Fi. */
+    val onboardingServerEditor: (url: String, name: String) -> Unit = { _, _ -> },
+    /** Leaves onboarding for the main shell (Voice). */
+    val finishOnboarding: () -> Unit = {},
+    /** Settings → Replay onboarding: back to Welcome. */
+    val replayOnboarding: () -> Unit = {},
 )
 
 /** The navigator of the enclosing [AppNav]. Outside one, every action does nothing. */
 val LocalAppNavigator = staticCompositionLocalOf { AppNavigator({}, {}, {}, {}) }
+
+/** The back stack that shows onboarding [step]: every step up to it, so back walks through them. */
+fun onboardingStack(step: OnboardingStep): List<NavKey> =
+    OnboardingStep.entries.take(step.ordinal + 1).map { OnboardingKey(it) }
 
 /**
  * The app's navigation. Connect has no bottom bar; Voice, Chat, Models and Settings share one
@@ -162,8 +203,13 @@ fun AppNav(
     servers: @Composable (navigator: ServersNavigator) -> Unit = {},
     serverEditor: @Composable (key: ServerEditKey, done: () -> Unit) -> Unit = { _, _ -> },
     voicePicker: @Composable (back: () -> Unit, openSettings: () -> Unit) -> Unit = { _, _ -> },
+    /** First launch: onboarding opens on this step (the steps before it are below it). */
+    startOnboarding: OnboardingStep? = null,
+    onboarding: @Composable (key: OnboardingKey) -> Unit = {},
 ) {
-    val backStack = rememberNavBackStack(navConfig, if (startConnected) VoiceKey else ConnectKey)
+    val start: List<NavKey> = startOnboarding?.let(::onboardingStack)
+        ?: listOf(if (startConnected) VoiceKey else ConnectKey)
+    val backStack = rememberNavBackStack(navConfig, *start.toTypedArray())
     val tabState = rememberSaveableStateHolder()
 
     fun goHome(vararg above: NavKey) {
@@ -224,14 +270,29 @@ fun AppNav(
         }
     }
 
-    fun leaveFinder() {
-        while (backStack.lastOrNull() is FinderKey) backStack.removeLastOrNull()
-        if (backStack.lastOrNull() != ModelsKey) selectTab(ModelsKey)
+    /** Shows onboarding [step], with every step before it below it for back. */
+    fun showOnboarding(step: OnboardingStep) {
+        backStack.clear()
+        backStack.addAll(onboardingStack(step))
     }
+
+    fun leaveFinder() {
+        val fromOnboarding = (backStack.lastOrNull() as? FinderKey)?.fromOnboarding == true
+        while (backStack.lastOrNull() is FinderKey) backStack.removeLastOrNull()
+        if (fromOnboarding) {
+            // Back on the voice step; the choice made in the finder is already applied.
+            showOnboarding(OnboardingStep.ready)
+        } else if (backStack.lastOrNull() != ModelsKey) {
+            selectTab(ModelsKey)
+        }
+    }
+
+    /** Whether the finder on top was opened from onboarding (its steps keep the flag). */
+    fun finderFromOnboarding() = (backStack.lastOrNull() as? FinderKey)?.fromOnboarding == true
 
     val finderNavigator = remember(backStack) {
         FinderNavigator(
-            go = { step, id -> backStack.add(FinderKey(step, id)) },
+            go = { step, id -> backStack.add(FinderKey(step, id, finderFromOnboarding())) },
             back = { if (backStack.size > 1) backStack.removeLastOrNull() },
             done = { leaveFinder() },
             backTo = { step ->
@@ -239,7 +300,7 @@ fun AppNav(
                 if (at >= 0) {
                     while (backStack.lastIndex > at) backStack.removeLastOrNull()
                 } else {
-                    backStack.add(FinderKey(step))
+                    backStack.add(FinderKey(step, fromOnboarding = finderFromOnboarding()))
                 }
             },
         )
@@ -277,6 +338,17 @@ fun AppNav(
             openServers = ::openServers,
             openVoicePicker = ::openVoicePicker,
             openSettings = { selectTab(SettingsKey) },
+            onboardingStep = ::showOnboarding,
+            onboardingConnect = { then -> backStack.add(OnboardingConnectKey(then)) },
+            onboardingFinder = { backStack.add(FinderKey(FinderStep.device, fromOnboarding = true)) },
+            onboardingServerEditor = { url, name ->
+                backStack.add(ServerEditKey(url = url, name = name, onboarding = true))
+            },
+            finishOnboarding = { goHome() },
+            replayOnboarding = {
+                backStack.clear()
+                backStack.add(OnboardingKey(OnboardingStep.welcome))
+            },
         )
     }
 
@@ -290,6 +362,11 @@ fun AppNav(
         predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
         entryProvider = entryProvider {
             entry<ConnectKey> { connect({ goHome() }, { goHome(ModelsKey) }) }
+            entry<OnboardingKey> { key -> FullScreen { onboarding(key) } }
+            entry<OnboardingConnectKey> { key ->
+                // Connecting, or "Choose models", goes on with onboarding.
+                connect({ showOnboarding(key.then) }, { showOnboarding(key.then) })
+            }
             entry<VoiceKey> { Tab(VoiceKey, voice) }
             entry<ChatKey> { Tab(ChatKey, chat) }
             entry<ModelsKey> { Tab(ModelsKey, models) }
