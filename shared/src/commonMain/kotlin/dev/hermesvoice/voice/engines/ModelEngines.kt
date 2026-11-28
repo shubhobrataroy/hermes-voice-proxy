@@ -147,7 +147,12 @@ class NeuralTextToSpeech(
         }
     }
 
-    override suspend fun speak(text: String, locale: String?) {
+    override suspend fun speak(text: String, locale: String?) = speakAudio(text, null)
+
+    override suspend fun speakPreview(text: String, onPlaybackStarted: () -> Unit) =
+        speakAudio(text, onPlaybackStarted)
+
+    private suspend fun speakAudio(text: String, onPlaybackStarted: (() -> Unit)?) {
         if (text.isBlank()) return
         val mine = generation
         // Judged now: the time spent making this sentence is not a silence the
@@ -168,6 +173,7 @@ class NeuralTextToSpeech(
         if (mine != generation) return
         playing = true
         try {
+            onPlaybackStarted?.invoke()
             player.play(audio.samples, audio.sampleRate)
         } catch (e: CancellationException) {
             throw e
