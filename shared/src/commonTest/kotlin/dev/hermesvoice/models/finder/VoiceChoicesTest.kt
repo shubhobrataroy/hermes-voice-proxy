@@ -18,8 +18,8 @@ private fun choices(
 
 class VoiceChoicesTest {
     @Test
-    fun quickPicksPiperAndNaturalPicksKokoro() {
-        assertEquals(ModelIds.piperLessac, choices().single().chosen.id)
+    fun quickAndNaturalBothPickKokoroWithinTheDefaultSpace() {
+        assertEquals(ModelIds.kokoro, choices().single().chosen.id)
         val natural = choices(FinderAnswers(voicePriority = VoicePriority.natural)).single()
         assertEquals(ModelIds.kokoro, natural.chosen.id)
         assertTrue(natural.bestForPriority)
@@ -28,7 +28,7 @@ class VoiceChoicesTest {
     @Test
     fun smallPicksTheSmallestDownload() {
         val small = choices(FinderAnswers(voicePriority = VoicePriority.small)).single()
-        assertEquals(ModelIds.piperLessac, small.chosen.id)
+        assertEquals(ModelIds.kokoro, small.chosen.id)
     }
 
     @Test
@@ -38,18 +38,21 @@ class VoiceChoicesTest {
         assertTrue(lfm3.overBudget)
         assertTrue("model" in lfm3.caption, lfm3.caption)
         val roomy = choices(FinderAnswers(space = SpaceLimit.noLimit)).single()
-        assertFalse(roomy.others.single { it.id == ModelIds.lfm3OmniVoice }.overBudget)
+        // With room for it, LFM3's voice ranks above Kokoro for a quick start.
+        assertEquals(ModelIds.lfm3OmniVoice, roomy.chosen.id)
+        assertFalse(roomy.chosen.overBudget)
     }
 
     @Test
     fun aHandPickWinsUnlessItIsOverBudget() {
-        val picked = choices(FinderAnswers(voicePicks = mapOf("en" to ModelIds.kokoro))).single()
-        assertEquals(ModelIds.kokoro, picked.chosen.id)
+        val phone = voicePickKey(choices().single().others.last())
+        val picked = choices(FinderAnswers(voicePicks = mapOf("en" to phone))).single()
+        assertNull(picked.chosen.id)
         assertFalse(picked.bestForPriority)
         val tooBig = choices(
             FinderAnswers(space = SpaceLimit.under500mb, voicePicks = mapOf("en" to ModelIds.lfm3OmniVoice)),
         ).single()
-        assertEquals(ModelIds.piperLessac, tooBig.chosen.id)
+        assertEquals(ModelIds.kokoro, tooBig.chosen.id)
     }
 
     @Test
@@ -99,8 +102,8 @@ class VoiceChoicesTest {
         val lfm3 = candidates(defaultModelCatalog).single { it.voice?.id == ModelIds.lfm3OmniVoice }
         val own = FinderAnswers()
         assertEquals(ModelIds.lfm3OmniVoice, voiceIdToUse(own, voicePlans(own, lfm3, choices(own))))
-        val piper = FinderAnswers(voicePicks = mapOf("en" to ModelIds.piperLessac))
-        assertEquals(ModelIds.piperLessac, voiceIdToUse(piper, voicePlans(piper, lfm3, choices(piper))))
+        val piper = FinderAnswers(voicePicks = mapOf("en" to ModelIds.kokoro))
+        assertEquals(ModelIds.kokoro, voiceIdToUse(piper, voicePlans(piper, lfm3, choices(piper))))
     }
 
     @Test
@@ -115,6 +118,6 @@ class VoiceChoicesTest {
     @Test
     fun aLanguageWithOnlyThePhoneVoiceDoesNotDecide() {
         val answers = FinderAnswers(languages = listOf("bn", "en"))
-        assertEquals(ModelIds.piperLessac, voiceIdToUse(answers, voicePlans(answers, null, choices(answers))))
+        assertEquals(ModelIds.kokoro, voiceIdToUse(answers, voicePlans(answers, null, choices(answers))))
     }
 }

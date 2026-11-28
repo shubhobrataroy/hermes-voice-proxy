@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -72,6 +73,7 @@ import dev.hermesvoice.ui.theme.AppText
 import dev.hermesvoice.voice.PHONE_VOICE_NAME
 import dev.hermesvoice.voice.VoicePick
 import dev.hermesvoice.voice.VoicePreview
+import dev.hermesvoice.voice.VoicePreviewPhase
 import dev.hermesvoice.voice.effectiveVoiceId
 import dev.hermesvoice.voice.effectiveVoiceName
 import kotlinx.coroutines.launch
@@ -139,12 +141,12 @@ fun VoicePickerScreen(
 
     fun previewOf(id: String?): VoicePreviewControl {
         val pick = VoicePick(id)
-        val playing = previewState.playing == pick
+        val phase = previewState.phase.takeIf { previewState.pick == pick }
         return VoicePreviewControl(
-            playing = playing,
-            enabled = playing || !previewBlocked,
+            phase = phase,
+            enabled = phase != null || !previewBlocked,
             error = previewState.error.takeIf { previewState.failed == pick },
-            onTap = { if (playing) preview.stop() else preview.play(pick) },
+            onTap = { if (phase != null) preview.stop() else preview.play(pick) },
         )
     }
 
@@ -223,7 +225,7 @@ fun VoicePickerScreen(
 
 /** The preview button and status of one voice card. */
 private class VoicePreviewControl(
-    val playing: Boolean,
+    val phase: VoicePreviewPhase?,
     val enabled: Boolean,
     val error: String?,
     val onTap: () -> Unit,
@@ -247,7 +249,6 @@ private fun busyLabel(pending: List<ModelStatus?>): String? {
 
 /** Short descriptions of the catalogue's voices, in the words of the design. */
 private fun blurb(spec: ModelSpec): String = when (spec.id) {
-    ModelIds.piperLessac -> "Natural, and quick to answer."
     ModelIds.kokoro -> "The most natural. Slower to start each sentence."
     ModelIds.lfm3OmniVoice -> "Starts speaking mid-sentence."
     else -> spec.summary
@@ -343,7 +344,7 @@ private fun VoiceCard(
                 else -> GetAction(spec.name, onGet, tag = "voice-get-${spec.id}")
             }
         }
-        if (selected && spec.id == ModelIds.piperLessac) {
+        if (selected && spec.id == ModelIds.kokoro) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Pill("Recommended", color = AppColors.onAccentSoft, background = AppColors.accentSoft)
                 Spacer(Modifier.width(8.dp))
@@ -441,27 +442,33 @@ private fun VoiceSurface(
     ) { content() }
 }
 
-/** Play, or stop while this voice is playing. [key] ends the test tag. */
+/** Play, or stop while this voice is preparing or playing. [key] ends the test tag. */
 @Composable
 private fun PreviewButton(name: String, key: String, preview: VoicePreviewControl) {
-    val playing = preview.playing
+    val active = preview.phase != null
     CircleIconButton(
-        icon = if (playing) AppIcons.stop(AppIconStroke.bold) else AppIcons.play(AppIconStroke.bold),
-        semanticLabel = if (playing) "Stop preview of $name" else "Preview $name",
+        icon = if (active) AppIcons.stop(AppIconStroke.bold) else AppIcons.play(AppIconStroke.bold),
+        semanticLabel = if (active) "Stop preview of $name" else "Preview $name",
         onPressed = preview.onTap.takeIf { preview.enabled },
-        iconColor = if (playing) AppColors.onPrimary else AppColors.text,
-        background = if (playing) AppColors.primary else AppColors.surface,
+        iconColor = if (active) AppColors.onPrimary else AppColors.text,
+        background = if (active) AppColors.primary else AppColors.surface,
         modifier = Modifier
             .alpha(if (preview.enabled) 1f else AppAlpha.disabled)
-            .then(if (playing) Modifier else Modifier.border(AppSizes.borderWidth, AppColors.line, CircleShape))
+            .then(if (active) Modifier else Modifier.border(AppSizes.borderWidth, AppColors.line, CircleShape))
             .testTag("voice-preview-$key"),
     )
 }
 
-/** Under a card's description: that it is playing, or why its last preview failed. */
+/** Under a card's description: the preview stage, or why the last preview failed. */
 @Composable
 private fun PreviewStatus(key: String, preview: VoicePreviewControl) {
-    if (preview.playing) PlayingStatus()
+    val label = when (preview.phase) {
+        VoicePreviewPhase.loading -> if (key == PHONE_KEY) "Starting phone voice…" else "Loading voice model…"
+        VoicePreviewPhase.preparing -> "Preparing preview audio…"
+        VoicePreviewPhase.playing -> "Playing “Hello. This is how I will sound…”"
+        null -> null
+    }
+    if (label != null) PreviewStatusLine(label, playing = preview.phase == VoicePreviewPhase.playing)
     preview.error?.let {
         Text(
             it,
@@ -493,7 +500,7 @@ private fun InUsePill() {
 }
 
 @Composable
-private fun PlayingStatus() {
+private fun PreviewStatusLine(label: String, playing: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -502,18 +509,22 @@ private fun PlayingStatus() {
             .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier.height(16.dp).clearAndSetSemantics {},
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            for (h in PLAYING_BARS) {
-                Box(Modifier.width(BAR_WIDTH).height(h.dp).background(AppColors.text, RoundedCornerShape(2.dp)))
+        if (playing) {
+            Row(
+                Modifier.height(16.dp).clearAndSetSemantics {},
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                for (h in PLAYING_BARS) {
+                    Box(Modifier.width(BAR_WIDTH).height(h.dp).background(AppColors.text, RoundedCornerShape(2.dp)))
+                }
             }
+        } else {
+            CircularProgressIndicator(Modifier.size(16.dp), color = AppColors.device, strokeWidth = 2.dp)
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            "Playing “Hello. This is how I will sound…”",
+            label,
             style = AppText.caption.copy(color = AppColors.text, fontWeight = FontWeight.Medium),
         )
     }

@@ -21,12 +21,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -57,6 +59,9 @@ class VoiceSessionController(
     private val timeSource: TimeSource = TimeSource.Monotonic,
     /** Device family told to Hermes in the gateway context. */
     private val platformName: String = "unknown",
+    private val canStartTurn: () -> Boolean = { true },
+    private val profileVoice: () -> String? = { null },
+    private val profileVoiceChanges: Flow<String?> = flowOf(null),
 ) {
     /** What decides that a different session is needed. */
     private data class Selection(
@@ -105,7 +110,7 @@ class VoiceSessionController(
     init {
         built = build(selection())
         watcher = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            combine(settings.state, manager.statuses) { _, _ -> selection() }.collect { next ->
+            combine(settings.state, manager.statuses, profileVoiceChanges) { _, _, _ -> selection() }.collect { next ->
                 if (!disposed && next != built.selection) rebuild(next)
             }
         }
@@ -138,17 +143,39 @@ class VoiceSessionController(
         }
     }
 
+    private var pendingCommands = 0
+    val isBusy: Boolean get() = pendingCommands > 0 || built.session.state.value.active
+
+    /** Called on the main thread after the switch coordinator has reserved an idle session. */
+    fun onProfileSwitch() {
+        check(!isBusy)
+        built.session.resetForProfile()
+        _state.value = built.session.state.value
+    }
+
+    private suspend fun withTurn(block: suspend () -> Unit) {
+        if (!canStartTurn() || disposed) return
+        val next = selection()
+        if (!isBusy && next != built.selection) rebuild(next)
+        pendingCommands++
+        try {
+            block()
+        } finally {
+            pendingCommands--
+        }
+    }
+
     /** The big talk button. */
-    suspend fun talkPressed() {
+    suspend fun talkPressed() = withTurn {
         if (!voiceAvailable && !_state.value.active) {
             log("start_blocked route=${currentRoute()}")
             _state.value = _state.value.copy(error = routeUnavailableMessage())
-            return
+            return@withTurn
         }
         if (!_state.value.active && !requestMicPermission()) {
             log("start_blocked microphone_permission=denied")
             _state.value = _state.value.copy(error = MIC_PERMISSION_MESSAGE)
-            return
+            return@withTurn
         }
         built.session.talkPressed()
     }
@@ -159,7 +186,7 @@ class VoiceSessionController(
     suspend fun end() = built.session.end()
 
     /** Speak a reply again (Chat screen's "Play again"). */
-    suspend fun speakOnce(text: String, messageId: String? = null) = built.session.speakOnce(text, messageId)
+    suspend fun speakOnce(text: String, messageId: String? = null) = withTurn { built.session.speakOnce(text, messageId) }
 
     /** Stops everything and releases the engines. */
     fun dispose() {
@@ -255,14 +282,15 @@ class VoiceSessionController(
 
     private fun selection(): Selection {
         val s = settings.state.value
-        val ttsSpec = s.ttsModelId?.let { manager.spec(it) }
+        val ttsId = (profileVoice() ?: s.ttsModelId)?.ifEmpty { null }
+        val ttsSpec = ttsId?.let { manager.spec(it) }
         val lfm3: Lfm3Paths? =
             if (ttsSpec?.runtime == ModelRuntime.litertLfm3Voice) engines.lfm3VoicePaths() else null
         return Selection(
             sttId = s.sttModelId,
             sttInstalledAt = s.sttModelId?.let { manager.installedPath(it) },
-            ttsId = s.ttsModelId,
-            ttsInstalledAt = s.ttsModelId?.let { manager.installedPath(it) },
+            ttsId = ttsId,
+            ttsInstalledAt = ttsId?.let { manager.installedPath(it) },
             lfm3Paths = lfm3?.let { Triple(it.bundle, it.workDir, it.voiceDir) },
         )
     }

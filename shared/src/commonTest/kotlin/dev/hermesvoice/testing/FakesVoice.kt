@@ -156,6 +156,12 @@ open class FakeTts : TextToSpeech {
 
     val isSpeaking: Boolean get() = inFlight != null
 
+    override suspend fun speakPreview(text: String, onPlaybackStarted: () -> Unit) {
+        failWith?.let { throw it }
+        onPlaybackStarted()
+        speak(text, null)
+    }
+
     override suspend fun speak(text: String, locale: String?) {
         failWith?.let { throw it }
         spoken.add(text)

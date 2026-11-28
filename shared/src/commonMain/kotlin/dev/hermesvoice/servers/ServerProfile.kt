@@ -2,6 +2,7 @@ package dev.hermesvoice.servers
 
 import dev.hermesvoice.hermes.HermesCapabilities
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 /** What a server could do the last time it was checked. */
 @Serializable
@@ -22,6 +23,30 @@ data class ServerCapabilities(
     }
 }
 
+/** A profile route on a saved server. The empty route is its root. */
+@Serializable
+data class HermesProfile(
+    val route: String = "",
+    val label: String = "Default",
+    val hasApiKey: Boolean = false,
+    val lastSeen: Long? = null,
+    val capabilities: ServerCapabilities? = null,
+    val description: String? = null,
+    val model: String? = null,
+    val skillCount: Int? = null,
+    val lastUsed: Long? = null,
+    val dashboardLabel: String? = null,
+    /** Null uses the app default; an empty id explicitly uses the built-in voice. */
+    val voiceModelId: String? = null,
+    // Read only on the detail screen. Keep SOUL.md excerpts and skill names out of preferences.
+    @Transient val personaSummary: String? = null,
+    @Transient val skills: List<String>? = null,
+) {
+    val id: String get() = route.ifEmpty { "default" }
+
+    fun resolvedVoiceModelId(defaultId: String?): String? = (voiceModelId ?: defaultId)?.ifEmpty { null }
+}
+
 /**
  * One saved Hermes server. The API key is never part of this: it lives in
  * [ServerKeyStore] (secure storage); [hasApiKey] only says whether one is kept.
@@ -36,7 +61,12 @@ data class ServerProfile(
     /** When it last passed a check, in epoch milliseconds; null when never. */
     val lastSeen: Long? = null,
     val capabilities: ServerCapabilities? = null,
-)
+    val profiles: List<HermesProfile> = listOf(HermesProfile()),
+    val lastProfileRoute: String = "",
+    val dashboardUrl: String = "",
+) {
+    fun profile(route: String): HermesProfile? = profiles.firstOrNull { it.route == route }
+}
 
 /** The saved servers, in the order the user sees them, and which one is in use. */
 @Serializable
@@ -45,7 +75,9 @@ data class ServerList(
     val activeId: String? = null,
     /** Move to the next online server when the one in use drops. */
     val autoSwitch: Boolean = false,
+    val confirmVoiceProfileSwitch: Boolean = true,
 ) {
+    val activeRoute: String get() = active?.lastProfileRoute ?: ""
     val active: ServerProfile? get() = servers.firstOrNull { it.id == activeId }
 
     fun byId(id: String): ServerProfile? = servers.firstOrNull { it.id == id }

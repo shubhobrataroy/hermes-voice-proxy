@@ -1,0 +1,102 @@
+Hermes Voice Proxy Source-Available Licence, version 1.0
+
+Copyright (c) 2026 Shubhobrata Roy and Rahatul Aseaikin Shovo (the "Owners").
+
+This licence covers the source code, documentation, designs and other files
+in this repository (the "Software"), except the third-party components listed
+in section 7. The Software is source-available. It is not open source: the
+conditions below restrict commercial use.
+
+1. Definitions
+
+   "You" means any person or organisation other than the Owners.
+
+   "Modified Version" means any work that contains or is derived from the
+   Software or any part of it, including a fork.
+
+   "Commercial Use" means selling, renting, leasing or licensing the Software
+   or a Modified Version for a fee, or offering a product or service for which
+   anyone pays and whose value comes mainly from the Software or a Modified
+   Version. This includes paid apps, subscriptions, in-app purchases, paid
+   hosting and paid support bundles.
+
+   "Publish" means to make the complete source code of the exact version you
+   are using commercially available to the public, free of charge, under this
+   licence, in a public source repository, together with everything needed to
+   build it apart from the components in section 7.
+
+2. What you may do
+
+   Subject to the conditions in this licence, the Owners grant you a
+   worldwide, royalty-free, non-exclusive licence to:
+
+   a. use, copy and run the Software;
+   b. fork it and create Modified Versions;
+   c. distribute the Software and Modified Versions for purposes that are not
+      Commercial Use.
+
+3. Commercial Use
+
+   You may make Commercial Use of the Software or a Modified Version only if
+   you Publish it, including all of your changes, no later than the day the
+   Commercial Use starts, and keep it Published for as long as the Commercial
+   Use continues. Each later version you use commercially must be Published
+   the same way.
+
+   Without Publishing, you may not make Commercial Use of the Software or a
+   Modified Version. If you want to do so, ask the Owners for a separate
+   written licence.
+
+4. Conditions on every copy
+
+   Whenever you distribute the Software or a Modified Version, you must:
+
+   a. keep this licence file and the copyright notice above;
+   b. license your Modified Version under this licence and no other terms;
+   c. state clearly that you changed the Software, if you did;
+   d. not suggest that the Owners endorse your version. This licence gives
+      you no right to use the name "Hermes Voice Proxy", or the Owners' names
+      or logos, except to say where your version came from.
+
+5. The Owners
+
+   The conditions in sections 3 and 4 do not apply to the Owners. The Owners
+   may use, modify, distribute, sublicense and sell the Software and their own
+   versions of it, commercially or otherwise, under any terms they choose,
+   including as closed source, and have no obligation to Publish anything.
+   The rights between the two Owners are set by their separate agreement.
+
+6. Contributions
+
+   If you submit a change to the Owners for inclusion in the Software, for
+   example as a pull request to their repository, you grant the Owners a
+   perpetual, worldwide, irrevocable, royalty-free licence to use, modify,
+   distribute, sublicense and sell that change under any terms, including as
+   closed source, and you confirm that you have the right to grant this.
+
+7. Third-party components
+
+   These keep their own terms and are not covered by this licence:
+
+   - androidApp/libs/sbr-transcriber-litert-lm-release.aar is a closed-source
+     library owned by Shubhobrata Roy, all rights reserved. It may only be
+     used in builds of this app; see androidApp/libs/README.md.
+   - Libraries fetched by Gradle are used under their own licences.
+   - Models the app downloads at runtime are not part of the Software and
+     come with their own terms; see "Model and library licences" in
+     README.md.
+
+8. Termination
+
+   Your rights under this licence end automatically if you break any of its
+   conditions. They are restored if you fix the breach within 30 days of
+   learning of it. Otherwise you must stop using and distributing the
+   Software and all Modified Versions.
+
+9. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   OWNERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.

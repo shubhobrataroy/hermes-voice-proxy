@@ -141,9 +141,9 @@ class SettingsScreenTest {
 
     @Test
     fun serverAndModelRowsNavigate() = runComposeUiTest {
-        val rig = pump(initial = AppSettings(sttModelId = "gemma-4-e2b"), voiceName = "Piper · Lessac")
+        val rig = pump(initial = AppSettings(sttModelId = "gemma-4-e2b"), voiceName = "Kokoro")
         // The voice has its own row; "Voice models" names the recogniser.
-        onAllNodesWithText("Piper · Lessac").assertCountEquals(1)
+        onAllNodesWithText("Kokoro").assertCountEquals(1)
         onAllNodesWithText("Gemma 4 E2B").assertCountEquals(1)
         onAllNodesWithText("Who does the talking").assertCountEquals(1)
         onAllNodesWithText("Voice models").assertCountEquals(1)

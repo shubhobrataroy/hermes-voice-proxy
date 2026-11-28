@@ -29,6 +29,9 @@ class AndroidLfm3Backend(private val bridge: Lfm3Bridge) : Lfm3Backend {
 
     override suspend fun speak(text: String): Map<String, Any?> = lfm3RecordToMap(bridge.speak(text).json)
 
+    override suspend fun speak(text: String, onPlaybackStarted: (() -> Unit)?): Map<String, Any?> =
+        lfm3RecordToMap(bridge.speak(text, onPlaybackStarted = onPlaybackStarted).json)
+
     override fun prefetch(text: String) = bridge.prefetch(text)
 
     override suspend fun stop() = bridge.stop()
