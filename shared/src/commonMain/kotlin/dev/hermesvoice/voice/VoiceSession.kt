@@ -65,6 +65,14 @@ class VoiceSession(
     private var scriptJob: Job? = null
     private val speakQueue = ArrayDeque<String>()
     private var speakLoopRunning = false
+
+    /**
+     * True while [speakLoop] is speaking a sentence of the reply. Sentences
+     * queued meanwhile are prefetched at once (as many as the voice works
+     * ahead on), so a voice that synthesizes before it plays (Kokoro, Piper)
+     * makes them while this one is heard.
+     */
+    private var sentencePlaying = false
     private var replyDone = false
     private var silentRetries = 0
 
@@ -460,8 +468,20 @@ class VoiceSession(
 
     private fun enqueue(sentences: List<String>, mine: Int) {
         if (sentences.isEmpty()) return
+        val before = speakQueue.size
         speakQueue.addAll(sentences)
-        if (!speakLoopRunning) launchNow { speakLoop(mine) }
+        if (!speakLoopRunning) {
+            launchNow { speakLoop(mine) }
+            return
+        }
+        // The loop is already speaking: start preparing the new sentences the
+        // voice can work ahead on, instead of waiting for the current one to end.
+        val voice = tts
+        if (sentencePlaying && voice is PrefetchingTextToSpeech) {
+            for (i in before until minOf(speakQueue.size, voice.lookAhead)) {
+                voice.prefetch(speakQueue[i])
+            }
+        }
     }
 
     private suspend fun speakLoop(mine: Int) {
@@ -482,10 +502,15 @@ class VoiceSession(
                     runCatching { speak(sentence, kind = "reply", locale = locale) }
                 }
                 val voice = tts
-                if (voice is PrefetchingTextToSpeech && speakQueue.isNotEmpty()) {
-                    voice.prefetch(speakQueue.first())
+                if (voice is PrefetchingTextToSpeech) {
+                    for (next in speakQueue.take(voice.lookAhead)) voice.prefetch(next)
                 }
-                speaking.await().getOrThrow()
+                sentencePlaying = true
+                try {
+                    speaking.await().getOrThrow()
+                } finally {
+                    sentencePlaying = false
+                }
             }
         } catch (e: CancellationException) {
             throw e
