@@ -12,6 +12,7 @@ import dev.hermesvoice.hermes.ChatToolProgress
 import dev.hermesvoice.hermes.ChatTurnMessage
 import dev.hermesvoice.hermes.HermesApi
 import dev.hermesvoice.hermes.HermesException
+import dev.hermesvoice.hermes.HermesProtocolError
 import dev.hermesvoice.hermes.HermesHttpError
 import dev.hermesvoice.hermes.HermesTimeout
 import dev.hermesvoice.hermes.HermesUnauthorized
@@ -275,7 +276,15 @@ class ConversationController(
             is ChatReasoningDelta -> _activity.tryEmit(AgentReasoning(event.text))
             is ChatStatus -> _activity.tryEmit(AgentStatusNote(event.text))
             ChatKeepAlive -> Unit
-            is ChatStreamDone -> complete(thisTurn)
+            is ChatStreamDone -> when (event.finishReason?.lowercase()) {
+                "cancelled" -> {
+                    updateAssistant { it.copy(status = MessageStatus.cancelled) }
+                    endTurn()?.close()
+                    persist()
+                }
+                "error" -> fail(thisTurn, "Hermes could not complete the reply.", HermesProtocolError("Hermes could not complete the reply."))
+                else -> complete(thisTurn)
+            }
         }
     }
 

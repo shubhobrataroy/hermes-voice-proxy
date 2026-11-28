@@ -39,8 +39,11 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     override val settings: Settings = run {
         val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
         // Someone updating from the Flutter build keeps their settings and chat history.
-        migrateFlutterPreferences(app, prefs)
         SharedPreferencesSettings(prefs)
+    }
+
+    override suspend fun prepare() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        migrateFlutterPreferences(app, app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE))
     }
 
     override val apiKeyStore: ApiKeyStore = KeystoreApiKeyStore(app)

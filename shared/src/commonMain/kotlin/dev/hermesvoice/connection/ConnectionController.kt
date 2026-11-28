@@ -1,5 +1,7 @@
 package dev.hermesvoice.connection
 
+import kotlinx.coroutines.CancellationException
+
 import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesCapabilities
 import dev.hermesvoice.hermes.HermesEndpoint
@@ -135,14 +137,25 @@ class ConnectionController(
 
         val caps = result.capabilities
         if (caps != null) {
+            log("connection check succeeded")
+            try {
+                if (!base.substringAfter("://").contains("/p/")) apiKeys.write(key.ifEmpty { null })
+                settings.update { it.copy(serverUrl = base) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _state.value = if (preserveStateOnFailure) previous else ServerConnectionState(
+                    status = ConnectionStatus.failed,
+                    serverUrl = _activeEndpoint.value?.baseUrl,
+                    error = "Could not save the connection. Please try again.",
+                )
+                return false
+            }
+            if (stale()) return false
             if (!beforeActivate()) {
                 if (!stale() && preserveStateOnFailure) _state.value = previous
                 return false
             }
-            if (stale()) return false
-            log("connection check succeeded")
-            settings.update { it.copy(serverUrl = base) }
-            if (!base.substringAfter("://").contains("/p/")) apiKeys.write(key.ifEmpty { null })
             if (stale()) return false
             _activeEndpoint.value = HermesEndpoint(baseUrl = base, apiKey = key.ifEmpty { null })
             _activeCapabilities.value = caps
