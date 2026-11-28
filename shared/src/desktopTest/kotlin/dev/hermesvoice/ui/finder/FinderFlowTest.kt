@@ -1,5 +1,7 @@
 package dev.hermesvoice.ui.finder
 
+import androidx.compose.ui.test.onAllNodesWithTag
+import kotlin.test.assertTrue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -113,8 +115,8 @@ class FinderFlowTest {
         openFinder()
         onNodeWithText("Let's find the right model").assertExists()
         onNodeWithTag("finder-device-name").assertTextContains("OnePlus CPH2447")
-        onNodeWithTag("finder-memory").assertTextContains("16 GB", substring = true)
-        onNodeWithTag("finder-tier").assertTextContains("every size", substring = true)
+        assertHas("finder-memory", "16 GB")
+        assertHas("finder-tier", "every size")
     }
 
     @Test
@@ -137,18 +139,25 @@ class FinderFlowTest {
         tap("finder-next")
         tap("lang-bn")
         onNodeWithText("Moonshine Tiny", substring = true).assertExists()
+        tap("finder-next-voice")
+        // Quick is the default: Piper speaks English; nothing on the phone reads Bangla but its own voice.
+        onNodeWithText("How should Hermes sound?").assertExists()
+        assertHas("finder-voice-en", "Piper · Lessac")
+        assertHas("finder-voice-bn", "Only option")
         tap("finder-show-matches")
         onNodeWithText("Your best match").assertExists()
         onNodeWithText("Gemma 4 E2B").assertExists()
         onNodeWithText("Moonshine Tiny").assertExists()
         onAllNodesWithText("Not a fit · English only").assertCountEquals(2)
-        onNodeWithTag("finder-choose").assertTextContains("Download", substring = true)
+        assertHas("finder-choose", "Download")
         tap("finder-choose")
         // 2.6 GB is a big download: it is confirmed first.
         tap("finder-confirm-download")
-        waitUntil { flow.manager.downloads.isNotEmpty() }
-        assertEquals(listOf(ModelIds.gemmaE2b), flow.manager.downloads)
+        waitUntil { flow.manager.downloads.size == 2 }
+        // The recogniser and the English voice picked on step 3.
+        assertEquals(setOf(ModelIds.gemmaE2b, ModelIds.piperLessac), flow.manager.downloads.toSet())
         assertEquals(ModelIds.gemmaE2b, flow.settings.state.value.sttModelId)
+        assertEquals(ModelIds.piperLessac, flow.settings.state.value.ttsModelId)
         // The journey is over: the Models tab is back.
         onNodeWithText("models page").assertExists()
         onNodeWithTag("nav-models").assertIsSelected()
@@ -165,12 +174,18 @@ class FinderFlowTest {
 
     @Test
     fun anInstalledMatchIsUsedWithoutADownloadAndOfflineSetsTheRoute() = runComposeUiTest {
-        val flow = showFinder(statuses = mapOf(ModelIds.gemmaE2b to ModelStatus(phase = ModelPhase.installed)))
+        val flow = showFinder(
+            statuses = mapOf(
+                ModelIds.gemmaE2b to ModelStatus(phase = ModelPhase.installed),
+                ModelIds.piperLessac to ModelStatus(phase = ModelPhase.installed),
+            ),
+        )
         openFinder()
         onNodeWithContentDescription("Offline only").performScrollTo().performClick()
         waitForIdle()
         tap("finder-next")
         tap("lang-bn")
+        tap("finder-next-voice")
         tap("finder-show-matches")
         onNodeWithTag("finder-choose").assertTextContains("Use Gemma 4 E2B")
         tap("finder-choose")
@@ -192,6 +207,7 @@ class FinderFlowTest {
         onNodeWithText("No limit").performScrollTo().performClick()
         waitForIdle()
         tap("finder-next")
+        tap("finder-next-voice")
         tap("finder-show-matches")
         tap("other-${ModelIds.moonshineTiny}")
         onNodeWithText("Side by side").assertExists()
@@ -199,6 +215,39 @@ class FinderFlowTest {
         waitUntil { onNodeWithTag("compare-speed").let { runCatching { it.assertTextContains("Download first", substring = true) }.isSuccess } }
         tap("compare-use-other")
         waitUntil { flow.settings.state.value.sttModelId == ModelIds.moonshineTiny }
-        assertEquals(listOf(ModelIds.moonshineTiny), flow.manager.downloads)
+        waitUntil { flow.manager.downloads.size == 2 }
+        assertEquals(setOf(ModelIds.moonshineTiny, ModelIds.piperLessac), flow.manager.downloads.toSet())
     }
+
+    @Test
+    fun aVoicePickedByHandIsUsedAndTheResultsCanChangeIt() = runComposeUiTest {
+        val flow = showFinder(statuses = mapOf(ModelIds.gemmaE2b to ModelStatus(phase = ModelPhase.installed)))
+        openFinder()
+        tap("finder-next")
+        tap("finder-next-voice")
+        tap("voice-priority-natural")
+        // Natural puts Kokoro first for English, with Piper among the others.
+        assertTrue(onAllNodesWithTag("finder-pick-en-${ModelIds.kokoro}").fetchSemanticsNodes().isEmpty())
+        assertHas("finder-voice-en", "Kokoro")
+        tap("finder-pick-en-${ModelIds.piperLessac}")
+        assertHas("finder-voice-en", "Piper · Lessac")
+        tap("finder-show-matches")
+        tap("finder-change-voices")
+        onNodeWithText("How should Hermes sound?").assertExists()
+        tap("finder-show-matches")
+        tap("finder-choose")
+        waitUntil { flow.settings.state.value.ttsModelId == ModelIds.piperLessac }
+        assertTrue(ModelIds.piperLessac in flow.manager.downloads)
+    }
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.assertHas(tag: String, text: String) {
+    // The node's own text, or any child's: cards are not merged, rows that are buttons are.
+    val has = androidx.compose.ui.test.hasText(text, substring = true)
+    val found = onAllNodes(
+        androidx.compose.ui.test.hasTestTag(tag) and (has or androidx.compose.ui.test.hasAnyDescendant(has)),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes()
+    kotlin.test.assertTrue(found.isNotEmpty(), "'$tag' should contain '$text'")
 }

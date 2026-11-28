@@ -197,7 +197,7 @@ private fun RouteStepper(spec: RouteSpec, states: List<StepState>) {
             .clip(RoundedCornerShape(STEPPER_RADIUS))
             .semantics(mergeDescendants = true) {
                 contentDescription = "Voice route: " + columns.indices.joinToString(", ") { i ->
-                    "${columns[i].title} ${stateWord(states[i])}"
+                    "${columns[i].title}${stateWord(states[i])}"
                 } + ". " + spec.caption
             }
             .testTag("voice-route-stepper")

@@ -303,12 +303,13 @@ fun ModelsScreen(
         Spacer(Modifier.height(CARD_GAP))
         val voiceInUse = current.ttsModelId?.takeIf { !ttsBuiltIn }?.let { manager.spec(it) }
         VoiceInUseCard(name = voiceInUse?.name ?: "Phone voice", builtIn = voiceInUse == null, onChange = onOpenVoice)
-        val voices = of(ModelKind.tts).filter { it.available }
+        val voices = of(ModelKind.tts)
         if (voices.isNotEmpty()) {
             Spacer(Modifier.height(CARD_GAP))
             VoiceDownloads(
                 voices = voices,
                 status = ::st,
+                blockedReason = ::blockedReason,
                 onDownload = ::download,
                 onPause = { m -> scope.launch { manager.cancel(m.id) } },
                 onDelete = { m -> delete(m, current.ttsModelId) },
@@ -478,6 +479,7 @@ private fun VoiceInUseCard(name: String, builtIn: Boolean, onChange: () -> Unit)
 private fun VoiceDownloads(
     voices: List<ModelSpec>,
     status: (String) -> ModelStatus,
+    blockedReason: (ModelSpec) -> String?,
     onDownload: (ModelSpec) -> Unit,
     onPause: (ModelSpec) -> Unit,
     onDelete: (ModelSpec) -> Unit,
@@ -500,14 +502,18 @@ private fun VoiceDownloads(
             }
             val st = status(m.id)
             val size = formatBytes(m.downloadBytes)
-            val caption = when (st.phase) {
-                ModelPhase.installed -> "${m.languages} · $size · downloaded"
-                ModelPhase.downloading -> "${(st.progress * 100).toInt()}% of $size"
-                ModelPhase.paused -> "Paused at ${(st.progress * 100).toInt()}% of $size"
-                ModelPhase.verifying -> "Checking the download"
-                ModelPhase.unpacking -> "Unpacking"
-                ModelPhase.notInstalled -> "${m.languages} · $size"
+            val caption = when {
+                !m.available -> m.unavailableReason.orEmpty()
+                else -> when (st.phase) {
+                    ModelPhase.installed -> "${m.languages} · $size · downloaded"
+                    ModelPhase.downloading -> "${(st.progress * 100).toLong()}% · ${downloadAmounts(m, st)}"
+                    ModelPhase.paused -> "Paused · ${downloadAmounts(m, st)}"
+                    ModelPhase.verifying -> "Verifying…"
+                    ModelPhase.unpacking -> "Unpacking…"
+                    ModelPhase.notInstalled -> "${m.languages} · $size"
+                }
             }
+            val needs = if (m.available) blockedReason(m) else null
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -519,9 +525,17 @@ private fun VoiceDownloads(
                 Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
                     Text(m.name, style = AppText.body.copy(fontWeight = FontWeight.SemiBold))
                     Text(caption, style = AppText.caption)
+                    if (needs != null) Text(needs, style = AppText.caption.copy(color = AppColors.onWarningSoft))
+                    st.error?.let { Text(it, style = AppText.caption.copy(color = AppColors.onDangerSoft)) }
                 }
                 Spacer(Modifier.width(8.dp))
-                when (st.phase) {
+                if (!m.available) {
+                    Text(
+                        "Not available",
+                        style = AppText.tag,
+                        modifier = Modifier.padding(end = 10.dp),
+                    )
+                } else when (st.phase) {
                     ModelPhase.installed -> RowAction(
                         "Delete", AppColors.onDangerSoft, "Delete ${m.name}", tag = "voice-delete-${m.id}",
                     ) { onDelete(m) }
