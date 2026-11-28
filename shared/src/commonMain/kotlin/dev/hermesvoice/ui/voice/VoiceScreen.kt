@@ -82,7 +82,8 @@ import kotlin.math.min
  * @property onTalk the big round button (start talking, done talking, interrupt).
  * @property onToggleMute the mute button.
  * @property onEnd the end-session button; only enabled while a session is active.
- * @property onOpenConnection the host chip in the header (opens the Servers screen).
+ * @property onOpenConnection opens Servers when no profile is selected.
+ * @property onOpenProfiles opens the profile switcher when a profile is selected.
  * @property onOpenTranscript the transcript button in the header (opens Chat).
  */
 class VoiceScreenActions(
@@ -91,6 +92,7 @@ class VoiceScreenActions(
     val onEnd: () -> Unit,
     val onOpenConnection: () -> Unit,
     val onOpenTranscript: () -> Unit,
+    val onOpenProfiles: (() -> Unit)? = null,
 )
 
 /** The Voice session screen (content only; the shell provides nav and safe area). */
@@ -112,6 +114,7 @@ fun VoiceScreen(
             profileName = profileName,
             serverName = serverName,
             onOpenConnection = actions.onOpenConnection,
+            onOpenProfiles = actions.onOpenProfiles,
             onOpenTranscript = actions.onOpenTranscript,
             modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
         )
@@ -165,6 +168,7 @@ private fun Header(
     profileName: String?,
     serverName: String?,
     onOpenConnection: () -> Unit,
+    onOpenProfiles: (() -> Unit)?,
     onOpenTranscript: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -175,6 +179,7 @@ private fun Header(
         ConnectionStatus.failed -> AppColors.danger to "Connection failed"
     }
     val host = profileLabel ?: connection.hostLabel.ifEmpty { "No server" }
+    val picker = onOpenProfiles.takeIf { profileName != null }
 
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -185,7 +190,8 @@ private fun Header(
                     .testTag("voice-connection-chip")
                     .heightIn(min = 44.dp)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "Connection: $host, $word. Open servers"
+                        val action = if (picker == null) "Open servers" else "Choose profile"
+                        contentDescription = "Connection: $host, $word. $action"
                     }
                     .cardShadow(shape, elevation = 4.dp)
                     .background(AppColors.surface, shape)
@@ -194,7 +200,7 @@ private fun Header(
                         role = Role.Button,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onOpenConnection,
+                        onClick = picker ?: onOpenConnection,
                     )
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -206,7 +212,7 @@ private fun Header(
                         text = profileName ?: host,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        style = AppText.mono(13.sp),
+                        style = if (picker == null) AppText.mono(13.sp) else AppText.title,
                         modifier = Modifier.testTag("voice-profile-name"),
                     )
                     if (profileName != null && serverName != null) {
@@ -227,6 +233,10 @@ private fun Header(
                     style = AppText.caption,
                     modifier = Modifier.widthIn(max = 110.dp),
                 )
+                if (picker != null) {
+                    Spacer(Modifier.width(8.dp))
+                    AppIconView(AppIcons.chevronDown(), color = AppColors.muted, size = 15.dp)
+                }
             }
         }
         Spacer(Modifier.width(12.dp))

@@ -77,7 +77,6 @@ import dev.hermesvoice.servers.ServerList
 import dev.hermesvoice.servers.ServerProfile
 import dev.hermesvoice.servers.ServerStatus
 import dev.hermesvoice.servers.ServersController
-import dev.hermesvoice.servers.ProfileRefreshResult
 import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
@@ -118,9 +117,7 @@ class ServersActions(
     /** Open Connect filled in with a server found on the network, or empty when null. */
     val onAdd: (found: DiscoveredServer?) -> Unit = {},
     val onAutoSwitch: (Boolean) -> Unit = {},
-    val onSelectProfile: (String, String) -> Unit = { _, _ -> },
-    val onEditProfile: (String, HermesProfile?) -> Unit = { _, _ -> },
-    val onDiscoverProfiles: (String) -> Unit = {},
+    val onOpenProfiles: (String) -> Unit = {},
 )
 
 /**
@@ -135,21 +132,18 @@ fun ServersRoute(
     onAdd: (found: DiscoveredServer?) -> Unit,
     modifier: Modifier = Modifier,
     onSwitchingChange: (Boolean) -> Unit = {},
+    onOpenProfiles: (String) -> Unit = {},
 ) {
     val list by controller.list.collectAsStateWithLifecycle()
     val health by controller.health.collectAsStateWithLifecycle()
     val found by controller.found.collectAsStateWithLifecycle()
     val blocked by controller.switchBlocked.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
-    var editing by remember { mutableStateOf<Pair<String, HermesProfile?>?>(null) }
-    var dashboardServer by remember { mutableStateOf<String?>(null) }
-    var findingProfiles by remember { mutableStateOf(false) }
     var selectionError by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
 
     LaunchedEffect(controller) {
         controller.checkAll()
-        controller.list.value.servers.forEach { controller.refreshProfiles(it.id) }
     }
     DisposableEffect(controller) {
         controller.startDiscovery()
@@ -175,17 +169,10 @@ fun ServersRoute(
         list = list,
         health = health,
         found = found,
-        switchBlocked = blocked || selecting || findingProfiles,
+        switchBlocked = blocked || selecting,
         actions = ServersActions(
             onBack = { if (!selecting) onBack() },
-            onRefresh = {
-                if (!selecting) scope.launch {
-                    controller.checkAll()
-                    controller.list.value.servers.filter { it.dashboardUrl.isNotEmpty() }.forEach {
-                        if (!controller.refreshProfiles(it.id)) selectionError = "Could not refresh profiles from the dashboard. Check the dashboard login."
-                    }
-                }
-            },
+            onRefresh = { if (!selecting) scope.launch { controller.checkAll() } },
             onSelect = { id ->
                 select(
                     work = { controller.select(id) },
@@ -198,56 +185,12 @@ fun ServersRoute(
             onRemove = { id -> if (!selecting) scope.launch { controller.remove(id) } },
             onAdd = { server -> if (!selecting) onAdd(server) },
             onAutoSwitch = { on -> if (!selecting) scope.launch { controller.setAutoSwitch(on) } },
-            onSelectProfile = { id, route ->
-                val profile = list.byId(id)?.profile(route)
-                if (profile != null && route.isNotEmpty() && !profile.hasApiKey) {
-                    editing = id to profile
-                } else {
-                    select(
-                        work = { controller.selectProfile(id, route) },
-                        failureMessage = "Could not connect to this profile. Check its route and API key, then try again.",
-                    )
-                }
-            },
-            onEditProfile = { id, profile -> if (!selecting) editing = id to profile },
-            onDiscoverProfiles = { id ->
-                if (!selecting && !findingProfiles) {
-                    findingProfiles = true
-                    selectionError = null
-                    scope.launch {
-                        try {
-                            when (controller.findProfiles(id)) {
-                                ProfileRefreshResult.refreshed -> Unit
-                                ProfileRefreshResult.signInRequired -> dashboardServer = id
-                                ProfileRefreshResult.unavailable -> selectionError = "Could not reach the dashboard. Check the address and try again."
-                            }
-                        } finally {
-                            findingProfiles = false
-                        }
-                    }
-                }
-            },
+            onOpenProfiles = { id -> if (!selecting) onOpenProfiles(id) },
         ),
         modifier = modifier,
         selectionError = selectionError,
         connecting = selecting,
-        findingProfiles = findingProfiles,
     )
-    editing?.let { (serverId, profile) ->
-        ProfileEditorDialog(
-            profile = profile,
-            existingRoutes = list.byId(serverId)?.profiles.orEmpty().map { it.route }.toSet(),
-            loadKey = { profile?.let { controller.storedProfileKey(serverId, it.route) } },
-            onSave = { route, label, key -> controller.saveProfile(serverId, route, label, key) },
-            onDismiss = { editing = null },
-        )
-    }
-    dashboardServer?.let { id ->
-        val server = list.byId(id)
-        if (server != null) DashboardLoginDialog(server, { url, username, password ->
-            controller.discoverProfiles(id, url, username, password)
-        }, { dashboardServer = null })
-    }
 }
 
 /**
@@ -268,7 +211,6 @@ fun ServersScreen(
     modifier: Modifier = Modifier,
     selectionError: String? = null,
     connecting: Boolean = false,
-    findingProfiles: Boolean = false,
 ) {
     var removing by remember { mutableStateOf<ServerProfile?>(null) }
     var renaming by remember { mutableStateOf<ServerProfile?>(null) }
@@ -310,12 +252,11 @@ fun ServersScreen(
             }
             if (connecting) {
                 Text(
-                    "Connecting to profile\u2026",
+                    "Connecting to server…",
                     style = AppText.caption,
                     modifier = Modifier.testTag("profile-connecting").semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
-            else if (findingProfiles) Text("Finding profiles…", style = AppText.caption)
             else if (switchBlocked) BlockedNote()
             selectionError?.let { Text(it, style = AppText.caption.copy(color = AppColors.danger), modifier = Modifier.testTag("profile-selection-error")) }
             if (list.servers.isEmpty()) {
@@ -346,7 +287,6 @@ fun ServersScreen(
                                 onRemove = { removing = server },
                             )
                         }
-                        ProfileRows(server, list.activeId == server.id, list.activeRoute, switchBlocked, actions)
                     }
                 }
             }
@@ -414,7 +354,7 @@ private fun BlockedNote() {
         AppIconView(AppIcons.info(AppIconStroke.bold), size = 18.dp, color = AppColors.onWarningSoft)
         Spacer(Modifier.width(10.dp))
         Text(
-            "Hermes is busy with a turn. Stop or finish the turn before switching profiles.",
+            "Hermes is busy with a turn. Stop or finish the turn before switching servers.",
             style = AppText.caption.copy(color = AppColors.onWarningSoft),
         )
     }
@@ -459,11 +399,15 @@ private fun ActiveServerCard(
             }
             val caps = health.capabilities ?: server.capabilities.takeIf { health.status == ServerStatus.unknown }
             if (health.status == ServerStatus.online || (health.status == ServerStatus.unknown && caps != null)) {
-                Capabilities(caps ?: ServerCapabilities(), health.pingMs)
+                Capabilities(caps ?: ServerCapabilities(), health.pingMs, server.profiles.size)
             } else {
                 Status(health, server.name)
+                Chip(profileCountLabel(server.profiles.size))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 CardButton(
                     label = "Test",
                     description = "Test ${server.name}",
@@ -471,14 +415,18 @@ private fun ActiveServerCard(
                     tag = "server-test-${server.id}",
                     onClick = { actions.onTest(server.id) },
                 )
-                Spacer(Modifier.width(8.dp))
                 CardButton(
                     label = "Edit",
                     description = "Edit ${server.name}",
                     tag = "server-edit-${server.id}",
                     onClick = { actions.onEdit(server.id) },
                 )
-                Spacer(Modifier.weight(1f))
+                CardButton(
+                    label = "Profiles",
+                    description = "Profiles on ${server.name}",
+                    tag = "server-profiles-${server.id}",
+                    onClick = { actions.onOpenProfiles(server.id) },
+                )
                 Box(
                     modifier = Modifier
                         .heightIn(min = AppSizes.minTouchTarget)
@@ -504,7 +452,7 @@ private fun ActiveServerCard(
 }
 
 @Composable
-private fun Capabilities(caps: ServerCapabilities, pingMs: Long?) {
+private fun Capabilities(caps: ServerCapabilities, pingMs: Long?, profileCount: Int) {
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -516,9 +464,12 @@ private fun Capabilities(caps: ServerCapabilities, pingMs: Long?) {
         if (caps.agentChat) Chip("Agent chat")
         if (caps.streaming) Chip("Streaming")
         Chip(if (caps.serverVoice) "Voice on server" else "Voice on phone")
+        Chip(profileCountLabel(profileCount))
         if (pingMs != null) Chip("$pingMs ms", mono = true)
     }
 }
+
+private fun profileCountLabel(count: Int) = "$count ${if (count == 1) "profile" else "profiles"}"
 
 @Composable
 private fun Chip(text: String, mono: Boolean = false) {
@@ -629,6 +580,7 @@ private fun ServerRow(
                 containerColor = AppColors.surface,
             ) {
                 MenuItem("Use", "menu-use", enabled = !switchBlocked && !offline) { menu = false; pick() }
+                MenuItem("Profiles", "server-profiles-${server.id}") { menu = false; actions.onOpenProfiles(server.id) }
                 MenuItem("Edit", "menu-edit") { menu = false; actions.onEdit(server.id) }
                 MenuItem("Test", "menu-test") { menu = false; actions.onTest(server.id) }
                 MenuItem("Rename", "menu-rename") { menu = false; onRename() }
@@ -877,52 +829,6 @@ private fun RenameDialog(server: ServerProfile, onDone: () -> Unit, onRename: (S
 
 
 @Composable
-private fun ProfileRows(
-    server: ServerProfile,
-    activeServer: Boolean,
-    activeRoute: String,
-    blocked: Boolean,
-    actions: ServersActions,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        server.profiles.forEach { profile ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                val selected = activeServer && profile.route == activeRoute
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("profile-${server.id}-${profile.route}")
-                        .selectable(selected = selected, enabled = !blocked, role = Role.RadioButton) {
-                            actions.onSelectProfile(server.id, profile.route)
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(profile.label, style = AppText.bodyMuted, modifier = Modifier.weight(1f))
-                    if (selected) Text("Selected", style = AppText.caption)
-                }
-                TextButton(
-                    enabled = !blocked,
-                    modifier = Modifier.semantics {
-                        contentDescription = "Edit ${profile.label} on ${server.name}"
-                    },
-                    onClick = { actions.onEditProfile(server.id, profile) },
-                ) { Text("Edit") }
-            }
-        }
-        TextButton(
-            enabled = !blocked,
-            onClick = { actions.onEditProfile(server.id, null) },
-            modifier = Modifier.testTag("add-profile-${server.id}"),
-        ) { Text("Add profile") }
-        TextButton(enabled = !blocked, onClick = { actions.onDiscoverProfiles(server.id) }) { Text("Find profiles") }
-    }
-}
-
-@Composable
 internal fun DashboardLoginDialog(server: ServerProfile, discover: suspend (String, String, String) -> Boolean, onDismiss: () -> Unit) {
     var url by remember(server.id) { mutableStateOf(server.dashboardUrl.ifBlank { URLBuilder(server.baseUrl).apply { port = 9119 }.buildString().trimEnd('/') }) }
     var username by remember { mutableStateOf("") }
@@ -958,12 +864,13 @@ internal fun DashboardLoginDialog(server: ServerProfile, discover: suspend (Stri
 }
 
 @Composable
-private fun ProfileEditorDialog(
+internal fun ProfileEditorDialog(
     profile: HermesProfile?,
     existingRoutes: Set<String>,
     loadKey: suspend () -> String?,
     onSave: suspend (String, String, String) -> Boolean,
     onDismiss: () -> Unit,
+    onSaved: () -> Unit = onDismiss,
 ) {
     var route by remember(profile) { mutableStateOf(profile?.route.orEmpty()) }
     var label by remember(profile) { mutableStateOf(profile?.label.orEmpty()) }
@@ -974,7 +881,7 @@ private fun ProfileEditorDialog(
     LaunchedEffect(profile) { key = loadKey().orEmpty() }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         containerColor = AppColors.surface,
         title = { Text(if (profile == null) "Add profile" else "Edit profile", style = AppText.title) },
         text = {
@@ -1002,7 +909,7 @@ private fun ProfileEditorDialog(
                 }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
         confirmButton = {
             TextButton(
                 enabled = !saving,
@@ -1020,7 +927,7 @@ private fun ProfileEditorDialog(
                             scope.launch {
                                 val ok = onSave(canonicalRoute, label.trim(), key.trim())
                                 saving = false
-                                if (ok) onDismiss() else error = "Could not connect. Check the route and API key."
+                                if (ok) onSaved() else error = "Could not connect. Check the route and API key."
                             }
                         }
                     }

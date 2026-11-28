@@ -45,6 +45,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -110,8 +111,10 @@ fun ChatScreen(
     legacyConversation: ConversationState? = null,
     profileServerId: String? = null,
     profileRoute: String = "",
+    profileName: String? = null,
 ) {
     val state by conversation.state.collectAsState()
+    val agentName = profileName ?: "Hermes"
     val scope = rememberCoroutineScope()
     var showLegacy by remember { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -133,10 +136,11 @@ fun ChatScreen(
         }
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (state.messages.isEmpty()) {
-                EmptyState()
+                EmptyState(agentName)
             } else {
                 MessageList(
                     messages = state.messages,
+                    agentName = agentName,
                     speaking = speaking,
                     clock = clock,
                     onPlay = onPlayAgain,
@@ -151,6 +155,7 @@ fun ChatScreen(
         Composer(
             serverId = profileServerId,
             route = profileRoute,
+            agentName = agentName,
             onSend = { text -> conversation.send(text) },
             onVoice = onOpenVoice,
         )
@@ -196,17 +201,27 @@ private fun Header(state: ConversationState, onNewConversation: (() -> Unit)?, p
             Spacer(Modifier.height(2.dp))
             Text(text = subtitle, style = AppText.caption, modifier = Modifier.testTag("chat-subtitle"))
             if (profileLabel != null) {
-                Text(
-                    text = profileLabel,
-                    style = AppText.caption.copy(color = AppColors.primary),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Row(
                     modifier = Modifier
                         .testTag("chat-profile")
-                        .semantics { contentDescription = "Profile: $profileLabel. Choose profile" }
+                        .semantics(mergeDescendants = true) { contentDescription = "Profile: $profileLabel. Choose profile" }
+                        .clip(CircleShape)
+                        .background(AppColors.accentSoft)
                         .clickable(role = Role.Button, onClickLabel = "Choose profile", onClick = onOpenProfiles)
-                        .padding(vertical = 6.dp),
-                )
+                        .heightIn(min = AppSizes.minTouchTarget)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = profileLabel,
+                        style = AppText.tag.copy(color = AppColors.onAccentSoft),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    AppIconView(AppIcons.chevronDown(), color = AppColors.onAccentSoft, size = 14.dp)
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -239,13 +254,13 @@ private fun subtitleOf(state: ConversationState): String {
 }
 
 @Composable
-private fun EmptyState() {
+private fun EmptyState(agentName: String) {
     Box(
         modifier = Modifier.fillMaxSize().padding(horizontal = 40.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "Ask Hermes anything. Type below or tap the mic to talk.",
+            text = "Ask $agentName anything. Type below or tap the mic to talk.",
             textAlign = TextAlign.Center,
             style = AppText.bodyMuted,
         )
@@ -268,6 +283,7 @@ private fun LazyListState.extentAfter(): Int {
 @Composable
 private fun MessageList(
     messages: List<ChatMessage>,
+    agentName: String,
     speaking: Boolean,
     clock: Clock,
     onPlay: ((String) -> Unit)?,
@@ -307,9 +323,10 @@ private fun MessageList(
         itemsIndexed(messages, key = { _, m -> m.id }) { i, m ->
             when (m.role) {
                 MessageRole.user -> UserBubble(m)
-                MessageRole.tool -> ToolRow(m.toolName ?: "tool")
+                MessageRole.tool -> ToolRow(m.toolName ?: "tool", agentName)
                 MessageRole.assistant -> AssistantMessage(
                     message = m,
+                    agentName = agentName,
                     isLast = i == messages.lastIndex,
                     speaking = speaking,
                     clock = clock,
@@ -367,7 +384,7 @@ private fun UserBubble(message: ChatMessage) {
 }
 
 @Composable
-private fun ToolRow(name: String) {
+private fun ToolRow(name: String, agentName: String) {
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
         Row(
             modifier = Modifier
@@ -377,7 +394,7 @@ private fun ToolRow(name: String) {
         ) {
             AppIconView(icon = AppIcons.check(2.2f), size = 14.dp, color = AppColors.device)
             Spacer(Modifier.width(8.dp))
-            Text(text = "Hermes used a tool", style = AppText.caption)
+            Text(text = "$agentName used a tool", style = AppText.caption)
             Spacer(Modifier.width(8.dp))
             Text(
                 text = name,
@@ -393,6 +410,7 @@ private fun ToolRow(name: String) {
 @Composable
 private fun AssistantMessage(
     message: ChatMessage,
+    agentName: String,
     isLast: Boolean,
     speaking: Boolean,
     clock: Clock,
@@ -421,7 +439,7 @@ private fun AssistantMessage(
                     .padding(horizontal = 16.dp, vertical = 13.dp),
             ) {
                 Text(
-                    text = "Hermes",
+                    text = agentName,
                     style = AppText.caption.copy(fontWeight = FontWeight.SemiBold, color = AppColors.onAccentSoft),
                 )
                 if (pending && !hasText) {
@@ -593,7 +611,7 @@ private fun WorkingIndicator(startedAt: kotlin.time.Instant, clock: Clock) {
 private val composerHeight = 52.dp
 
 @Composable
-private fun Composer(serverId: String?, route: String, onSend: (String) -> Unit, onVoice: () -> Unit) {
+private fun Composer(serverId: String?, route: String, agentName: String, onSend: (String) -> Unit, onVoice: () -> Unit) {
     var text by remember(serverId, route) { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     val hasText = text.trim().isNotEmpty()
@@ -641,7 +659,7 @@ private fun Composer(serverId: String?, route: String, onSend: (String) -> Unit,
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     if (text.isEmpty()) {
-                        Text(text = "Message Hermes", style = AppText.inputHint)
+                        Text(text = "Message $agentName", style = AppText.inputHint)
                     }
                     inner()
                 }
