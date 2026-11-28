@@ -1,6 +1,7 @@
 package dev.hermesvoice.app
 
 import dev.hermesvoice.chat.ConversationController
+import dev.hermesvoice.chat.OnDeviceHermesApi
 import dev.hermesvoice.chat.ConversationState
 import dev.hermesvoice.chat.PrefsConversationStore
 import dev.hermesvoice.connection.ConnectionController
@@ -11,7 +12,10 @@ import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesEndpoint
 import dev.hermesvoice.hermes.hermesApiFactory
 import dev.hermesvoice.models.FileModelManager
+import dev.hermesvoice.models.ModelDownloadScheduler
 import dev.hermesvoice.models.ModelManager
+import dev.hermesvoice.onboarding.OnboardingController
+import dev.hermesvoice.onboarding.OnboardingStore
 import dev.hermesvoice.platform.PlatformServices
 import dev.hermesvoice.servers.PrefsServerStore
 import dev.hermesvoice.servers.ServerRepository
@@ -20,6 +24,7 @@ import dev.hermesvoice.servers.DashboardProfileDiscovery
 import io.ktor.client.plugins.cookies.HttpCookies
 import io.ktor.client.plugins.HttpTimeout
 import dev.hermesvoice.settings.PrefsSettingsStore
+import dev.hermesvoice.settings.ServerMode
 import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.voice.VoiceEngines
 import dev.hermesvoice.voice.VoiceSessionController
@@ -27,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -54,8 +60,15 @@ class AppGraph internal constructor(
     val servers: ServersController,
     /** Tests an address for the Connect form opened from Servers, without connecting. */
     val serverTester: ServerTester,
-    /** True when a server was saved by an earlier run, so the app opens on Voice. */
+    /**
+     * True when the app should open on Voice rather than Connect once onboarding is done: a
+     * server was saved by an earlier run, or phone-only mode is on.
+     */
     val startConnected: Boolean,
+    /** The first-run flow: whether it is done and where it resumes. */
+    val onboarding: OnboardingController,
+    /** Downloads that keep going in the background (WorkManager on Android). */
+    val downloads: ModelDownloadScheduler,
     /** Older history whose server could not be established; it is never sent to Hermes. */
     val legacyConversation: ConversationState?,
 )
@@ -106,7 +119,11 @@ class AppGraphLoader(private val platform: PlatformServices) {
         val apiFactory = hermesApiFactory(platform::httpClient)
         val probe = ServerProbe(apiFactory)
         val connection = ConnectionController(settings, platform.apiKeyStore, probe)
-        val activeApi = ActiveApi(connection, apiFactory)
+        // Lazily set below: the on-device answerer needs the engines, built after the
+        // conversation.
+        lateinit var engines: VoiceEngines
+        val onDevice = OnDeviceHermesApi(model = { engines.companionModel(rewriteReplies = true) })
+        val activeApi = ActiveApi(connection, apiFactory, onDevice) { settings.state.value.phoneOnly }
 
         // The voice controller is built below; the conversation asks it what
         // the app does with each turn so Hermes can be told (GatewayContext).
@@ -129,7 +146,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
         )
         models.init()
 
-        val engines = VoiceEngines(platform, models, scope)
+        engines = VoiceEngines(platform, models, scope)
         fun activeProfileVoice() = serverRepository.state.value.let { list ->
             list.active?.profile(list.activeRoute)?.voiceModelId
         }
@@ -193,9 +210,19 @@ class AppGraphLoader(private val platform: PlatformServices) {
         servers.start()
 
         // Reconnect to the server in use in the background; the UI shows "Connecting…" until
-        // this settles.
+        // this settles. Phone-only mode has no server to reach.
         val hasServer = serverRepository.state.value.active != null || !initialSettings.serverUrl.isNullOrEmpty()
-        if (hasServer) scope.launch { servers.restore() }
+        if (hasServer && !initialSettings.phoneOnly) scope.launch { servers.restore() }
+
+        // Connecting to a server (Connect, Servers, onboarding) ends phone-only mode.
+        scope.launch {
+            connection.activeEndpoint.filterNotNull().collect {
+                if (settings.state.value.phoneOnly) settings.update { s -> s.copy(serverMode = ServerMode.server) }
+            }
+        }
+
+        // Someone who set up a server before onboarding existed skips it.
+        val onboarding = OnboardingController.open(OnboardingStore(platform.settings), hasServer)
 
         return AppGraph(
             platform = platform,
@@ -208,7 +235,10 @@ class AppGraphLoader(private val platform: PlatformServices) {
             voice = voice,
             servers = servers,
             serverTester = ServerTester(probe),
-            startConnected = hasServer,
+            // Once onboarding is done the app opens on Voice; Connect is for a set-up without it.
+            startConnected = hasServer || initialSettings.phoneOnly || onboarding.state.value.completed,
+            onboarding = onboarding,
+            downloads = platform.downloadScheduler(models, scope),
             legacyConversation = legacyConversation,
         )
     }
@@ -216,17 +246,21 @@ class AppGraphLoader(private val platform: PlatformServices) {
 
 /**
  * The API client for the endpoint the app is connected to. It is rebuilt (and the old one
- * closed) when the endpoint changes, and is null while not connected.
+ * closed) when the endpoint changes. While not connected it is [onDevice] in phone-only mode,
+ * and null otherwise.
  */
 private class ActiveApi(
     private val connection: ConnectionController,
     private val factory: HermesApiFactory,
+    private val onDevice: HermesApi,
+    private val phoneOnly: () -> Boolean,
 ) {
     private var endpoint: HermesEndpoint? = null
     private var api: HermesApi? = null
 
     fun current(): HermesApi? {
         val now = connection.activeEndpoint.value
+        if (now == null && phoneOnly()) return onDevice
         if (now != endpoint) {
             api?.close()
             api = now?.let(factory)

@@ -98,6 +98,12 @@ class IosPlatformServices : PlatformServices {
         AVAudioSession.sharedInstance().requestRecordPermission { granted -> continuation.resume(granted) }
     }
 
+    override val permissions: AppPermissions by lazy { MicOnlyPermissions(::requestMicPermission) }
+
+    // TODO(ios): apply the choice through the AppleLanguages user default; for now it is only
+    // remembered.
+    override val appLocale: AppLocale by lazy { StoredAppLocale(settings) }
+
     override fun setKeepAwake(on: Boolean) {
         dispatch_async(dispatch_get_main_queue()) {
             UIApplication.sharedApplication.idleTimerDisabled = on
