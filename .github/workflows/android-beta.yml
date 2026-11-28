@@ -1,0 +1,73 @@
+name: Android beta
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android build tools
+        run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+
+      - name: Test and build the beta APK
+        run: |
+          # Build 1 is the initial beta published before this workflow reaches main.
+          beta_build=$((GITHUB_RUN_NUMBER + 1))
+          xvfb-run -a ./gradlew :shared:desktopTest :shared:testAndroidHostTest :androidApp:assembleRelease \
+            "-PbetaBuild=$beta_build" --max-workers=2 --no-configuration-cache
+
+      - name: Sign and verify the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_BETA_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_BETA_KEYSTORE_PASSWORD }}
+        run: |
+          : "${KEYSTORE_BASE64:?Missing beta keystore}" "${KEYSTORE_PASSWORD:?Missing beta keystore password}"
+          umask 077
+          keystore="$RUNNER_TEMP/beta.p12"
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+
+          output=androidApp/build/outputs/apk/release
+          metadata="$output/output-metadata.json"
+          version=$(jq -er '.elements[0].versionName' "$metadata")
+          build=$(jq -er '.elements[0].versionCode' "$metadata")
+          unsigned=$(jq -er '.elements[0].outputFile' "$metadata")
+          tag="v$version-beta.$build"
+          asset="hermes-voice-${tag#v}.apk"
+          signer="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$signer" sign --ks "$keystore" --ks-key-alias beta --ks-pass env:KEYSTORE_PASSWORD \
+            --out "$asset" "$output/$unsigned"
+          "$signer" verify "$asset"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "ASSET=$asset" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if release=$(gh release view "$TAG" --json isDraft,isPrerelease,targetCommitish,assets); then
+            jq -e --arg sha "$GITHUB_SHA" '.targetCommitish == $sha' <<< "$release" > /dev/null
+            if jq -e '.isDraft == false' <<< "$release" > /dev/null; then
+              jq -e --arg apk "$ASSET" '.isPrerelease and any(.assets[]; .name == $apk)' <<< "$release" > /dev/null
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --draft --prerelease \
+              --title "Hermes Voice ${TAG#v}" --notes "Install the attached Android beta APK."
+          fi
+          gh release upload "$TAG" "$ASSET" --clobber
+          gh release edit "$TAG" --draft=false --prerelease --latest=false
