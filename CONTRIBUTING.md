@@ -16,6 +16,14 @@ A PR that is missing them gets sent back, whoever opened it.
 - One topic per PR. Split unrelated changes.
 - Title: what the user gets, in plain words ("Find the right model: three-step journey on the Models tab"), not the code ("Add FinderKey").
 
+### Android beta releases
+
+Every push to `main` runs the desktop and Android host tests and publishes the signed APK for the pushed commit as a GitHub prerelease. Testers can install the `.beta` package alongside their existing Hermes Voice app. Later betas update that installation in place.
+
+The first APK is `v0.0.1-beta.1`. Subsequent tags use `v<versionName>-beta.<versionCode>`, with the Actions run number plus one as the Android version code. Rerunning a job keeps its build number. To change the beta version name, edit `androidApp/build.gradle.kts`.
+
+The workflow reads two repository Actions secrets, `ANDROID_BETA_KEYSTORE_BASE64` (base64-encoded PKCS12 keystore with the alias `beta`) and `ANDROID_BETA_KEYSTORE_PASSWORD` (the store and key password). Keep a backup of the original signing key so future APKs can update existing beta installations.
+
 ## 2. Before you open it
 
 ```bash
