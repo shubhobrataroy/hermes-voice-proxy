@@ -57,7 +57,7 @@ fun VoiceOrb(phase: VoicePhase, level: Double, modifier: Modifier = Modifier) {
         VoicePhase.speaking -> key(phase) {
             OrbFace(phase, level, loopProgress(SpeakingLoopMillis), modifier)
         }
-        VoicePhase.idle, VoicePhase.listening -> OrbFace(phase, level, 0f, modifier)
+        VoicePhase.idle, VoicePhase.preparing, VoicePhase.listening -> OrbFace(phase, level, 0f, modifier)
     }
 }
 
@@ -89,12 +89,12 @@ private fun barHeights(phase: VoicePhase, level: Double, progress: Float): List<
     VoicePhase.speaking -> List(BarCount) { i ->
         speakingShape[i] * (1f + 0.3f * sin(2f * PI.toFloat() * progress + i * 0.9f))
     }
-    VoicePhase.idle -> List(BarCount) { RestHeight }
+    VoicePhase.idle, VoicePhase.preparing -> List(BarCount) { RestHeight }
 }
 
 @Composable
 private fun OrbFace(phase: VoicePhase, level: Double, progress: Float, modifier: Modifier) {
-    val live = phase != VoicePhase.idle
+    val live = phase != VoicePhase.idle && phase != VoicePhase.preparing
     val targets = barHeights(phase, level, progress)
     val heights = targets.map { target ->
         animateFloatAsState(
@@ -113,7 +113,7 @@ private fun OrbFace(phase: VoicePhase, level: Double, progress: Float, modifier:
     val glowScale by animateFloatAsState(
         targetValue = when (phase) {
             VoicePhase.listening -> 0.96f + 0.12f * level.coerceIn(0.0, 1.0).toFloat()
-            VoicePhase.idle -> 1f
+        VoicePhase.idle, VoicePhase.preparing -> 1f
             VoicePhase.thinking, VoicePhase.speaking -> 1.04f
         },
         animationSpec = tween(GlowAnimationMillis, easing = EaseOut),

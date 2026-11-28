@@ -1,4 +1,60 @@
-# Hermes Voice Proxy
+<p align="center">
+  <img src="docs/site/icon.svg" width="88" alt="Hermes Voice Proxy icon">
+</p>
+
+<h1 align="center">Hermes Voice Proxy</h1>
+
+<p align="center">
+  <b>Hermes thinks on your server. Your phone does the talking.</b><br>
+  The voice front end for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>: the phone listens and speaks on the device, and only text travels to the server.
+</p>
+
+<p align="center">
+  <a href="#why-it-exists">Why</a> ·
+  <a href="#screens">Screens</a> ·
+  <a href="#what-it-does">Features</a> ·
+  <a href="#models-android">Models</a> ·
+  <a href="#build-and-test">Build</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="LICENSE">Licence</a>
+</p>
+
+<p align="center">
+  <img src="docs/site/voice-listening.webp" width="230" alt="Voice screen while listening: this phone listens, Hermes answers, this phone speaks">
+  &nbsp;&nbsp;
+  <img src="docs/site/voice-working.webp" width="230" alt="Voice screen while Hermes runs a command, with its tool activity listed">
+  &nbsp;&nbsp;
+  <img src="docs/site/chat.webp" width="230" alt="Chat screen with a streamed reply and a tool call">
+</p>
+
+## Why it exists
+
+Hermes is a good harness for running and automating daily life, but it belongs on a server: it needs a server's computing power, and its own voice is limited and hard to customise. A phone is the opposite. It is always with you and has a microphone and a speaker, but it cannot run a whole agent harness.
+
+So each machine does the job it is good at. You talk to the phone. The phone recognises and produces speech with models that run on the device, and talks to Hermes in text. Speech work moves off the server, and reaching Hermes from your pocket needs no typing.
+
+```mermaid
+flowchart LR
+  you(["You"]) <-->|voice| phone["This phone<br>listens and speaks"]
+  phone <-->|text only| hermes["Hermes server<br>thinks and acts"]
+  classDef device fill:#DCF3EE,stroke:#0B7D70,color:#121317
+  classDef server fill:#E8EBFD,stroke:#4A5FD6,color:#121317
+  class phone device
+  class hermes server
+```
+
+## Screens
+
+Captures of the real Android build.
+
+| Connect | Reply cards | Models | Servers |
+| --- | --- | --- | --- |
+| <img src="docs/site/connect.webp" width="200" alt="Connect screen with server address, API key and connection checks"> | <img src="docs/site/reply-cards.webp" width="200" alt="A Hermes reply offering two appointment times as buttons"> | <img src="docs/site/models.webp" width="200" alt="Models screen listing on-device voices and recognisers"> | <img src="docs/site/servers.webp" width="200" alt="Servers screen with four Hermes servers and their status"> |
+| Enter the address and test it | Cards and choices you tap | Download and choose voices | Several servers, automatic switch |
+
+The same story as a web page is in [`docs/index.html`](docs/index.html), ready for GitHub Pages.
+
+## How it is built
 
 A Kotlin Multiplatform app that connects to a remote [Hermes Agent](https://github.com/NousResearch/hermes-agent) server and acts as its voice front end. Hermes replies in text; when the server has no voice of its own, the phone does the speech recognition and the speaking.
 
@@ -7,6 +63,7 @@ The UI is Compose Multiplatform with Navigation 3. Android is the main target. i
 ## What it does
 
 - **Connect** – enter server URL and API key, probe `/health`, `/v1/models` (auth) and `/v1/capabilities`; the URL is kept in preferences, the key in the platform keystore.
+- **Hermes profiles** – tap the profile pill in Voice or Chat to switch. Choose **Manage profiles**, or open **Profiles** on a saved server, to find profiles from its Hermes dashboard. The picker refreshes a configured dashboard when it opens. The details show the dashboard's model, skills and SOUL.md excerpt when available. Selecting a profile connects directly using its saved key, or without a key when the gateway allows it. If the gateway requires a new key, enter it under the profile�s connection settings. **Add profile** registers an existing route by name. Both tabs share the selection and restore each profile's local conversation and Hermes session after a restart. You can set a local voice, clear local chat, and confirm before ending a running voice turn. A standalone gateway on its own port can be saved as a separate server with its Default profile.
 - **Chat** – streamed `POST /v1/chat/completions` (SSE, keepalives, `X-Hermes-Session-Id` continuity, cancel, long waits), history kept on the phone.
 - **Reply cards** – Hermes can show information as a card or offer choices you tap to continue the current chat. Voice reads the accompanying prose. See [A2UI reply format](#a2ui-reply-format).
 - **Voice** – listen → think → speak loop, spoken sentence by sentence, tap-to-interrupt, hands-free re-listen.
@@ -52,13 +109,25 @@ The catalog IDs identify the app's supported subsets. The message definitions co
 
 | Model | Kind | Size | Runtime |
 | --- | --- | --- | --- |
-| Piper · Lessac | Voice | 21 MB | sherpa-onnx |
 | Kokoro | Voice | 132 MB | sherpa-onnx |
 | Moonshine Tiny (English) | Recogniser | 124 MB | sherpa-onnx |
 | Gemma 4 E2B (multilingual, including Bangla) | Recogniser and voice companion | 2.6 GB | LiteRT-LM, one engine shared by both jobs (`GemmaEngine`); the transcription prompt comes from the Transcription SDK AAR in `androidApp/libs/` |
 | LFM3 Omni 2B | Speech in and out | 4.0 GB | LiteRT graphs (`shared/src/androidMain/.../lfm3/`) |
 
-The phone's built-in voice and recogniser remain as no-download fallbacks. Android 12 or newer (`minSdk` 31).
+The phone's built-in voice and recogniser remain as no-download fallbacks. Earlier builds also offered the Piper · Lessac voice; it was removed because its training data (Blizzard 2013 Lessac) is licensed for research only, and the app deletes its files on start. Android 12 or newer (`minSdk` 31).
+
+### Model and library licences
+
+The model files are not in this repository. The app downloads them at runtime, and each comes with its own terms, which are separate from this project's licence. Check them before any commercial use.
+
+| Component | Licence | Commercial use |
+| --- | --- | --- |
+| Gemma 4 E2B | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Yes. Google also publishes Gemma terms of use and a prohibited-use policy; check those too. |
+| LFM3 Omni 2B | [LFM Open License v1.0](https://huggingface.co/litert-community/LFM3-Omni-2B-LiteRT/blob/main/LICENSE) | Only for organisations under US$10M annual revenue. Redistribution must include the licence and keep its notices. |
+| Moonshine Tiny | [MIT](https://github.com/usefulsensors/moonshine/blob/main/LICENSE) | Yes |
+| Kokoro | [Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M) | Yes |
+| sherpa-onnx, LiteRT-LM | Apache 2.0 | Yes |
+| Transcription SDK AAR (`androidApp/libs/`) | Closed source, all rights reserved | Only in builds of this app; see `androidApp/libs/README.md` |
 
 ## Phone tools for Hermes (MCP)
 
@@ -167,3 +236,7 @@ LFM3 on a debug build can be driven over adb; see the comment at the top of `and
 ## Contributing
 
 Pull requests follow [CONTRIBUTING.md](CONTRIBUTING.md): screenshots for every UI change, a diagram for every logic change. Agent notes are in [AGENTS.md](AGENTS.md); project skills (raising a PR, running on Android with the `android` CLI, device journeys, the on-device models, and Google's official Android skills) are in `.claude/skills/`.
+
+## Licence
+
+Source-available, not open source; see [LICENSE](LICENSE). Anyone may fork and modify the code. Selling it or a fork commercially is allowed only if the full source, including the changes, is published under the same licence. The two owners, Shubhobrata Roy and Rahatul Aseaikin Shovo, are exempt and may sell closed-source versions. Downloaded models and third-party libraries keep their own licences (see [Model and library licences](#model-and-library-licences)).

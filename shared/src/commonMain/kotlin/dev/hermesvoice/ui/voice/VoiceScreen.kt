@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -82,7 +83,8 @@ import kotlin.math.min
  * @property onTalk the big round button (start talking, done talking, interrupt).
  * @property onToggleMute the mute button.
  * @property onEnd the end-session button; only enabled while a session is active.
- * @property onOpenConnection the host chip in the header (opens the Servers screen).
+ * @property onOpenConnection opens Servers when no profile is selected.
+ * @property onOpenProfiles opens the profile switcher when a profile is selected.
  * @property onOpenTranscript the transcript button in the header (opens Chat).
  */
 class VoiceScreenActions(
@@ -91,6 +93,7 @@ class VoiceScreenActions(
     val onEnd: () -> Unit,
     val onOpenConnection: () -> Unit,
     val onOpenTranscript: () -> Unit,
+    val onOpenProfiles: (() -> Unit)? = null,
 )
 
 /** The Voice session screen (content only; the shell provides nav and safe area). */
@@ -101,11 +104,18 @@ fun VoiceScreen(
     connection: ServerConnectionState,
     actions: VoiceScreenActions,
     modifier: Modifier = Modifier,
+    profileLabel: String? = null,
+    profileName: String? = null,
+    serverName: String? = null,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         Header(
             connection = connection,
+            profileLabel = profileLabel,
+            profileName = profileName,
+            serverName = serverName,
             onOpenConnection = actions.onOpenConnection,
+            onOpenProfiles = actions.onOpenProfiles,
             onOpenTranscript = actions.onOpenTranscript,
             modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
         )
@@ -156,7 +166,11 @@ private fun Modifier.scaleDownToFit(): Modifier = layout { measurable, constrain
 @Composable
 private fun Header(
     connection: ServerConnectionState,
+    profileLabel: String?,
+    profileName: String?,
+    serverName: String?,
     onOpenConnection: () -> Unit,
+    onOpenProfiles: (() -> Unit)?,
     onOpenTranscript: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -166,7 +180,8 @@ private fun Header(
         ConnectionStatus.disconnected -> AppColors.danger to "Not connected"
         ConnectionStatus.failed -> AppColors.danger to "Connection failed"
     }
-    val host = connection.hostLabel.ifEmpty { "No server" }
+    val host = profileLabel ?: connection.hostLabel.ifEmpty { "No server" }
+    val picker = onOpenProfiles.takeIf { profileName != null }
 
     Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -177,7 +192,8 @@ private fun Header(
                     .testTag("voice-connection-chip")
                     .heightIn(min = 44.dp)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "Connection: $host, $word. Open servers"
+                        val action = if (picker == null) "Open servers" else "Choose profile"
+                        contentDescription = "Connection: $host, $word. $action"
                     }
                     .cardShadow(shape, elevation = 4.dp)
                     .background(AppColors.surface, shape)
@@ -186,20 +202,31 @@ private fun Header(
                         role = Role.Button,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onOpenConnection,
+                        onClick = picker ?: onOpenConnection,
                     )
                     .padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(modifier = Modifier.size(8.dp).background(dot, CircleShape))
                 Spacer(Modifier.width(10.dp))
-                Text(
-                    text = host,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = AppText.mono(13.sp),
-                    modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
+                    Text(
+                        text = profileName ?: host,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        style = if (picker == null) AppText.mono(13.sp) else AppText.title,
+                        modifier = Modifier.testTag("voice-profile-name"),
+                    )
+                    if (profileName != null && serverName != null) {
+                        Text(
+                            text = serverName,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = AppText.caption,
+                            modifier = Modifier.testTag("voice-server-name"),
+                        )
+                    }
+                }
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = word,
@@ -208,6 +235,10 @@ private fun Header(
                     style = AppText.caption,
                     modifier = Modifier.widthIn(max = 110.dp),
                 )
+                if (picker != null) {
+                    Spacer(Modifier.width(8.dp))
+                    AppIconView(AppIcons.chevronDown(), color = AppColors.muted, size = 15.dp)
+                }
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -228,6 +259,7 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
     val phase = session.phase
     val thinkingView = session.thinking
     val (label, hint) = when (phase) {
+        VoicePhase.preparing -> "Loading recogniser…" to "Wait for Listening before speaking."
         VoicePhase.listening -> "Listening" to "Speak naturally. Pause when you are done."
         VoicePhase.thinking ->
             (thinkingView.headline.ifEmpty { "Thinking" }) to "Hermes is working on it."
@@ -274,6 +306,12 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
             Spacer(Modifier.size(6.dp))
             if (thinking) {
                 ThinkingHint(base = hint)
+            } else if (phase == VoicePhase.preparing) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = AppColors.device, strokeWidth = 2.dp)
+                    Spacer(Modifier.width(8.dp))
+                    HintText(hint, Modifier.weight(1f, fill = false))
+                }
             } else {
                 HintText(hint)
             }
@@ -328,12 +366,12 @@ private fun lineStyle(color: Color): TextStyle =
     AppText.body.copy(fontSize = 14.sp, lineHeight = (14 * 1.45f).sp, color = color)
 
 @Composable
-private fun HintText(text: String) {
+private fun HintText(text: String, modifier: Modifier = Modifier.fillMaxWidth()) {
     Text(
         text = text,
         textAlign = TextAlign.Center,
         style = AppText.bodyMuted,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
     )
 }
 
@@ -384,9 +422,10 @@ private fun Controls(
     modifier: Modifier = Modifier,
 ) {
     val phase = session.phase
-    val busy = phase == VoicePhase.thinking || phase == VoicePhase.speaking
+    val busy = phase == VoicePhase.preparing || phase == VoicePhase.thinking || phase == VoicePhase.speaking
     val talkLabel = when (phase) {
         VoicePhase.idle -> "Start talking"
+        VoicePhase.preparing -> "Cancel loading recogniser"
         VoicePhase.listening -> "Done talking"
         VoicePhase.thinking, VoicePhase.speaking -> "Interrupt Hermes"
     }
@@ -415,6 +454,7 @@ private fun Controls(
             label = talkLabel,
             caption = when (phase) {
                 VoicePhase.idle -> "Tap to talk"
+                VoicePhase.preparing -> "Cancel"
                 VoicePhase.listening -> "Done"
                 VoicePhase.thinking, VoicePhase.speaking -> "Interrupt"
             },
