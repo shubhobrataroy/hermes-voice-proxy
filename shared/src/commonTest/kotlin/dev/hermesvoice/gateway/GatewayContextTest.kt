@@ -16,8 +16,8 @@ class GatewayContextTest {
             language = "bn-BD",
         ),
         output = GatewayContext.Output.Spoken(
-            voiceId = "piper-lessac",
-            voiceLabel = "Piper · Lessac",
+            voiceId = "kokoro",
+            voiceLabel = "Kokoro",
             voiceLanguages = setOf("en"),
             rewriter = "Gemma 4 E2B",
             narration = true,
@@ -39,7 +39,7 @@ class GatewayContextTest {
                 "input_transcriber" to "gemma-4-e2b",
                 "input_language" to "bn-BD",
                 "output_mode" to "speech",
-                "output_voice" to "piper-lessac",
+                "output_voice" to "kokoro",
                 "output_voice_languages" to "en",
                 "output_rewriter" to "Gemma 4 E2B",
                 "output_narration" to "true",
@@ -86,7 +86,7 @@ class GatewayContextTest {
         assertTrue("recognition mistakes" in note)
         assertTrue("bn-BD" in note)
         assertTrue("hermes.tool.progress" in note)
-        assertTrue("Piper · Lessac" in note)
+        assertTrue("Kokoro" in note)
         assertTrue("rewrites your reply" in note)
         assertTrue("reads only: en" in note)
         assertTrue("listens again" in note)
