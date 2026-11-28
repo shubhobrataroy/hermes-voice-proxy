@@ -17,6 +17,26 @@ class ServerRepositoryTest {
     private fun repo() = ServerRepository(PrefsServerStore(prefs), keys, newId = { "id${++ids}" })
 
     @Test
+    fun discoveryPreservesExistingCredentialsAndStoresDashboardLoginSeparately() = runTest {
+        val r = repo()
+        r.load(null) { null }
+        val home = r.save(null, "Home", "http://home", "root-key")
+        r.saveProfile(home.id, "coding", "My coding", "coding-key")
+        r.saveDashboard(home.id, "http://home:9119", "synthetic-login")
+        r.addDiscoveredProfiles(home.id, listOf(HermesProfile("coding", "Changed"), HermesProfile("work", "Work")))
+        assertEquals("My coding", r.state.value.byId(home.id)!!.profile("coding")!!.label)
+        assertEquals("coding-key", r.key(home.id, "coding"))
+        assertEquals("root-key", r.key(home.id))
+        assertEquals("synthetic-login", r.dashboardLogin(home.id))
+        val reloaded = repo()
+        reloaded.load(null) { null }
+        assertEquals("http://home:9119", reloaded.state.value.byId(home.id)!!.dashboardUrl)
+        assertEquals("Work", reloaded.state.value.byId(home.id)!!.profile("work")!!.label)
+        r.remove(home.id)
+        assertNull(r.dashboardLogin(home.id))
+    }
+
+    @Test
     fun profileKeysAndSelectionsAreScopedToServerAndRoute() = runTest {
         val r = repo()
         r.load(null) { null }

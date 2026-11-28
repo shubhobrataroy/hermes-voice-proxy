@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.connection.hostLabelOf
+import io.ktor.http.URLBuilder
 import dev.hermesvoice.servers.DiscoveredServer
 import dev.hermesvoice.servers.ServerCapabilities
 import dev.hermesvoice.servers.ServerHealth
@@ -118,6 +119,7 @@ class ServersActions(
     val onAutoSwitch: (Boolean) -> Unit = {},
     val onSelectProfile: (String, String) -> Unit = { _, _ -> },
     val onEditProfile: (String, HermesProfile?) -> Unit = { _, _ -> },
+    val onDiscoverProfiles: (String) -> Unit = {},
 )
 
 /**
@@ -139,10 +141,14 @@ fun ServersRoute(
     val blocked by controller.switchBlocked.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<Pair<String, HermesProfile?>?>(null) }
+    var dashboardServer by remember { mutableStateOf<String?>(null) }
     var selectionError by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf(false) }
 
-    LaunchedEffect(controller) { controller.checkAll() }
+    LaunchedEffect(controller) {
+        controller.checkAll()
+        controller.list.value.servers.forEach { controller.refreshProfiles(it.id) }
+    }
     DisposableEffect(controller) {
         controller.startDiscovery()
         onDispose { controller.stopDiscovery() }
@@ -170,7 +176,14 @@ fun ServersRoute(
         switchBlocked = blocked || selecting,
         actions = ServersActions(
             onBack = { if (!selecting) onBack() },
-            onRefresh = { if (!selecting) scope.launch { controller.checkAll() } },
+            onRefresh = {
+                if (!selecting) scope.launch {
+                    controller.checkAll()
+                    controller.list.value.servers.filter { it.dashboardUrl.isNotEmpty() }.forEach {
+                        if (!controller.refreshProfiles(it.id)) selectionError = "Could not refresh profiles from the dashboard. Check the dashboard login."
+                    }
+                }
+            },
             onSelect = { id ->
                 select(
                     work = { controller.select(id) },
@@ -184,12 +197,18 @@ fun ServersRoute(
             onAdd = { server -> if (!selecting) onAdd(server) },
             onAutoSwitch = { on -> if (!selecting) scope.launch { controller.setAutoSwitch(on) } },
             onSelectProfile = { id, route ->
-                select(
-                    work = { controller.selectProfile(id, route) },
-                    failureMessage = "Could not connect to this profile. Check its route and API key, then try again.",
-                )
+                val profile = list.byId(id)?.profile(route)
+                if (profile != null && route.isNotEmpty() && !profile.hasApiKey) {
+                    editing = id to profile
+                } else {
+                    select(
+                        work = { controller.selectProfile(id, route) },
+                        failureMessage = "Could not connect to this profile. Check its route and API key, then try again.",
+                    )
+                }
             },
             onEditProfile = { id, profile -> if (!selecting) editing = id to profile },
+            onDiscoverProfiles = { id -> if (!selecting) dashboardServer = id },
         ),
         modifier = modifier,
         selectionError = selectionError,
@@ -203,6 +222,12 @@ fun ServersRoute(
             onSave = { route, label, key -> controller.saveProfile(serverId, route, label, key) },
             onDismiss = { editing = null },
         )
+    }
+    dashboardServer?.let { id ->
+        val server = list.byId(id)
+        if (server != null) DashboardLoginDialog(server, { url, username, password ->
+            controller.discoverProfiles(id, url, username, password)
+        }, { dashboardServer = null })
     }
 }
 
@@ -872,7 +897,43 @@ private fun ProfileRows(
             onClick = { actions.onEditProfile(server.id, null) },
             modifier = Modifier.testTag("add-profile-${server.id}"),
         ) { Text("Add profile") }
+        TextButton(enabled = !blocked, onClick = { actions.onDiscoverProfiles(server.id) }) { Text("Find profiles") }
     }
+}
+
+@Composable
+internal fun DashboardLoginDialog(server: ServerProfile, discover: suspend (String, String, String) -> Boolean, onDismiss: () -> Unit) {
+    var url by remember(server.id) { mutableStateOf(server.dashboardUrl.ifBlank { URLBuilder(server.baseUrl).apply { port = 9119 }.buildString().trimEnd('/') }) }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Find Hermes profiles") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Dashboard address", style = AppText.caption)
+                ProfileField(url, { url = it }, "dashboard-url", "Dashboard address")
+                Text("Username", style = AppText.caption)
+                ProfileField(username, { username = it }, "dashboard-user", "Username")
+                Text("Password", style = AppText.caption)
+                ProfileField(password, { password = it }, "dashboard-password", "Password", secret = true)
+                if (error) Text("Could not sign in or read profiles. Check the dashboard address and login.", color = AppColors.danger)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && url.isNotBlank() && username.isNotBlank() && password.isNotEmpty(), onClick = {
+                busy = true
+                scope.launch {
+                    try { if (discover(url, username, password)) onDismiss() else error = true }
+                    finally { busy = false }
+                }
+            }) { Text(if (busy) "Finding…" else "Sign in and find") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable

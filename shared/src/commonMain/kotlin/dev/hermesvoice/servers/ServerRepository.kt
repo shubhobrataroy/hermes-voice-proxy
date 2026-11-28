@@ -63,6 +63,20 @@ class ServerRepository(
 
     suspend fun key(id: String, route: String = ""): String? = keys.read(keySlot(id, route))
 
+    suspend fun dashboardLogin(id: String): String? = keys.read("$id/dashboard")
+
+    suspend fun saveDashboard(id: String, url: String, login: String) {
+        keys.write("$id/dashboard", login)
+        update(id) { it.copy(dashboardUrl = url) }
+    }
+
+    suspend fun addDiscoveredProfiles(id: String, profiles: List<HermesProfile>) {
+        update(id) { server ->
+            val existing = server.profiles.map { it.route }.toSet()
+            server.copy(profiles = server.profiles + profiles.filter { it.route !in existing }.distinctBy { it.route })
+        }
+    }
+
     suspend fun saveProfile(id: String, route: String, label: String, apiKey: String): HermesProfile {
         require(route.isEmpty() || isValidProfileRoute(route))
         val server = requireNotNull(_state.value.byId(id))
@@ -103,7 +117,10 @@ class ServerRepository(
             .filter { it.id != clash?.id && (!hostChanged || it.id != previous?.id) }
             .let { rest -> if (existing == null) rest + profile else rest.map { if (it.id == profile.id) profile else it } }
         if (clash != null) clash.profiles.forEach { keys.write(keySlot(clash.id, it.route), null) }
-        if (hostChanged && previous != null) previous.profiles.forEach { keys.write(keySlot(previous.id, it.route), null) }
+        if (hostChanged && previous != null) {
+            previous.profiles.forEach { keys.write(keySlot(previous.id, it.route), null) }
+            keys.write("${previous.id}/dashboard", null)
+        }
         val activeId = when {
             list.activeId == null -> profile.id
             list.activeId == clash?.id || (hostChanged && list.activeId == previous?.id) -> profile.id
@@ -124,6 +141,7 @@ class ServerRepository(
         val list = _state.value
         if (list.byId(id) == null) return
         list.byId(id)?.profiles?.forEach { keys.write(keySlot(id, it.route), null) }
+        keys.write("$id/dashboard", null)
         commit(
             list.copy(
                 servers = list.servers.filter { it.id != id },

@@ -28,6 +28,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /** How a saved server looked at its last check. */
 enum class ServerStatus { unknown, checking, online, needsKey, offline }
@@ -66,8 +71,39 @@ class ServersController(
     private val endSwitch: () -> Unit = {},
     private val prepareSwitch: suspend (ServerProfile, String) -> (() -> Boolean) = { _, _ -> { true } },
     private val initiallyBound: Pair<String, String>? = null,
+    private val dashboard: DashboardProfileDiscovery? = null,
 ) {
     val list: StateFlow<ServerList> get() = repository.state
+
+    suspend fun discoverProfiles(id: String, url: String, username: String, password: String): Boolean {
+        val discovery = dashboard ?: return false
+        val original = repository.state.value.byId(id) ?: return false
+        return try {
+            val profiles = discovery.list(url, username, password)
+            if (repository.state.value.byId(id)?.baseUrl != original.baseUrl) return false
+            val login = buildJsonObject { put("username", username); put("password", password) }.toString()
+            repository.saveDashboard(id, url, login)
+            repository.addDiscoveredProfiles(id, profiles)
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun refreshProfiles(id: String): Boolean {
+        val server = repository.state.value.byId(id) ?: return false
+        if (server.dashboardUrl.isEmpty()) return false
+        val login = try {
+            Json.parseToJsonElement(repository.dashboardLogin(id) ?: return false) as JsonObject
+        } catch (_: Exception) {
+            return false
+        }
+        val username = (login["username"] as? JsonPrimitive)?.content ?: return false
+        val password = (login["password"] as? JsonPrimitive)?.content ?: return false
+        return discoverProfiles(id, server.dashboardUrl, username, password)
+    }
 
     private val _health = MutableStateFlow<Map<String, ServerHealth>>(emptyMap())
     val health: StateFlow<Map<String, ServerHealth>> = _health.asStateFlow()

@@ -48,6 +48,7 @@ data class ServerProfile(
     val capabilities: ServerCapabilities? = null,
     val profiles: List<HermesProfile> = listOf(HermesProfile()),
     val lastProfileRoute: String = "",
+    val dashboardUrl: String = "",
 ) {
     fun profile(route: String): HermesProfile? = profiles.firstOrNull { it.route == route }
 }

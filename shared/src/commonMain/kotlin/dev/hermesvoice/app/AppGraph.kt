@@ -16,6 +16,9 @@ import dev.hermesvoice.platform.PlatformServices
 import dev.hermesvoice.servers.PrefsServerStore
 import dev.hermesvoice.servers.ServerRepository
 import dev.hermesvoice.servers.ServersController
+import dev.hermesvoice.servers.DashboardProfileDiscovery
+import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.client.plugins.HttpTimeout
 import dev.hermesvoice.settings.PrefsSettingsStore
 import dev.hermesvoice.settings.SettingsController
 import dev.hermesvoice.voice.VoiceEngines
@@ -152,6 +155,13 @@ class AppGraphLoader(private val platform: PlatformServices) {
             beginSwitch = { !voice.isBusy && conversation.beginSwitch() },
             endSwitch = conversation::endSwitch,
             initiallyBound = initialServer?.let { it.id to it.lastProfileRoute },
+            dashboard = DashboardProfileDiscovery {
+                platform.httpClient {
+                    followRedirects = false
+                    install(HttpCookies)
+                    install(HttpTimeout) { requestTimeoutMillis = 15_000 }
+                }
+            },
             prepareSwitch = { server, route ->
                 val store = storeFor(server.id, server.baseUrl, route)
                 val loaded = conversation.loadForSwitch(store)
