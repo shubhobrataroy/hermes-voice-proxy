@@ -5,12 +5,12 @@ import kotlinx.coroutines.flow.Flow
 /*
  * The voice session state machine:
  *
- *     idle -> listening -> thinking -> speaking -> (listening | idle)
+ *     idle -> preparing -> listening -> thinking -> speaking -> (preparing | idle)
  *
  * with interrupt from thinking/speaking back to listening.
  */
 
-enum class VoicePhase { idle, listening, thinking, speaking }
+enum class VoicePhase { idle, preparing, listening, thinking, speaking }
 
 data class VoiceSessionState(
     val phase: VoicePhase = VoicePhase.idle,

@@ -134,7 +134,7 @@ class VoiceSession(
 
     /** Start (or restart) listening. No-op while already listening. */
     suspend fun start() {
-        if (disposed || _state.value.phase == VoicePhase.listening) return
+        if (disposed || _state.value.phase == VoicePhase.listening || _state.value.phase == VoicePhase.preparing) return
         silentRetries = 0
         interruptWork()
         beginListening(clearTurn = false)
@@ -142,7 +142,7 @@ class VoiceSession(
 
     /**
      * The big talk button. Its meaning depends on the phase:
-     * idle -> listen; listening -> finish the utterance now;
+     * idle -> listen; preparing -> cancel; listening -> finish the utterance now;
      * thinking / speaking -> interrupt Hermes and listen.
      */
     suspend fun talkPressed() {
@@ -153,6 +153,7 @@ class VoiceSession(
                 if (_state.value.muted) set(_state.value.copy(muted = false))
                 start()
             }
+            VoicePhase.preparing -> end()
             VoicePhase.listening -> stt.stop()
             VoicePhase.thinking, VoicePhase.speaking -> interrupt()
         }
@@ -185,7 +186,7 @@ class VoiceSession(
     suspend fun setMuted(muted: Boolean) {
         if (disposed || muted == _state.value.muted) return
         trace("mute changed=$muted")
-        if (muted && _state.value.phase == VoicePhase.listening) {
+        if (muted && (_state.value.phase == VoicePhase.listening || _state.value.phase == VoicePhase.preparing)) {
             epoch++
             stopListening()
             set(
@@ -248,12 +249,11 @@ class VoiceSession(
         val listenStarted = timeSource.markNow()
         val locale = options().locale
         trace("stt started engine=${stt.id} locale=${locale ?: "default"} retry=$silentRetries")
-        // Load the on-device model while the user is still talking, so it is
-        // ready by the time Hermes has answered.
+        // Start warming the reply companion before the user speaks.
         warmUpVoicer()
         set(
             _state.value.copy(
-                phase = VoicePhase.listening,
+                phase = VoicePhase.preparing,
                 level = 0.0,
                 partialTranscript = "",
                 lastUserText = if (clearTurn) "" else _state.value.lastUserText,
@@ -269,11 +269,13 @@ class VoiceSession(
             }
             trace("stt prepared elapsed_ms=${listenStarted.elapsedNow().inWholeMilliseconds}")
         } catch (e: CancellationException) {
+            if (mine == epoch) set(_state.value.copy(phase = VoicePhase.idle))
             throw e
         } catch (e: Exception) {
             if (mine == epoch) fail(e)
             return
         }
+        set(_state.value.copy(phase = VoicePhase.listening))
         val job = launchNow {
             var heardPartial = false
             try {

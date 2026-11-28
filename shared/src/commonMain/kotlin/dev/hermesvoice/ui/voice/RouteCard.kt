@@ -156,7 +156,7 @@ internal enum class StepState { idle, done, active, next }
 /** Listening is step 1, Hermes working step 2, speaking step 3; idle shows the route at rest. */
 internal fun stepStates(phase: VoicePhase): List<StepState> {
     val at = when (phase) {
-        VoicePhase.idle -> return List(3) { StepState.idle }
+        VoicePhase.idle, VoicePhase.preparing -> return List(3) { StepState.idle }
         VoicePhase.listening -> 0
         VoicePhase.thinking -> 1
         VoicePhase.speaking -> 2
