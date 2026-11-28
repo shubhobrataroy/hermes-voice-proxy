@@ -67,6 +67,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
     private suspend fun build(): AppGraph {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
+        platform.prepare()
         val settingsStore = PrefsSettingsStore(platform.settings)
         val initialSettings = settingsStore.load()
         val serverStore = PrefsServerStore(platform.settings)
