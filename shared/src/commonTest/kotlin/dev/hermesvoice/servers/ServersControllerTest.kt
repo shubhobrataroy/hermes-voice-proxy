@@ -2,6 +2,7 @@ package dev.hermesvoice.servers
 
 import com.russhwolf.settings.MapSettings
 import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.connection.ConnectionStatus
 import dev.hermesvoice.connection.ServerProbe
 import dev.hermesvoice.hermes.HermesApiFactory
 import dev.hermesvoice.hermes.HermesEndpoint
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -288,6 +290,67 @@ class ServersControllerTest {
         c.save(a.id, "A", "http://a:1", "new")
         runCurrent()
         assertEquals(HermesEndpoint("http://a:1", "new"), connection.activeEndpoint.value)
+    }
+
+    /** A server in use whose connection failed because it was down. */
+    private suspend fun TestScope.downAtStart(): Pair<ServersController, ServerProfile> {
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "ka")
+        repo.setActive(a.id)
+        assertFalse(c.restore())
+        assertEquals(ConnectionStatus.failed, connection.state.value.status)
+        return c to a
+    }
+
+    @Test
+    fun aCheckThatFindsTheServerInUseBackReconnects() = runTest {
+        val (c, a) = downAtStart()
+        online("http://a:1")
+        c.check(a.id)
+        runCurrent()
+        assertEquals(ConnectionStatus.connected, connection.state.value.status)
+        assertEquals(HermesEndpoint("http://a:1", "ka"), connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun aCheckOfAnotherServerDoesNotReconnect() = runTest {
+        val (c, _) = downAtStart()
+        online("http://b:1")
+        val b = repo.save(null, "B", "http://b:1", "")
+        c.check(b.id)
+        runCurrent()
+        assertEquals(ConnectionStatus.failed, connection.state.value.status)
+        assertNull(connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun aCheckAfterAnExplicitDisconnectDoesNotReconnect() = runTest {
+        online("http://a:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "")
+        c.select(a.id)
+        connection.disconnect()
+        c.check(a.id)
+        runCurrent()
+        assertEquals(ConnectionStatus.disconnected, connection.state.value.status)
+    }
+
+    @Test
+    fun retriesReconnectOnceTheServerIsBack() = runTest {
+        val (c, _) = downAtStart()
+        val retries = backgroundScope.launch { c.keepReconnecting() }
+        runCurrent()
+        assertEquals(ConnectionStatus.failed, connection.state.value.status)
+        online("http://a:1")
+        advanceTimeBy(ServersController.RETRY_INTERVAL + 1.seconds)
+        runCurrent()
+        assertEquals(ConnectionStatus.connected, connection.state.value.status)
+        // Nothing left to retry: no more requests while connected.
+        val requests = made.size
+        advanceTimeBy(ServersController.RETRY_INTERVAL * 3)
+        runCurrent()
+        assertEquals(requests, made.size)
+        retries.cancel()
     }
 
     @Test
