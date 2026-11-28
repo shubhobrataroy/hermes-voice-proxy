@@ -22,11 +22,13 @@ import dev.hermesvoice.voice.VoiceEngines
 import dev.hermesvoice.voice.VoiceSessionController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Everything that lives as long as the app: stores, controllers, the model manager and the
@@ -49,17 +51,28 @@ class AppGraph internal constructor(
     val servers: ServersController,
     /** Tests an address for the Connect form opened from Servers, without connecting. */
     val serverTester: ServerTester,
-    /** True when a server was saved by an earlier run, so the app opens on Voice. */
-    val startConnected: Boolean,
-)
+) {
+    /**
+     * True when a server is saved, so the app opens on Voice. Read each time the screen is
+     * built: the graph outlives the screen, and a server may have been added since the graph
+     * was made.
+     */
+    val startConnected: Boolean
+        get() = servers.list.value.active != null || !settings.state.value.serverUrl.isNullOrEmpty()
+}
 
 /** Builds the [AppGraph] on first use and hands the same one to every later caller. */
 class AppGraphLoader(private val platform: PlatformServices) {
     private val mutex = Mutex()
     private var graph: AppGraph? = null
 
+    /**
+     * The graph, building it on the first call. A build that has started always finishes, even
+     * when the caller goes away (the screen is closed while loading): a half-built graph has
+     * controllers already running, and building again would make a second set of them.
+     */
     suspend fun get(): AppGraph = mutex.withLock {
-        graph ?: build().also { graph = it }
+        graph ?: withContext(NonCancellable) { build().also { graph = it } }
     }
 
     private suspend fun build(): AppGraph {
@@ -129,8 +142,9 @@ class AppGraphLoader(private val platform: PlatformServices) {
 
         // Reconnect to the server in use in the background; the UI shows "Connecting…" until
         // this settles.
-        val hasServer = serverRepository.state.value.active != null || !initialSettings.serverUrl.isNullOrEmpty()
-        if (hasServer) scope.launch { servers.restore() }
+        if (serverRepository.state.value.active != null || !initialSettings.serverUrl.isNullOrEmpty()) {
+            scope.launch { servers.restore() }
+        }
 
         return AppGraph(
             platform = platform,
@@ -143,7 +157,6 @@ class AppGraphLoader(private val platform: PlatformServices) {
             voice = voice,
             servers = servers,
             serverTester = ServerTester(probe),
-            startConnected = hasServer,
         )
     }
 }

@@ -94,6 +94,12 @@ class VoiceSessionController(
     private var companion: CompanionModel? = null
     private var disposed = false
 
+    /** Screens of the app that are visible. Two overlap while one replaces another. */
+    private var visibleScreens = 0
+
+    /** True once every screen that was shown has been hidden. */
+    private var hidden = false
+
     private val watcher: Job
 
     init {
@@ -110,6 +116,27 @@ class VoiceSessionController(
      * (text-only fallback, or Hermes native voice which is not implemented).
      */
     val voiceAvailable: Boolean get() = currentRoute() == ActiveVoiceRoute.onDevice
+
+    /** A screen of the app became visible. */
+    fun screenShown() {
+        visibleScreens++
+        hidden = false
+    }
+
+    /**
+     * A screen of the app went away. When none is left, listening stops: the user is no longer
+     * looking, and phones silence a background app's microphone. A reply on its way is still
+     * spoken, but hands-free does not start listening again after it.
+     */
+    suspend fun screenHidden() {
+        if (visibleScreens == 0) return
+        if (--visibleScreens > 0) return
+        hidden = true
+        if (_state.value.phase == VoicePhase.listening) {
+            log("session=$sessionNumber end reason=app_hidden")
+            built.session.end()
+        }
+    }
 
     /** The big talk button. */
     suspend fun talkPressed() {
@@ -268,7 +295,7 @@ class VoiceSessionController(
             options = {
                 val s = settings.state.value
                 VoiceSessionOptions(
-                    handsFree = s.handsFree,
+                    handsFree = s.handsFree && !hidden,
                     locale = s.spokenLanguage,
                     narrate = s.narrateThinking,
                     // A model-based recogniser waits 8 s for speech by itself; the

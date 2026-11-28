@@ -44,7 +44,11 @@ class FakePlatformServices(
     override val runsModels: Boolean = true,
     /** What [requestMicPermission] answers; change it between calls. */
     var micPermission: Boolean = true,
+    /** Runs inside [prepare], so a test can hold the app's start-up there. */
+    private val onPrepare: suspend () -> Unit = {},
 ) : PlatformServices {
+    override suspend fun prepare() = onPrepare()
+
     override val settings: Settings = MapSettings()
     override val apiKeyStore: ApiKeyStore = MemoryApiKeyStore()
     override val serverKeyStore: ServerKeyStore = InMemoryServerKeyStore()
