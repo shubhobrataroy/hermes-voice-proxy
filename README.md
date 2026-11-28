@@ -35,8 +35,8 @@ So each machine does the job it is good at. You talk to the phone. The phone rec
 
 ```mermaid
 flowchart LR
-  you(["You"]) <-- voice --> phone["This phone<br>listens and speaks"]
-  phone <-- text only --> hermes["Hermes server<br>thinks and acts"]
+  you(["You"]) <-->|voice| phone["This phone<br>listens and speaks"]
+  phone <-->|text only| hermes["Hermes server<br>thinks and acts"]
   classDef device fill:#DCF3EE,stroke:#0B7D70,color:#121317
   classDef server fill:#E8EBFD,stroke:#4A5FD6,color:#121317
   class phone device
