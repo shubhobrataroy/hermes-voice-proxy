@@ -158,7 +158,13 @@ object Lfm3Service {
    * Speaks [text] and returns its timings when the last sample has played, or as soon as [stop]
    * is called (blocking; call off the main thread). [silent] makes the speech without playing it.
    */
-  fun speak(text: String, system: String, workDir: File?, silent: Boolean = false): JSONObject {
+  fun speak(
+    text: String,
+    system: String,
+    workDir: File?,
+    silent: Boolean = false,
+    onPlaybackStarted: (() -> Unit)? = null,
+  ): JSONObject {
     val called = System.nanoTime()
     val job = synchronized(lock) {
       val ready = prefetched.remove(text)
@@ -168,7 +174,7 @@ object Lfm3Service {
       (ready ?: Job(text, system).also { start(it, workDir) }).also { current = it }
     }
     val played = try {
-      playThread.submit(java.util.concurrent.Callable { Playback(job, called, silent).run() }).get()
+      playThread.submit(java.util.concurrent.Callable { Playback(job, called, silent, onPlaybackStarted).run() }).get()
     } catch (e: java.util.concurrent.ExecutionException) {
       throw e.cause ?: e
     } finally {
@@ -210,7 +216,12 @@ object Lfm3Service {
    * head start that lets the rest arrive in time (length is guessed from the text, rtf measured
    * on this sentence so far). The wait is capped so a very slow phone still starts speaking.
    */
-  private class Playback(private val job: Job, private val called: Long, private val silent: Boolean) {
+  private class Playback(
+    private val job: Job,
+    private val called: Long,
+    private val silent: Boolean,
+    private val onPlaybackStarted: (() -> Unit)?,
+  ) {
     fun run(): JSONObject {
       val out = JSONObject()
       val estimate = maxOf(1.5, job.text.length * SECONDS_PER_CHAR)
@@ -250,6 +261,12 @@ object Lfm3Service {
       track = t
       var written = 0L
       var firstSoundNs = -1L
+      fun detectPlaybackStart() {
+        if (firstSoundNs < 0 && t.playbackHeadPosition > 0) {
+          firstSoundNs = System.nanoTime()
+          onPlaybackStarted?.invoke()
+        }
+      }
       try {
         // Playback already has its lead-in buffered above. A short utterance can
         // end before it fills AudioTrack's default one-second start threshold.
@@ -262,22 +279,23 @@ object Lfm3Service {
             if (n <= 0) break
             off += n
             written += n
-            if (firstSoundNs < 0 && t.playbackHeadPosition > 0) firstSoundNs = System.nanoTime()
+            detectPlaybackStart()
           }
         }
         for (c in held) write(c)
         while (!job.cancelled && !ended) {
           val chunk = job.chunks.poll(20, TimeUnit.MILLISECONDS)
-          if (firstSoundNs < 0 && t.playbackHeadPosition > 0) firstSoundNs = System.nanoTime()
+          detectPlaybackStart()
           if (chunk == null) continue
           if (chunk.isEmpty()) ended = true else write(chunk)
         }
         // let what was written play out
         val t0 = System.nanoTime()
         while (!job.cancelled && t.playbackHeadPosition < written && System.nanoTime() - t0 < 10_000_000_000L) {
-          if (firstSoundNs < 0 && t.playbackHeadPosition > 0) firstSoundNs = System.nanoTime()
+          detectPlaybackStart()
           Thread.sleep(5)
         }
+        if (!job.cancelled) detectPlaybackStart()
         out.put("underruns", t.underrunCount)
       } finally {
         track = null
