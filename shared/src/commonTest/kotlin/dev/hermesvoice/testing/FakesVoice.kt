@@ -3,6 +3,7 @@ package dev.hermesvoice.testing
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.SttEvent
 import dev.hermesvoice.voice.SttFinal
+import dev.hermesvoice.voice.PrefetchingTextToSpeech
 import dev.hermesvoice.voice.TextToSpeech
 import dev.hermesvoice.voice.audio.MicSource
 import dev.hermesvoice.voice.engines.PcmPlayer
@@ -140,7 +141,7 @@ class FakeStt : SpeechToText {
 }
 
 /** Records what was spoken; each sentence lasts until [finishSentence] or [stop]. */
-class FakeTts : TextToSpeech {
+open class FakeTts : TextToSpeech {
     val spoken: MutableList<String> = mutableListOf()
     private var inFlight: CompletableDeferred<Unit>? = null
     var stopCount = 0
@@ -175,6 +176,15 @@ class FakeTts : TextToSpeech {
     }
 
     override suspend fun dispose() {}
+}
+
+/** [FakeTts] that also records prefetch hints, like the Kokoro and Piper voices. */
+class FakePrefetchTts(override val lookAhead: Int = 1) : FakeTts(), PrefetchingTextToSpeech {
+    val prefetched: MutableList<String> = mutableListOf()
+
+    override fun prefetch(text: String) {
+        prefetched.add(text)
+    }
 }
 
 /** Microphone driven by the test through [channel]; [cancelled] once capture stopped. */
@@ -236,11 +246,19 @@ class FakeSynth : Synthesizer {
         loadError?.let { throw it }
     }
 
+    /** Virtual milliseconds each text takes to make (0: instant). */
+    var delayMs: (String) -> Long = { 0L }
+
+    /** Samples per clip; at 22050 Hz, 22050 is one second of speech. */
+    var samples: Int = 100
+
     override suspend fun synthesize(text: String): SynthesizedAudio {
         texts.add(text)
         synthError?.let { throw it }
         hold?.await()
-        return SynthesizedAudio(FloatArray(100), 22050)
+        val wait = delayMs(text)
+        if (wait > 0) kotlinx.coroutines.delay(wait)
+        return SynthesizedAudio(FloatArray(samples), 22050)
     }
 }
 

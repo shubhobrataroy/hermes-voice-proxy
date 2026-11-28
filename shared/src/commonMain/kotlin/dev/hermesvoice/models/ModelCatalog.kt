@@ -55,8 +55,9 @@ val defaultModelCatalog: List<ModelSpec> = listOf(
         name = "Kokoro",
         kind = ModelKind.tts,
         runtime = ModelRuntime.sherpaKokoro,
-        summary = "The most natural voice here. Larger, and slower to start each " +
-            "sentence on mid-range phones.",
+        summary = "The most natural voice here. Larger, and on mid-range phones " +
+            "it waits a moment before it starts talking so it does not pause " +
+            "between sentences.",
         languages = "English (US, UK)",
         // Only the US English lexicon is loaded (see `params`), so English is
         // all it reads here.

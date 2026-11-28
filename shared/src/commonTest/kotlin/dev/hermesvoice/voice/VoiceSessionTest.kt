@@ -9,6 +9,7 @@ import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.InMemoryConversationStore
 import dev.hermesvoice.testing.FakeCompanionModel
 import kotlinx.coroutines.flow.flowOf
+import dev.hermesvoice.testing.FakePrefetchTts
 import dev.hermesvoice.testing.FakeTts
 import dev.hermesvoice.testing.ReplyFeed
 import dev.hermesvoice.testing.ScriptedStt
@@ -30,9 +31,9 @@ import kotlin.test.assertTrue
 internal class SessionRig(
     private val test: TestScope,
     var handsFree: Boolean = true,
+    val tts: FakeTts = FakeTts(),
 ) {
     val stt = ScriptedStt()
-    val tts = FakeTts()
     val sent = mutableListOf<String>()
     var cancelSendCount = 0
     lateinit var reply: ReplyFeed
@@ -237,6 +238,80 @@ class VoiceSessionTest {
         r.tts.finishSentence()
         r.settle()
         assertEquals(VoicePhase.listening, r.state.phase)
+    }
+
+    @Test
+    fun aSentenceThatArrivesWhileOneIsPlayingIsPrefetchedAtOnce() = runTest {
+        val tts = FakePrefetchTts()
+        val r = SessionRig(this, tts = tts)
+        r.session.talkPressed()
+        r.stt.hear("hi")
+        r.settle()
+        r.reply.add("One. ")
+        r.settle()
+        assertEquals(listOf("One."), tts.spoken)
+        // Nothing queued behind it yet, so nothing to prepare.
+        assertTrue(tts.prefetched.isEmpty())
+
+        // Hermes writes the next sentence while the first one plays: it is
+        // prepared now, not when the first one ends.
+        r.reply.add("Two. ")
+        r.settle()
+        assertEquals(listOf("Two."), tts.prefetched)
+
+        // A third sentence waits behind the second; it is prepared once the
+        // second starts playing, so one sentence is made ahead at a time.
+        r.reply.add("Three.")
+        r.reply.close()
+        r.settle()
+        assertEquals(listOf("Two."), tts.prefetched)
+        tts.finishSentence()
+        r.settle()
+        assertEquals(listOf("One.", "Two."), tts.spoken)
+        assertEquals(listOf("Two.", "Three."), tts.prefetched)
+        tts.finishSentence()
+        r.settle()
+        tts.finishSentence()
+        r.settle()
+        assertEquals(listOf("One.", "Two.", "Three."), tts.spoken)
+        assertEquals(VoicePhase.listening, r.state.phase)
+    }
+
+    @Test
+    fun aVoiceThatWorksTwoAheadIsGivenTheNextTwoSentences() = runTest {
+        val tts = FakePrefetchTts(lookAhead = 2)
+        val r = SessionRig(this, tts = tts)
+        r.session.talkPressed()
+        r.stt.hear("hi")
+        r.settle()
+        r.reply.add("One. ")
+        r.settle()
+        r.reply.add("Two. Three. Four.")
+        r.reply.close()
+        r.settle()
+        assertEquals(listOf("Two.", "Three."), tts.prefetched)
+        tts.finishSentence()
+        r.settle()
+        assertEquals(listOf("One.", "Two."), tts.spoken)
+        assertEquals(listOf("Two.", "Three.", "Three.", "Four."), tts.prefetched)
+    }
+
+    @Test
+    fun aSentenceQueuedAfterSpeechCaughtUpIsSpokenNotPrefetched() = runTest {
+        val tts = FakePrefetchTts()
+        val r = SessionRig(this, tts = tts)
+        r.session.talkPressed()
+        r.stt.hear("hi")
+        r.settle()
+        r.reply.add("One. ")
+        r.settle()
+        tts.finishSentence()
+        r.settle()
+        r.reply.add("Two.")
+        r.reply.close()
+        r.settle()
+        assertEquals(listOf("One.", "Two."), tts.spoken)
+        assertTrue(tts.prefetched.isEmpty())
     }
 
     @Test
