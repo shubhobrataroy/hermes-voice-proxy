@@ -76,6 +76,42 @@ class ServersControllerTest {
         status = HttpStatusCode.ServiceUnavailable
         assertEquals(ProfileRefreshResult.unavailable, controller.findProfiles(server.id))
     }
+
+    @Test
+    fun savedLoginWithNoAddressCanBeRecoveredWithJustTheDashboardAddress() = runTest {
+        val requests = mutableListOf<String>()
+        val dashboard = DashboardProfileDiscovery {
+            HttpClient(MockEngine { request ->
+                requests += request.url.toString()
+                if (request.url.encodedPath == "/auth/password-login") respond("{}")
+                else respond("""{"profiles":[{"name":"coding"}]}""")
+            }) { install(HttpCookies) }
+        }
+        val controller = make(dashboard = dashboard)
+        val server = repo.save(null, "Home", "http://home:8642", "key")
+        val loginSlot = "${server.id}/dashboard"
+        val dashboardUrl = "https://dashboard.example.test"
+        keys.write(loginSlot, """{"username":"synthetic","password":"synthetic"}""")
+
+        assertEquals(ProfileRefreshResult.dashboardAddressRequired, controller.findProfiles(server.id))
+        assertTrue(requests.isEmpty())
+        assertTrue(controller.discoverWithSavedLogin(server.id, "$dashboardUrl/"))
+        assertEquals(listOf("$dashboardUrl/auth/password-login", "$dashboardUrl/api/profiles"), requests)
+        assertEquals(dashboardUrl, repo.state.value.byId(server.id)?.dashboardUrl)
+        assertNotNull(repo.state.value.byId(server.id)?.profile("coding"))
+
+        // The saved origin can restore the server record, but a different one needs a fresh login.
+        val savedLogin = keys.read(loginSlot)
+        assertNotNull(savedLogin)
+        repo.saveDashboard(server.id, "", savedLogin)
+        requests.clear()
+        assertFalse(controller.discoverWithSavedLogin(server.id, "https://different.example.test"))
+        assertTrue(requests.isEmpty())
+        assertEquals(ProfileRefreshResult.refreshed, controller.findProfiles(server.id))
+        assertEquals(dashboardUrl, repo.state.value.byId(server.id)?.dashboardUrl)
+        assertEquals(listOf("$dashboardUrl/auth/password-login", "$dashboardUrl/api/profiles"), requests)
+    }
+
     @Test
     fun pastedNamedProfileDoesNotReplaceRootCredential() = runTest {
         online("http://a:1")
