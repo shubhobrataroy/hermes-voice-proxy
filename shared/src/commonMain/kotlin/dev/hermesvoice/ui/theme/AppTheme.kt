@@ -25,6 +25,9 @@ import dev.hermesvoice.resources.inter_500
 import dev.hermesvoice.resources.inter_600
 import dev.hermesvoice.resources.jetbrainsmono_400
 import dev.hermesvoice.resources.jetbrainsmono_500
+import dev.hermesvoice.resources.noto_sans_bengali_500
+import dev.hermesvoice.resources.noto_sans_bengali_600
+import androidx.compose.ui.text.intl.Locale
 
 /** Inter, the face of all text. Weights 400, 500 and 600 are bundled. */
 @Composable
@@ -32,6 +35,18 @@ fun interFamily(): FontFamily = FontFamily(
     Font(Res.font.inter_400, FontWeight.Normal),
     Font(Res.font.inter_500, FontWeight.Medium),
     Font(Res.font.inter_600, FontWeight.SemiBold),
+)
+
+/**
+ * Noto Sans Bengali, for Bangla text (the app in Bangla, and Bangla words such as the language
+ * pill's বাংলা). Weights 500 and 600 are bundled; regular text uses 500, which reads closest to
+ * Inter 400 in Bangla script. Latin letters the face lacks fall back to the platform font.
+ */
+@Composable
+fun notoBengaliFamily(): FontFamily = FontFamily(
+    Font(Res.font.noto_sans_bengali_500, FontWeight.Normal),
+    Font(Res.font.noto_sans_bengali_500, FontWeight.Medium),
+    Font(Res.font.noto_sans_bengali_600, FontWeight.SemiBold),
 )
 
 /** JetBrains Mono, for technical strings such as hostnames. Weights 400 and 500 are bundled. */
@@ -186,7 +201,8 @@ val AppText: AppTextStyles
 /** Light theme built from the design tokens. */
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
-    val inter = interFamily()
+    // With the app in Bangla the whole type scale uses the Bangla face.
+    val inter = if (Locale.current.language == "bn") notoBengaliFamily() else interFamily()
     val jetBrainsMono = jetBrainsMonoFamily()
     val textStyles = remember(inter, jetBrainsMono) {
         AppTextStyles(inter, jetBrainsMono)
