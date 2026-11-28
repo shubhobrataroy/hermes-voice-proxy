@@ -60,6 +60,20 @@ The catalog IDs identify the app's supported subsets. The message definitions co
 
 The phone's built-in voice and recogniser remain as no-download fallbacks. Android 12 or newer (`minSdk` 31).
 
+### Model and library licences
+
+The model files are not in this repository. The app downloads them at runtime, and each comes with its own terms, which are separate from this project's licence. Check them before any commercial use.
+
+| Component | Licence | Commercial use |
+| --- | --- | --- |
+| Gemma 4 E2B | [Apache 2.0](https://ai.google.dev/gemma/docs/gemma_4_license) | Yes. Google also publishes Gemma terms of use and a prohibited-use policy; check those too. |
+| LFM3 Omni 2B | [LFM Open License v1.0](https://huggingface.co/litert-community/LFM3-Omni-2B-LiteRT/blob/main/LICENSE) | Only for organisations under US$10M annual revenue. Redistribution must include the licence and keep its notices. |
+| Moonshine Tiny | [MIT](https://github.com/usefulsensors/moonshine/blob/main/LICENSE) | Yes |
+| Kokoro | [Apache 2.0](https://huggingface.co/hexgrad/Kokoro-82M) | Yes |
+| Piper · Lessac | Trained on the [Blizzard 2013 Lessac data](https://www.cstr.ed.ac.uk/projects/blizzard/2013/lessac_blizzard2013/license.html), licensed for research only | **No.** That data licence excludes commercial voice-synthesis products. |
+| sherpa-onnx, LiteRT-LM | Apache 2.0 | Yes |
+| Transcription SDK AAR (`androidApp/libs/`) | Closed source, all rights reserved | Only in builds of this app; see `androidApp/libs/README.md` |
+
 ## Phone tools for Hermes (MCP)
 
 The app can run a small [MCP](https://modelcontextprotocol.io) server on the phone, so Hermes can act here. Switch on **Settings → Hermes on this phone → Alarms and reminders**; **Connect Hermes** then shows the block to add to `~/.hermes/config.yaml` (the phone's address, port 8765, and an access key), and **Scheduled** lists what is waiting, with a Cancel button for each.
