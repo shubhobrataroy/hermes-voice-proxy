@@ -7,6 +7,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -102,6 +103,13 @@ class VoicePickerScreenTest {
     }
 
     @Test
+    fun aPreviewThatEndsAtOnceDoesNotStayPlaying() = runComposeUiTest {
+        showPicker()
+        tap("voice-preview")
+        onNodeWithContentDescription("Preview Phone voice").assertExists()
+    }
+
+    @Test
     fun aVoiceWhoseModelIsMissingCannotBeUsed() = runComposeUiTest {
         showPicker(statuses = mapOf(ModelIds.lfm3OmniVoice to installed))
         assertTrue(onAllNodesWithTag("voice-use-${ModelIds.lfm3OmniVoice}").fetchSemanticsNodes().isEmpty())
@@ -116,10 +124,11 @@ class VoicePickerScreenTest {
     }
 
     @Test
-    fun automaticWithAServerVoiceSaysTheServerSpeaks() = runComposeUiTest {
+    fun aServerVoiceIsOfferedButThePhoneVoiceIsStillTheOneNamed() = runComposeUiTest {
         showPicker(server = ServerVoiceInfo(host = "hermes.local", hasVoice = true))
-        assertHas("voice-now", "Now: Server voice.")
+        assertHas("voice-now", "Now: Phone voice.")
         assertHas("voice-server", "Offered")
+        assertHas("voice-server", "can't use its voice yet")
     }
 
     @Test

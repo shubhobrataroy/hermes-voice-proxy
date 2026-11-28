@@ -2,6 +2,8 @@ package dev.hermesvoice.ui.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -24,6 +28,8 @@ import dev.hermesvoice.chat.ConversationState
 import dev.hermesvoice.chat.MessageOrigin
 import dev.hermesvoice.chat.MessageRole
 import dev.hermesvoice.chat.MessageStatus
+import dev.hermesvoice.chat.a2ui.ReplyComponent
+import dev.hermesvoice.chat.a2ui.ReplySurface
 import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.InMemoryConversationStore
 import dev.hermesvoice.ui.theme.AppTheme
@@ -53,6 +59,7 @@ private class Harness(initial: ConversationState = ConversationState()) {
     )
 
     val played = mutableListOf<String>()
+    val choices = mutableListOf<Pair<String, String>>()
     var voiceOpened = 0
     var speaking by mutableStateOf(false)
     var stopSpeakingCalls = 0
@@ -73,6 +80,8 @@ private class Harness(initial: ConversationState = ConversationState()) {
                             speaking = false
                         },
                         onOpenVoice = { voiceOpened++ },
+                        onChoice = { messageId, componentId -> choices += messageId to componentId },
+                        activeEndpoint = "http://test",
                     )
                 }
             }
@@ -292,6 +301,75 @@ class ChatScreenTest {
     }
 
     @Test
+    fun completedCardShowsChoicesAndReplaysProse() = withHarness(
+        ConversationState(
+            sessionId = "session",
+            messages = listOf(
+                message("u", MessageRole.user, "Openings?"),
+                message("a", MessageRole.assistant, "Two openings tomorrow.").copy(
+                    surface = choicesSurface(), surfaceSessionId = "session", surfaceEndpoint = "http://test",
+                ),
+            ),
+        ),
+    ) { h ->
+        onNodeWithText("10:00 AM").assertIsDisplayed()
+        onNodeWithText("2:30 PM").assertIsDisplayed()
+        onNodeWithTag("a2ui-choice-late").assertHasClickAction().performClick()
+        assertEquals(listOf("a" to "late"), h.choices)
+        onNodeWithText("Play again").performClick()
+        assertEquals(listOf("Two openings tomorrow."), h.played)
+    }
+
+    @Test
+    fun consumedAndHistoricalChoicesAreReadableButNotClickable() = withHarness(
+        ConversationState(
+            sessionId = "session",
+            messages = listOf(
+                message("a", MessageRole.assistant, "Openings.").copy(
+                    surface = choicesSurface(), surfaceSessionId = "session", surfaceEndpoint = "http://test", choicesConsumed = true,
+                ),
+            ),
+        ),
+    ) { _ ->
+        onNodeWithText("2:30 PM").assertIsDisplayed()
+        onNodeWithTag("a2ui-choice-late").assertHasNoClickAction()
+    }
+
+    @Test
+    fun choicesFromAnotherEndpointAreNotClickable() = withHarness(
+        ConversationState(sessionId = "session", messages = listOf(
+            message("a", MessageRole.assistant, "Openings.").copy(
+                surface = choicesSurface(), surfaceSessionId = "session", surfaceEndpoint = "http://old",
+            ),
+        )),
+    ) { _ ->
+        onNodeWithTag("a2ui-choice-late").assertHasNoClickAction()
+    }
+
+    @Test
+    fun generatedSummaryIsNotRepeatedAboveCard() = withHarness(
+        ConversationState(messages = listOf(
+            message("a", MessageRole.assistant, "10:00 AM. 2:30 PM").copy(surface = choicesSurface()),
+        )),
+    ) { h ->
+        assertEquals(0, count("10:00 AM. 2:30 PM"))
+        onNodeWithText("10:00 AM").assertIsDisplayed()
+        onNodeWithText("Play again").performClick()
+        assertEquals(listOf("10:00 AM. 2:30 PM"), h.played)
+    }
+
+    @Test
+    fun actionFailureDoesNotOfferGenericRetry() = withHarness(
+        ConversationState(messages = listOf(
+            message("u", MessageRole.user, "2:30 PM").copy(actionContent = "action"),
+            message("a", MessageRole.assistant, "", status = MessageStatus.failed, error = "Request fresh choices."),
+        )),
+    ) { _ ->
+        onNodeWithText("Request fresh choices.").assertIsDisplayed()
+        assertEquals(0, countTag("chat-retry"))
+    }
+
+    @Test
     fun newConversationClearsTheTranscript() = withHarness(
         ConversationState(
             messages = listOf(
@@ -303,6 +381,30 @@ class ChatScreenTest {
         onNodeWithTag("chat-new-conversation").performClick()
         waitForIdle()
         assertEquals(1, count("Ask Hermes anything. Type below or tap the mic to talk."))
+    }
+
+    @Test
+    fun resizingViewportKeepsFollowingTheEndOfACompletedCard() = runComposeUiTest {
+        val h = Harness(ConversationState(messages = listOf(
+            message("u", MessageRole.user, "Show schedule"),
+            message("a", MessageRole.assistant, "Two openings.").copy(surface = choicesSurface()),
+        )))
+        var height by mutableStateOf(844.dp)
+        try {
+            setContent {
+                AppTheme {
+                    Box(Modifier.width(390.dp).height(height)) {
+                        ChatScreen(conversation = h.controller, onPlayAgain = {})
+                    }
+                }
+            }
+            waitForIdle()
+            height = 400.dp
+            waitForIdle()
+            onNodeWithText("2:30 PM").assertIsDisplayed()
+        } finally {
+            h.close()
+        }
     }
 
     // The list keeps the newest message in view.
@@ -323,3 +425,15 @@ class ChatScreenTest {
         assertFalse(count("question 2") > 0, "an early message is scrolled out of the list")
     }
 }
+
+private fun choicesSurface() = ReplySurface(
+    id = "times", summary = "10:00 AM. 2:30 PM", catalogId = ReplySurface.CHOICES_CATALOG,
+    components = listOf(
+        ReplyComponent.Card("root", "column"),
+        ReplyComponent.Column("column", listOf("early", "late")),
+        ReplyComponent.Button("early", "early-label", "select", mapOf("time" to "10:00")),
+        ReplyComponent.Text("early-label", "10:00 AM"),
+        ReplyComponent.Button("late", "late-label", "select", mapOf("time" to "14:30")),
+        ReplyComponent.Text("late-label", "2:30 PM"),
+    ),
+)

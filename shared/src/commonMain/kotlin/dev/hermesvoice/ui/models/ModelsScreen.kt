@@ -133,7 +133,9 @@ fun ModelsScreen(
     fun installed(id: String?) = id != null && st(id).phase == ModelPhase.installed
 
     val free = freeSpace()?.takeIf { it < UNKNOWN_FREE_SPACE }
-    val ttsBuiltIn = !installed(current.ttsModelId)
+    // A voice that reads another model's files speaks only when those are on the phone too.
+    val ttsBuiltIn = !installed(current.ttsModelId) ||
+        current.ttsModelId?.let { manager.spec(it) }?.requires.orEmpty().any { !installed(it) }
     val sttBuiltIn = !installed(current.sttModelId)
 
     fun blockedReason(m: ModelSpec): String? {
@@ -529,6 +531,12 @@ private fun VoiceDownloads(
                     st.error?.let { Text(it, style = AppText.caption.copy(color = AppColors.onDangerSoft)) }
                 }
                 Spacer(Modifier.width(8.dp))
+                // A paused download keeps its partial files, so it can be dropped as well as resumed.
+                if (m.available && st.phase == ModelPhase.paused) {
+                    RowAction(
+                        "Delete", AppColors.onDangerSoft, "Delete ${m.name}", tag = "voice-delete-${m.id}",
+                    ) { onDelete(m) }
+                }
                 if (!m.available) {
                     Text(
                         "Not available",

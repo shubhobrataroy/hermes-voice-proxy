@@ -8,13 +8,20 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /** [ConversationStore] backed by platform preferences. */
-class PrefsConversationStore(private val settings: Settings) : ConversationStore {
+class PrefsConversationStore(
+    private val read: suspend () -> String?,
+    private val write: suspend (String) -> Unit,
+) : ConversationStore {
+    constructor(settings: Settings) : this(
+        read = { settings.getStringOrNull(KEY) },
+        write = { settings.putString(KEY, it) },
+    )
     /**
      * Returns null when nothing is stored or the stored data is unreadable.
      * Messages left `pending` by a killed app become `cancelled`.
      */
     override suspend fun load(): ConversationState? {
-        val raw = settings.getStringOrNull(KEY) ?: return null
+        val raw = read() ?: return null
         return try {
             val json = Json.parseToJsonElement(raw) as? JsonObject ?: return null
             val list = json["messages"] as? JsonArray ?: return null
@@ -42,7 +49,7 @@ class PrefsConversationStore(private val settings: Settings) : ConversationStore
                 "messages" to JsonArray(kept.map { it.toJson() }),
             ),
         )
-        settings.putString(KEY, json.toString())
+        write(json.toString())
     }
 
     companion object {

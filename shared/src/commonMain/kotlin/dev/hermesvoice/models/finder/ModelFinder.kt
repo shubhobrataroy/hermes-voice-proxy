@@ -342,8 +342,8 @@ fun findModels(
     val best = ranked.firstOrNull()?.takeIf { it.fits }
     val others = if (best == null) ranked else ranked.drop(1)
 
-    val choices = voiceChoices(answers, catalog, statuses, runsModels, formatBytes).associateBy { it.code }
-    val voices = langs.map { code -> voiceFor(code, best?.candidate, choices[code]) }
+    val choices = voiceChoices(answers, catalog, statuses, runsModels, formatBytes)
+    val voices = voicePlans(answers, best?.candidate, choices)
 
     val basedOn = buildList {
         add(answers.priority.label)
@@ -364,10 +364,33 @@ fun findModels(
     return FinderResult(best, others, voices, basedOn)
 }
 
-private fun voiceFor(code: String, best: Candidate?, choice: LanguageVoices?): VoicePlan {
+/**
+ * How each of [answers]'s languages will be spoken when [match] is the recogniser (null: the
+ * phone's own). [choices] come from [voiceChoices].
+ */
+fun voicePlans(answers: FinderAnswers, match: Candidate?, choices: List<LanguageVoices>): List<VoicePlan> {
+    val byCode = choices.associateBy { it.code }
+    return answers.languages.ifEmpty { listOf("en") }.map { code ->
+        val choice = byCode[code]
+        val byHand = choice != null && answers.voicePicks[code] == voicePickKey(choice.chosen)
+        voiceFor(code, match, choice, byHand)
+    }
+}
+
+/**
+ * The one voice to set for [plans]: that of the first language with a downloaded voice, or with
+ * the phone's voice picked by hand. Null means the phone's own voice.
+ */
+fun voiceIdToUse(answers: FinderAnswers, plans: List<VoicePlan>): String? =
+    answers.languages.ifEmpty { listOf("en") }.zip(plans)
+        .firstOrNull { (code, plan) -> plan.voiceId != null || answers.voicePicks[code] == PHONE_VOICE }
+        ?.second?.voiceId
+
+/** A voice picked by hand wins over the one [match] brings with it. */
+private fun voiceFor(code: String, match: Candidate?, choice: LanguageVoices?, byHand: Boolean): VoicePlan {
     val language = languageName(code)
-    val own = best?.voice
-    if (own != null && understands(own, code)) {
+    val own = match?.voice
+    if (own != null && understands(own, code) && (!byHand || choice?.chosen?.id == own.id)) {
         return VoicePlan(language, own.name, "Comes with it", neural = true, voiceId = own.id)
     }
     val voice = choice?.chosen
@@ -418,7 +441,8 @@ fun voiceChoices(
             .map { spec ->
                 val t = voiceTraits(spec.runtime)
                 val needs = spec.requires.mapNotNull { byId[it] }.filterNot(::installed)
-                val toDownload = if (installed(spec)) 0 else spec.downloadBytes + needs.sumOf { it.downloadBytes }
+                val own = if (installed(spec)) 0L else spec.downloadBytes
+                val toDownload = own + needs.sumOf { it.downloadBytes }
                 val size = buildString {
                     append(formatBytes(spec.downloadBytes))
                     for (n in needs) append(" + ${formatBytes(n.downloadBytes)} model")
@@ -427,7 +451,7 @@ fun voiceChoices(
                     id = spec.id,
                     name = spec.name,
                     caption = "${t.words} · $size",
-                    installed = installed(spec),
+                    installed = installed(spec) && needs.isEmpty(),
                     toDownload = toDownload,
                     overBudget = limit != null && toDownload > limit,
                 )
