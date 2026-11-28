@@ -328,6 +328,31 @@ class VoiceSessionControllerTest {
     }
 
     @Test
+    fun aTextTurnIsSentWithoutTheMicrophone() = runTest {
+        // Hands-free off: with it on, the session would listen for the next turn afterwards.
+        val r = ControllerRig(this, initial = AppSettings(handsFree = false), micPermission = false)
+        r.controller.startTextTurn("What can you do?")
+        runCurrent()
+        assertEquals(listOf("What can you do?" to MessageOrigin.spoken), r.conversation.sent)
+        assertEquals("What can you do?", r.state.lastUserText)
+        assertEquals(0, r.platform.micPermissionRequests)
+        assertEquals(0, r.stt.listenCount)
+    }
+
+    @Test
+    fun phoneOnlyKeepsTheRouteOnThePhone() = runTest {
+        val r = ControllerRig(
+            this,
+            initial = AppSettings(
+                voiceRoute = VoiceRoutePreference.hermes,
+                serverMode = dev.hermesvoice.settings.ServerMode.phoneOnly,
+            ),
+        )
+        assertTrue(r.controller.voiceAvailable)
+        assertEquals(ActiveVoiceRoute.onDevice, r.controller.activeRoute.value)
+    }
+
+    @Test
     fun gatewayContextDescribesTheEnginesAndSwitchesInUse() = runTest {
         val r = ControllerRig(
             this,
