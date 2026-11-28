@@ -45,7 +45,7 @@ class VoiceEnginesTest {
     fun noTtsModelIdUsesTheSystemVoice() = runTest {
         val tts = FakeTts()
         val platform = FakePlatformServices(systemTextToSpeech = tts)
-        val e = engines(models(listOf(ModelIds.piperLessac)), platform)
+        val e = engines(models(listOf(ModelIds.kokoro)), platform)
         assertSame(tts, e.textToSpeech(null))
     }
 
@@ -54,15 +54,15 @@ class VoiceEnginesTest {
         val tts = FakeTts()
         val platform = FakePlatformServices(systemTextToSpeech = tts)
         val e = engines(models(), platform)
-        assertSame(tts, e.textToSpeech(ModelIds.piperLessac))
+        assertSame(tts, e.textToSpeech(ModelIds.kokoro))
     }
 
     @Test
     fun aChosenAndInstalledVoiceIsANeuralTextToSpeech() = runTest {
-        val e = engines(models(listOf(ModelIds.piperLessac)))
-        val engine = e.textToSpeech(ModelIds.piperLessac)
+        val e = engines(models(listOf(ModelIds.kokoro)))
+        val engine = e.textToSpeech(ModelIds.kokoro)
         assertIs<NeuralTextToSpeech>(engine)
-        assertEquals(ModelIds.piperLessac, engine.id)
+        assertEquals(ModelIds.kokoro, engine.id)
     }
 
     // speechToText
@@ -99,11 +99,11 @@ class VoiceEnginesTest {
         val tts = FakeTts()
         val platform = FakePlatformServices(systemSpeechToText = stt, systemTextToSpeech = tts, runsModels = false)
         val e = engines(
-            models(listOf(ModelIds.moonshineTiny, ModelIds.piperLessac, ModelIds.lfm3Omni, ModelIds.lfm3OmniVoice)),
+            models(listOf(ModelIds.moonshineTiny, ModelIds.kokoro, ModelIds.lfm3Omni, ModelIds.lfm3OmniVoice)),
             platform,
         )
         assertSame(stt, e.speechToText(ModelIds.moonshineTiny))
-        assertSame(tts, e.textToSpeech(ModelIds.piperLessac))
+        assertSame(tts, e.textToSpeech(ModelIds.kokoro))
         assertSame(tts, e.textToSpeech(ModelIds.lfm3OmniVoice))
         assertNull(e.transcriberFor(byId(ModelIds.moonshineTiny), "/m"))
         assertNull(e.companionSpec())

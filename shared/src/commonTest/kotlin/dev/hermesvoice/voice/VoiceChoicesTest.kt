@@ -22,9 +22,9 @@ class VoiceChoicesTest {
 
     @Test
     fun anInstalledChoiceSpeaks() {
-        val statuses = mapOf(ModelIds.piperLessac to done)
-        assertEquals(ModelIds.piperLessac, effectiveVoiceId(catalog, statuses, ModelIds.piperLessac))
-        assertEquals("Piper · Lessac", effectiveVoiceName(catalog, statuses, ModelIds.piperLessac))
+        val statuses = mapOf(ModelIds.kokoro to done)
+        assertEquals(ModelIds.kokoro, effectiveVoiceId(catalog, statuses, ModelIds.kokoro))
+        assertEquals("Kokoro", effectiveVoiceName(catalog, statuses, ModelIds.kokoro))
     }
 
     @Test

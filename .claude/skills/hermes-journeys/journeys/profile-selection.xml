@@ -1,0 +1,28 @@
+<journey name="Switch Hermes profiles from Chat and Voice">
+  <description>
+    Start on Chat, connected to a real multiplexed Hermes gateway, with two
+    fresh authorized profiles saved as Personal and Coding. Use unique
+    synthetic test words for each run. Enter credentials outside this journey.
+  </description>
+  <actions>
+    <action>Tap the active server and profile on Chat</action>
+    <action>Tap Personal and verify that Chat opens with Personal selected</action>
+    <action>Send a message asking Hermes to repeat the Personal test word</action>
+    <action>Verify that the completed reply appears in Personal</action>
+    <action>Open the profile picker from Chat and select Coding</action>
+    <action>Verify that Coding opens without the Personal exchange</action>
+    <action>Send a message asking Hermes to repeat the Coding test word</action>
+    <action>Verify that the completed reply appears in Coding</action>
+    <action>Open Voice and verify that the connection control shows Coding</action>
+    <action>Start listening and speak a third test word in a request for Hermes</action>
+    <action>Wait for the reply and end the voice session</action>
+    <action>Open Chat and verify that the spoken exchange appears in Coding</action>
+    <action>Open the picker from Voice and select Personal</action>
+    <action>Verify that Voice is idle and shows Personal</action>
+    <action>Open Chat and verify that only the Personal exchange is visible</action>
+    <action>Send a follow-up message to Personal and wait for the reply</action>
+    <action>Force-stop and reopen the side-by-side app</action>
+    <action>Verify that Personal is selected and its follow-up is present in Chat</action>
+    <action>Switch back to Coding and verify that its typed and spoken exchanges are present</action>
+  </actions>
+</journey>

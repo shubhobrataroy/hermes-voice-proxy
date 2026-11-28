@@ -73,6 +73,40 @@ internal class SessionRig(
 
 class VoiceSessionTest {
     @Test
+    fun aRecognizerThatIsStillLoadingDoesNotShowAsListening() = runTest {
+        val r = SessionRig(this)
+        val prepared = CompletableDeferred<Boolean>()
+        r.stt.pendingPreparation = prepared
+        backgroundScope.launch { r.session.talkPressed() }
+        r.settle()
+
+        assertTrue(r.state.active)
+        assertEquals(VoicePhase.preparing, r.state.phase)
+        assertEquals(0, r.stt.listenCount)
+
+        prepared.complete(true)
+        r.settle()
+        assertEquals(VoicePhase.listening, r.state.phase)
+        assertEquals(1, r.stt.listenCount)
+    }
+
+    @Test
+    fun cancellingWhileTheRecognizerLoadsPreventsTheMicrophoneFromOpening() = runTest {
+        val r = SessionRig(this)
+        val prepared = CompletableDeferred<Boolean>()
+        r.stt.pendingPreparation = prepared
+        backgroundScope.launch { r.session.talkPressed() }
+        r.settle()
+
+        r.session.talkPressed()
+        assertEquals(VoicePhase.idle, r.state.phase)
+        prepared.complete(true)
+        r.settle()
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertEquals(0, r.stt.listenCount)
+    }
+
+    @Test
     fun decodedCardsNeverReachSpeechOrCompanionRewrite() = runTest {
         for (rewrite in listOf(false, true)) {
             val api = FakeHermesApi()
@@ -189,9 +223,11 @@ class VoiceSessionTest {
         assertEquals(
             listOf(
                 VoicePhase.idle,
+                VoicePhase.preparing,
                 VoicePhase.listening,
                 VoicePhase.thinking,
                 VoicePhase.speaking,
+                VoicePhase.preparing,
                 VoicePhase.listening,
             ),
             r.phases,
@@ -597,6 +633,24 @@ class VoiceSessionTest {
         r.settle()
         assertTrue(done.isCompleted)
         assertEquals(listOf("Hello.", "World."), r.tts.spoken)
+        assertEquals(VoicePhase.idle, r.state.phase)
+    }
+
+    @Test
+    fun switchingReplayTransfersPlaybackUntilStopped() = runTest {
+        val r = SessionRig(this)
+        backgroundScope.launch { r.session.speakOnce("First. More.", messageId = "first") }
+        r.settle()
+        assertEquals("first", r.state.replayingMessageId)
+
+        backgroundScope.launch { r.session.speakOnce("Second.", messageId = "second") }
+        r.settle()
+        assertEquals("second", r.state.replayingMessageId)
+        assertEquals(listOf("First.", "Second."), r.tts.spoken)
+
+        r.session.end()
+        r.settle()
+        assertNull(r.state.replayingMessageId)
         assertEquals(VoicePhase.idle, r.state.phase)
     }
 

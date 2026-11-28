@@ -621,7 +621,7 @@ internal fun Lfm3VoicePanel(
             else ->
                 "On this phone: ${fixed(rtf, 2)} s of work per second of speech, slower than " +
                     "real time. Each sentence is held back before it plays so it does not pause " +
-                    "in the middle; expect a wait before every sentence. Piper is the " +
+                    "in the middle; expect a wait before every sentence. Kokoro is the " +
                     "recommended voice on this phone."
         }
     }

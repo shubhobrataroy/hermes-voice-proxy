@@ -218,7 +218,7 @@ class OnboardingFlowTest {
         tap("onboarding-download")
         waitFor("onboarding-ready")
         val (ids, wifiOnly) = rig.downloads.queued.single()
-        assertEquals(setOf(ModelIds.gemmaE2b, ModelIds.piperLessac), ids.toSet())
+        assertEquals(setOf(ModelIds.gemmaE2b, ModelIds.kokoro), ids.toSet())
         assertTrue(wifiOnly)
         waitUntil(timeoutMillis = 5_000) { rig.settings.state.value.sttModelId == ModelIds.gemmaE2b }
 

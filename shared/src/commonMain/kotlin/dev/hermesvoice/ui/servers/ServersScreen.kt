@@ -60,12 +60,16 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import dev.hermesvoice.hermes.isValidProfileRoute
+import dev.hermesvoice.servers.HermesProfile
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.connection.hostLabelOf
+import io.ktor.http.URLBuilder
 import dev.hermesvoice.servers.DiscoveredServer
 import dev.hermesvoice.servers.ServerCapabilities
 import dev.hermesvoice.servers.ServerHealth
@@ -113,6 +117,7 @@ class ServersActions(
     /** Open Connect filled in with a server found on the network, or empty when null. */
     val onAdd: (found: DiscoveredServer?) -> Unit = {},
     val onAutoSwitch: (Boolean) -> Unit = {},
+    val onOpenProfiles: (String) -> Unit = {},
 )
 
 /**
@@ -126,38 +131,65 @@ fun ServersRoute(
     onEdit: (id: String) -> Unit,
     onAdd: (found: DiscoveredServer?) -> Unit,
     modifier: Modifier = Modifier,
+    onSwitchingChange: (Boolean) -> Unit = {},
+    onOpenProfiles: (String) -> Unit = {},
 ) {
     val list by controller.list.collectAsStateWithLifecycle()
     val health by controller.health.collectAsStateWithLifecycle()
     val found by controller.found.collectAsStateWithLifecycle()
     val blocked by controller.switchBlocked.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    var selectionError by remember { mutableStateOf<String?>(null) }
+    var selecting by remember { mutableStateOf(false) }
 
-    LaunchedEffect(controller) { controller.checkAll() }
+    LaunchedEffect(controller) {
+        controller.checkAll()
+    }
     DisposableEffect(controller) {
         controller.startDiscovery()
         onDispose { controller.stopDiscovery() }
+    }
+
+    fun select(work: suspend () -> Boolean, failureMessage: String) {
+        if (selecting || blocked) return
+        selecting = true
+        onSwitchingChange(true)
+        selectionError = null
+        scope.launch {
+            try {
+                if (work()) onBack() else selectionError = failureMessage
+            } finally {
+                selecting = false
+                onSwitchingChange(false)
+            }
+        }
     }
 
     ServersScreen(
         list = list,
         health = health,
         found = found,
-        switchBlocked = blocked,
-        actions = remember(controller, onBack, onEdit, onAdd) {
-            ServersActions(
-                onBack = onBack,
-                onRefresh = { scope.launch { controller.checkAll() } },
-                onSelect = { id -> scope.launch { controller.select(id) } },
-                onTest = { id -> scope.launch { controller.check(id) } },
-                onEdit = onEdit,
-                onRename = { id, name -> scope.launch { controller.rename(id, name) } },
-                onRemove = { id -> scope.launch { controller.remove(id) } },
-                onAdd = onAdd,
-                onAutoSwitch = { on -> scope.launch { controller.setAutoSwitch(on) } },
-            )
-        },
+        switchBlocked = blocked || selecting,
+        actions = ServersActions(
+            onBack = { if (!selecting) onBack() },
+            onRefresh = { if (!selecting) scope.launch { controller.checkAll() } },
+            onSelect = { id ->
+                select(
+                    work = { controller.select(id) },
+                    failureMessage = "Could not connect to this server. Check its address and API key, then try again.",
+                )
+            },
+            onTest = { id -> if (!selecting) scope.launch { controller.check(id) } },
+            onEdit = { id -> if (!selecting) onEdit(id) },
+            onRename = { id, name -> if (!selecting) scope.launch { controller.rename(id, name) } },
+            onRemove = { id -> if (!selecting) scope.launch { controller.remove(id) } },
+            onAdd = { server -> if (!selecting) onAdd(server) },
+            onAutoSwitch = { on -> if (!selecting) scope.launch { controller.setAutoSwitch(on) } },
+            onOpenProfiles = { id -> if (!selecting) onOpenProfiles(id) },
+        ),
         modifier = modifier,
+        selectionError = selectionError,
+        connecting = selecting,
     )
 }
 
@@ -177,6 +209,8 @@ fun ServersScreen(
     switchBlocked: Boolean,
     actions: ServersActions,
     modifier: Modifier = Modifier,
+    selectionError: String? = null,
+    connecting: Boolean = false,
 ) {
     var removing by remember { mutableStateOf<ServerProfile?>(null) }
     var renaming by remember { mutableStateOf<ServerProfile?>(null) }
@@ -191,7 +225,7 @@ fun ServersScreen(
             CircleIconButton(
                 icon = AppIcons.chevronLeft(AppIconStroke.bold),
                 semanticLabel = "Back",
-                onPressed = actions.onBack,
+                onPressed = if (connecting) null else actions.onBack,
                 raised = true,
                 modifier = Modifier.testTag("servers-back"),
             )
@@ -216,7 +250,15 @@ fun ServersScreen(
                 Text("Servers", style = AppText.screenTitle, modifier = Modifier.semantics { heading() })
                 Text("Pick which Hermes this phone talks to.", style = AppText.bodyMuted)
             }
-            if (switchBlocked) BlockedNote()
+            if (connecting) {
+                Text(
+                    "Connecting to server…",
+                    style = AppText.caption,
+                    modifier = Modifier.testTag("profile-connecting").semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            else if (switchBlocked) BlockedNote()
+            selectionError?.let { Text(it, style = AppText.caption.copy(color = AppColors.danger), modifier = Modifier.testTag("profile-selection-error")) }
             if (list.servers.isEmpty()) {
                 Text(
                     "No servers saved yet. Add one by its address.",
@@ -312,7 +354,7 @@ private fun BlockedNote() {
         AppIconView(AppIcons.info(AppIconStroke.bold), size = 18.dp, color = AppColors.onWarningSoft)
         Spacer(Modifier.width(10.dp))
         Text(
-            "Hermes is busy with a turn. You can switch servers when it has finished.",
+            "Hermes is busy with a turn. Stop or finish the turn before switching servers.",
             style = AppText.caption.copy(color = AppColors.onWarningSoft),
         )
     }
@@ -357,11 +399,15 @@ private fun ActiveServerCard(
             }
             val caps = health.capabilities ?: server.capabilities.takeIf { health.status == ServerStatus.unknown }
             if (health.status == ServerStatus.online || (health.status == ServerStatus.unknown && caps != null)) {
-                Capabilities(caps ?: ServerCapabilities(), health.pingMs)
+                Capabilities(caps ?: ServerCapabilities(), health.pingMs, server.profiles.size)
             } else {
                 Status(health, server.name)
+                Chip(profileCountLabel(server.profiles.size))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 CardButton(
                     label = "Test",
                     description = "Test ${server.name}",
@@ -369,14 +415,18 @@ private fun ActiveServerCard(
                     tag = "server-test-${server.id}",
                     onClick = { actions.onTest(server.id) },
                 )
-                Spacer(Modifier.width(8.dp))
                 CardButton(
                     label = "Edit",
                     description = "Edit ${server.name}",
                     tag = "server-edit-${server.id}",
                     onClick = { actions.onEdit(server.id) },
                 )
-                Spacer(Modifier.weight(1f))
+                CardButton(
+                    label = "Profiles",
+                    description = "Profiles on ${server.name}",
+                    tag = "server-profiles-${server.id}",
+                    onClick = { actions.onOpenProfiles(server.id) },
+                )
                 Box(
                     modifier = Modifier
                         .heightIn(min = AppSizes.minTouchTarget)
@@ -402,7 +452,7 @@ private fun ActiveServerCard(
 }
 
 @Composable
-private fun Capabilities(caps: ServerCapabilities, pingMs: Long?) {
+private fun Capabilities(caps: ServerCapabilities, pingMs: Long?, profileCount: Int) {
     FlowRow(
         modifier = Modifier
             .fillMaxWidth()
@@ -414,9 +464,12 @@ private fun Capabilities(caps: ServerCapabilities, pingMs: Long?) {
         if (caps.agentChat) Chip("Agent chat")
         if (caps.streaming) Chip("Streaming")
         Chip(if (caps.serverVoice) "Voice on server" else "Voice on phone")
+        Chip(profileCountLabel(profileCount))
         if (pingMs != null) Chip("$pingMs ms", mono = true)
     }
 }
+
+private fun profileCountLabel(count: Int) = "$count ${if (count == 1) "profile" else "profiles"}"
 
 @Composable
 private fun Chip(text: String, mono: Boolean = false) {
@@ -527,6 +580,7 @@ private fun ServerRow(
                 containerColor = AppColors.surface,
             ) {
                 MenuItem("Use", "menu-use", enabled = !switchBlocked && !offline) { menu = false; pick() }
+                MenuItem("Profiles", "server-profiles-${server.id}") { menu = false; actions.onOpenProfiles(server.id) }
                 MenuItem("Edit", "menu-edit") { menu = false; actions.onEdit(server.id) }
                 MenuItem("Test", "menu-test") { menu = false; actions.onTest(server.id) }
                 MenuItem("Rename", "menu-rename") { menu = false; onRename() }
@@ -770,5 +824,163 @@ private fun RenameDialog(server: ServerProfile, onDone: () -> Unit, onRename: (S
                 },
             ) { Text("Save") }
         },
+    )
+}
+
+
+@Composable
+internal fun DashboardLoginDialog(
+    server: ServerProfile,
+    discover: suspend (String, String, String) -> Boolean,
+    onDismiss: () -> Unit,
+    useSavedLogin: (suspend (String) -> Boolean)? = null,
+) {
+    var usingSavedLogin by remember(server.id) { mutableStateOf(useSavedLogin != null) }
+    var url by remember(server.id) {
+        mutableStateOf(if (usingSavedLogin) "" else server.dashboardUrl.ifBlank {
+            URLBuilder(server.baseUrl).apply { port = 9119 }.buildString().trimEnd('/')
+        })
+    }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text(if (usingSavedLogin) "Confirm dashboard address" else "Find Hermes profiles") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (usingSavedLogin) Text("Enter the dashboard address to use your saved login.")
+                Text("Dashboard address", style = AppText.caption)
+                ProfileField(url, { url = it }, "dashboard-url", "Dashboard address")
+                if (usingSavedLogin) {
+                    TextButton(enabled = !busy, onClick = {
+                        usingSavedLogin = false
+                        error = false
+                    }) { Text("Use a different login") }
+                } else {
+                    Text("Username", style = AppText.caption)
+                    ProfileField(username, { username = it }, "dashboard-user", "Username")
+                    Text("Password", style = AppText.caption)
+                    ProfileField(password, { password = it }, "dashboard-password", "Password", secret = true)
+                }
+                if (error) Text(
+                    if (usingSavedLogin) "Could not use the saved login at this address."
+                    else "Could not sign in or read profiles. Check the dashboard address and login.",
+                    color = AppColors.danger,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && url.isNotBlank() && (usingSavedLogin || username.isNotBlank() && password.isNotEmpty()), onClick = {
+                busy = true
+                error = false
+                scope.launch {
+                    try {
+                        val found = if (usingSavedLogin) useSavedLogin?.invoke(url) == true else discover(url, username, password)
+                        if (found) onDismiss() else error = true
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(if (busy) "Finding…" else if (usingSavedLogin) "Use saved login" else "Sign in and find") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+internal fun ProfileEditorDialog(
+    profile: HermesProfile?,
+    existingRoutes: Set<String>,
+    loadKey: suspend () -> String?,
+    onSave: suspend (String, String, String) -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    var route by remember(profile) { mutableStateOf(profile?.route.orEmpty()) }
+    var label by remember(profile) { mutableStateOf(profile?.label.orEmpty()) }
+    var key by remember(profile) { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(profile) { key = loadKey().orEmpty() }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = AppColors.surface,
+        title = { Text(if (profile == null) "Add profile" else "Edit profile", style = AppText.title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Profile name", style = AppText.caption)
+                ProfileField(label, { label = it }, "profile-label", "Profile name")
+                Text("Route name", style = AppText.caption)
+                if (profile == null) {
+                    ProfileField(route, { route = it }, "profile-route", "Profile route name")
+                    Text(
+                        "Start with a lowercase letter or number; use lowercase letters, numbers, hyphens or underscores. The name default is reserved.",
+                        style = AppText.caption,
+                    )
+                } else {
+                    Text(profile.route.ifEmpty { "Default (root)" }, style = AppText.bodyMuted)
+                }
+                Text("API key", style = AppText.caption)
+                ProfileField(key, { key = it }, "profile-key", "Profile API key", secret = true)
+                error?.let {
+                    Text(
+                        it,
+                        style = AppText.caption.copy(color = AppColors.danger),
+                        modifier = Modifier.testTag("profile-editor-error"),
+                    )
+                }
+            }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = {
+            TextButton(
+                enabled = !saving,
+                modifier = Modifier.testTag("profile-save"),
+                onClick = {
+                    val canonicalRoute = route.trim()
+                    when {
+                        (profile == null && canonicalRoute.isEmpty()) ||
+                            (canonicalRoute.isNotEmpty() && !isValidProfileRoute(canonicalRoute)) ||
+                            label.isBlank() -> error = "Enter a name and a valid route."
+                        profile == null && canonicalRoute in existingRoutes ->
+                            error = "That route is already saved. Edit the existing profile instead."
+                        else -> {
+                            saving = true
+                            scope.launch {
+                                val ok = onSave(canonicalRoute, label.trim(), key.trim())
+                                saving = false
+                                if (ok) onDismiss() else error = "Could not connect. Check the route and API key."
+                            }
+                        }
+                    }
+                },
+            ) { Text(if (saving) "Checking..." else "Save profile") }
+        },
+    )
+}
+
+@Composable
+private fun ProfileField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    tag: String,
+    description: String,
+    secret: Boolean = false,
+) {
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag)
+            .semantics { contentDescription = description }
+            .border(1.dp, AppColors.muted, rowShape)
+            .padding(10.dp),
+        singleLine = true,
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
     )
 }

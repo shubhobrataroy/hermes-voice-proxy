@@ -26,18 +26,18 @@ private fun plan(
 
 class VoiceSetupPlannerTest {
     @Test
-    fun englishAndBanglaGetGemmaPiperAndThePhoneVoiceForBangla() {
+    fun englishAndBanglaGetGemmaKokoroAndThePhoneVoiceForBangla() {
         val p = plan(listOf("en", "bn"))
         assertEquals(ModelIds.gemmaE2b, p.recogniser?.id)
         assertTrue(p.recogniserThinks)
         assertEquals(listOf("en", "bn"), p.voices.map { it.code })
-        assertEquals(ModelIds.piperLessac, p.voices[0].voice?.id)
+        assertEquals(ModelIds.kokoro, p.voices[0].voice?.id)
         // No downloaded voice reads Bangla: the phone speaks it.
         assertNull(p.voices[1].voice)
-        assertEquals(ModelIds.piperLessac, p.ttsModelId)
-        assertEquals(setOf(ModelIds.gemmaE2b, ModelIds.piperLessac), p.toDownload.map { it.id }.toSet())
+        assertEquals(ModelIds.kokoro, p.ttsModelId)
+        assertEquals(setOf(ModelIds.gemmaE2b, ModelIds.kokoro), p.toDownload.map { it.id }.toSet())
         // Sizes come from the catalogue, not from the design.
-        val catalogBytes = defaultModelCatalog.filter { it.id in setOf(ModelIds.gemmaE2b, ModelIds.piperLessac) }.sumOf { it.downloadBytes }
+        val catalogBytes = defaultModelCatalog.filter { it.id in setOf(ModelIds.gemmaE2b, ModelIds.kokoro) }.sumOf { it.downloadBytes }
         assertEquals(catalogBytes, p.downloadBytes)
     }
 
@@ -59,7 +59,7 @@ class VoiceSetupPlannerTest {
     fun installedModelsAreNotDownloadedAgain() {
         val installed = mapOf(
             ModelIds.gemmaE2b to ModelStatus(ModelPhase.installed),
-            ModelIds.piperLessac to ModelStatus(ModelPhase.installed),
+            ModelIds.kokoro to ModelStatus(ModelPhase.installed),
         )
         val p = plan(listOf("en", "bn"), statuses = installed)
         assertEquals(0L, p.downloadBytes)
