@@ -43,7 +43,12 @@ class SettingsScreenTest {
         summary = "Companion",
     )
 
-    private class Rig(val store: MemorySettingsStore, var changeServer: Int = 0, var openModels: Int = 0)
+    private class Rig(
+        val store: MemorySettingsStore,
+        var changeServer: Int = 0,
+        var openModels: Int = 0,
+        var openVoice: Int = 0,
+    )
 
     private fun ComposeUiTest.pump(
         companion: ModelSpec? = null,
@@ -61,8 +66,15 @@ class SettingsScreenTest {
                         connection = connection,
                         companionSpec = companion,
                         onChangeServer = { rig.changeServer++ },
-                        modelName = { if (it == "gemma-4-e2b") "Gemma 4 E2B" else null },
+                        modelName = {
+                            when (it) {
+                                "gemma-4-e2b" -> "Gemma 4 E2B"
+                                "piper-en-us-lessac-medium" -> "Piper · Lessac"
+                                else -> null
+                            }
+                        },
                         onOpenModels = { rig.openModels++ },
+                        onOpenVoice = { rig.openVoice++ },
                     )
                 }
             }
@@ -133,13 +145,17 @@ class SettingsScreenTest {
 
     @Test
     fun serverAndModelRowsNavigate() = runComposeUiTest {
-        val rig = pump(initial = AppSettings(ttsModelId = "gemma-4-e2b"))
-        onAllNodesWithText("Gemma 4 E2B · Phone recogniser").assertCountEquals(1)
+        val rig = pump(initial = AppSettings(ttsModelId = "piper-en-us-lessac-medium", sttModelId = "gemma-4-e2b"))
+        // The voice has its own row; "Voice models" names the recogniser.
+        onAllNodesWithText("Piper · Lessac").assertCountEquals(1)
+        onAllNodesWithText("Gemma 4 E2B").assertCountEquals(1)
         onAllNodesWithText("Who does the talking").assertCountEquals(1)
         onAllNodesWithText("Voice models").assertCountEquals(1)
         onNodeWithTag("row-server").performScrollTo().performClick()
         onNodeWithTag("row-model").performScrollTo().performClick()
+        onNodeWithTag("row-voice").performScrollTo().performClick()
         assertEquals(1, rig.changeServer)
         assertEquals(1, rig.openModels)
+        assertEquals(1, rig.openVoice)
     }
 }

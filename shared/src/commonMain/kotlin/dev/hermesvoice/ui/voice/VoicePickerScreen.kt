@@ -129,7 +129,9 @@ fun VoicePickerScreen(
 
     fun installed(id: String) = statuses[id]?.phase == ModelPhase.installed
     val voices = manager.catalog.filter { it.kind == ModelKind.tts && it.available }
-    val inUse = current.ttsModelId?.takeIf { id -> installed(id) }
+    val inUse = current.ttsModelId?.takeIf { id ->
+        installed(id) && manager.spec(id)?.requires.orEmpty().all { installed(it) }
+    }
     val inUseName = inUse?.let { manager.spec(it)?.name } ?: PHONE_VOICE
     val serverSpeaks = server.hasVoice && current.voiceRoute != VoiceRoutePreference.onDevice
 
@@ -281,21 +283,21 @@ private fun VoiceCard(
     onGet: () -> Unit,
 ) {
     val meta = "${spec.languages} · ${formatBytes(spec.downloadBytes)}"
+    // A voice that reads another model's files is ready only when those are on the phone too.
+    val ready = installed && missing.isEmpty()
+    val needs = missing.joinToString(" and ") { "${it.name} (${formatBytes(it.downloadBytes)})" }
     val note = buildString {
         append(blurb(spec))
-        if (!installed) {
-            append(" Not downloaded")
-            if (missing.isNotEmpty()) {
-                append("; also needs ")
-                append(missing.joinToString(" and ") { "${it.name} (${formatBytes(it.downloadBytes)})" })
-            }
-            append(".")
+        when {
+            !installed && missing.isNotEmpty() -> append(" Not downloaded; also needs $needs.")
+            !installed -> append(" Not downloaded.")
+            missing.isNotEmpty() -> append(" Needs $needs.")
         }
     }
     VoiceSurface(selected = selected, tag = "voice-${spec.id}") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             when {
-                !installed -> DashedIcon()
+                !ready -> DashedIcon()
                 selected -> PreviewButton(spec.name, previewing, onPreview)
                 else -> QuietIcon()
             }
@@ -306,8 +308,8 @@ private fun VoiceCard(
             }
             Spacer(Modifier.width(8.dp))
             when {
-                selected -> InUsePill()
-                installed -> OutlineAction("Use", onUse, tag = "voice-use-${spec.id}")
+                selected && ready -> InUsePill()
+                ready -> OutlineAction("Use", onUse, tag = "voice-use-${spec.id}")
                 else -> GetAction(spec.name, onGet, tag = "voice-get-${spec.id}")
             }
         }

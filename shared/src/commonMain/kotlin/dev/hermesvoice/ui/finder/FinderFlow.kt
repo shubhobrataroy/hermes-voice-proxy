@@ -141,15 +141,19 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
         )
         FinderStep.results -> {
             val best = result.best
-            val inUse = best != null && best.installed && current.sttModelId == best.candidate.id
+            // The match and the voice chosen for it: what pressing the button fetches.
+            val fetchBytes = toFetch(best).sumOf { it.downloadBytes }
+            val inUse = best != null && fetchBytes == 0L && current.sttModelId == best.candidate.id &&
+                (voiceToUse(best)?.id ?: current.ttsModelId) == current.ttsModelId
             FinderResultsScreen(
                 result = result,
                 offlineOnly = answers.offlineOnly,
                 chooseLabel = when {
+                    best == null && fetchBytes > 0 -> "Download ${formatBytes(fetchBytes)} and use"
                     best == null -> if (current.sttModelId == null) "Keep the phone's recogniser" else "Use the phone's recogniser"
                     inUse -> "Already in use · back to models"
-                    best.installed -> "Use ${best.candidate.name}"
-                    else -> "Download ${formatBytes(best.toDownload)} and use"
+                    fetchBytes == 0L -> "Use ${best.candidate.name}"
+                    else -> "Download ${formatBytes(fetchBytes)} and use"
                 },
                 onBack = nav.back,
                 onEdit = { nav.backTo(FinderStep.device) },

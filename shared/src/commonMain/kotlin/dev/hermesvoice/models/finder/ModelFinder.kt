@@ -437,8 +437,9 @@ fun voiceChoices(
                 .thenByDescending {
                     val t = voiceTraits(it.first.runtime)
                     when (answers.voicePriority) {
-                        VoicePriority.natural -> t.natural * 2 + t.quick
-                        VoicePriority.quick -> t.quick * 2 + t.natural
+                        // The asked-for trait leads; the other only breaks ties.
+                        VoicePriority.natural -> t.natural * 3 + t.quick
+                        VoicePriority.quick -> t.quick * 3 + t.natural
                         VoicePriority.small -> 0
                     }
                 }
