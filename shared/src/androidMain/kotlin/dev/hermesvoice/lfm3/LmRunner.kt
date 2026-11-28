@@ -69,6 +69,8 @@ class LmRunner(
   private var cur = 0
   private fun set(i: Int) = sets[i % sets.size]
   private val zeros = HashMap<Int, FloatArray>()
+  private var speechPrefix: IntArray? = null
+  private var prefixConvState: Map<String, FloatArray> = emptyMap()
 
   private val decEmb = decoder.createInputBuffer("embeddings", "decode")
   private val decPos = decoder.createInputBuffer("input_pos", "decode")
@@ -129,6 +131,8 @@ class LmRunner(
 
   /** Back to position 0 with a zero state (every set, so the first call of any signature reads zeros). */
   fun reset() {
+    speechPrefix = null
+    prefixConvState = emptyMap()
     pos = 0
     cur = 0
     decMaskRow.fill(MASK_FILL)
@@ -154,6 +158,30 @@ class LmRunner(
   fun prefill(rows: List<FloatArray>): FloatArray {
     reset()
     return extend(rows, decodeLast = true)!!
+  }
+
+  /** In-place attention appends K/V rows. Only the rolling convolution state
+   * must be restored to reuse the fixed first 16 tokens between sentences.
+   * Recognition resets the runner, invalidating the prefix before it overwrites K/V. */
+  fun prefillSpeech(ids: IntArray): FloatArray {
+    val prefixSize = 16
+    if (!inPlace || ids.size <= prefixSize || prefixSize !in prefillLengths) {
+      return prefill(ids.map(::embedToken))
+    }
+    val key = ids.copyOf(prefixSize)
+    if (key.contentEquals(speechPrefix)) {
+      for ((name, values) in prefixConvState) set(cur).getValue(name).writeFloat(values)
+      pos = prefixSize
+      decMaskRow.fill(MASK_FILL, fromIndex = pos)
+    } else {
+      reset()
+      extend(key.map(::embedToken), decodeLast = false)
+      prefixConvState = set(cur).filterKeys { it.startsWith("kv_cache_c_") }.mapValues { it.value.readFloat() }
+      speechPrefix = key
+    }
+    val suffix = (prefixSize until ids.lastIndex).map { embedToken(ids[it]) }
+    if (suffix.isNotEmpty()) extend(suffix, decodeLast = false)
+    return step(embedToken(ids.last()), logits = false)
   }
 
   /**
