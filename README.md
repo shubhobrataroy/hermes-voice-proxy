@@ -1,4 +1,60 @@
-# Hermes Voice Proxy
+<p align="center">
+  <img src="docs/site/icon.svg" width="88" alt="Hermes Voice Proxy icon">
+</p>
+
+<h1 align="center">Hermes Voice Proxy</h1>
+
+<p align="center">
+  <b>Hermes thinks on your server. Your phone does the talking.</b><br>
+  The voice front end for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>: the phone listens and speaks on the device, and only text travels to the server.
+</p>
+
+<p align="center">
+  <a href="#why-it-exists">Why</a> ·
+  <a href="#screens">Screens</a> ·
+  <a href="#what-it-does">Features</a> ·
+  <a href="#models-android">Models</a> ·
+  <a href="#build-and-test">Build</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="LICENSE">Licence</a>
+</p>
+
+<p align="center">
+  <img src="docs/site/voice-listening.webp" width="230" alt="Voice screen while listening: this phone listens, Hermes answers, this phone speaks">
+  &nbsp;&nbsp;
+  <img src="docs/site/voice-working.webp" width="230" alt="Voice screen while Hermes runs a command, with its tool activity listed">
+  &nbsp;&nbsp;
+  <img src="docs/site/chat.webp" width="230" alt="Chat screen with a streamed reply and a tool call">
+</p>
+
+## Why it exists
+
+Hermes is a good harness for running and automating daily life, but it belongs on a server: it needs a server's computing power, and its own voice is limited and hard to customise. A phone is the opposite. It is always with you and has a microphone and a speaker, but it cannot run a whole agent harness.
+
+So each machine does the job it is good at. You talk to the phone. The phone recognises and produces speech with models that run on the device, and talks to Hermes in text. Speech work moves off the server, and reaching Hermes from your pocket needs no typing.
+
+```mermaid
+flowchart LR
+  you(["You"]) <-->|voice| phone["This phone<br>listens and speaks"]
+  phone <-->|text only| hermes["Hermes server<br>thinks and acts"]
+  classDef device fill:#DCF3EE,stroke:#0B7D70,color:#121317
+  classDef server fill:#E8EBFD,stroke:#4A5FD6,color:#121317
+  class phone device
+  class hermes server
+```
+
+## Screens
+
+Captures of the real Android build.
+
+| Connect | Reply cards | Models | Servers |
+| --- | --- | --- | --- |
+| <img src="docs/site/connect.webp" width="200" alt="Connect screen with server address, API key and connection checks"> | <img src="docs/site/reply-cards.webp" width="200" alt="A Hermes reply offering two appointment times as buttons"> | <img src="docs/site/models.webp" width="200" alt="Models screen listing on-device voices and recognisers"> | <img src="docs/site/servers.webp" width="200" alt="Servers screen with four Hermes servers and their status"> |
+| Enter the address and test it | Cards and choices you tap | Download and choose voices | Several servers, automatic switch |
+
+The same story as a web page is in [`docs/index.html`](docs/index.html), ready for GitHub Pages.
+
+## How it is built
 
 A Kotlin Multiplatform app that connects to a remote [Hermes Agent](https://github.com/NousResearch/hermes-agent) server and acts as its voice front end. Hermes replies in text; when the server has no voice of its own, the phone does the speech recognition and the speaking.
 
