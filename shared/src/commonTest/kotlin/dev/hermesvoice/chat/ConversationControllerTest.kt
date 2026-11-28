@@ -3,6 +3,7 @@ package dev.hermesvoice.chat
 import dev.hermesvoice.chat.a2ui.ReplyComponent
 import dev.hermesvoice.chat.a2ui.ReplySurface
 import dev.hermesvoice.hermes.ChatTextDelta
+import dev.hermesvoice.hermes.ChatStreamDone
 import dev.hermesvoice.hermes.HermesException
 import dev.hermesvoice.hermes.HermesHttpError
 import dev.hermesvoice.hermes.HermesTimeout
@@ -28,6 +29,19 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 class ConversationControllerTest {
+    @Test
+    fun cancelledAndFailedServerTurnsKeepTheirPartialText() = runTest {
+        for ((reason, status) in listOf("cancelled" to MessageStatus.cancelled, "error" to MessageStatus.failed)) {
+            val ctl = make()
+            ctl.send("Question")
+            api.last.delta("Partial reply")
+            api.last.emit(ChatStreamDone(reason))
+            api.last.done()
+            runCurrent()
+            assertEquals(status, ctl.state.value.messages.last().status)
+            assertEquals("Partial reply", ctl.state.value.messages.last().text)
+        }
+    }
     private val api = FakeHermesApi()
     private val store = InMemoryConversationStore()
 

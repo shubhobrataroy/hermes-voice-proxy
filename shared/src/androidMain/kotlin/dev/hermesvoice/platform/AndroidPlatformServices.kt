@@ -11,6 +11,8 @@ import dev.hermesvoice.lfm3.Lfm3Bridge
 import dev.hermesvoice.mcp.AndroidPhoneTools
 import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.phonetools.PhoneTools
+import dev.hermesvoice.servers.ServerDiscovery
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.voice.SpeechToText
 import dev.hermesvoice.voice.TextToSpeech
@@ -39,10 +41,11 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
 
     private val prefs = app.getSharedPreferences(PREFS_FILE, Context.MODE_PRIVATE)
 
-    override val settings: Settings = run {
-        // Someone updating from the Flutter build keeps their settings and chat history.
+    override val settings: Settings = SharedPreferencesSettings(prefs)
+
+    // Someone updating from the Flutter build keeps their settings and chat history.
+    override suspend fun prepare() = withContext(Dispatchers.IO) {
         migrateFlutterPreferences(app, prefs)
-        SharedPreferencesSettings(prefs)
     }
 
     override val conversationStore = PrefsConversationStore(
@@ -57,6 +60,8 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     )
 
     override val apiKeyStore: ApiKeyStore = KeystoreApiKeyStore(app)
+    override val serverKeyStore: ServerKeyStore = KeystoreServerKeyStore(app)
+    override val serverDiscovery: ServerDiscovery = NsdServerDiscovery(app)
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 

@@ -4,6 +4,8 @@ import dev.hermesvoice.models.finder.DeviceProfile
 
 import com.russhwolf.settings.PreferencesSettings
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.servers.InMemoryServerKeyStore
+import dev.hermesvoice.servers.ServerKeyStore
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.InMemoryApiKeyStore
 import dev.hermesvoice.voice.SpeechEngineException
@@ -43,6 +45,7 @@ class DesktopPlatformServices : PlatformServices {
     // Deliberately not written to disk: a development aid should not leave the key lying
     // around in plain text, so it is asked for again on each launch.
     override val apiKeyStore: ApiKeyStore = InMemoryApiKeyStore()
+    override val serverKeyStore: ServerKeyStore = InMemoryServerKeyStore()
 
     override val fileSystem: FileSystem = FileSystem.SYSTEM
 
