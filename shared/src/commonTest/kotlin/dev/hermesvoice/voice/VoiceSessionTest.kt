@@ -8,6 +8,7 @@ import dev.hermesvoice.chat.a2ui.ReplySurface
 import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.InMemoryConversationStore
 import dev.hermesvoice.testing.FakeCompanionModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flowOf
 import dev.hermesvoice.testing.FakePrefetchTts
 import dev.hermesvoice.testing.FakeTts
@@ -312,6 +313,49 @@ class VoiceSessionTest {
         r.settle()
         assertEquals(listOf("One.", "Two."), tts.spoken)
         assertTrue(tts.prefetched.isEmpty())
+    }
+
+    @Test
+    fun aReplyIsSpokenWhileTheInterruptedVoiceHasNotReturnedYet() = runTest {
+        // Like Kokoro interrupted while it is still making a sentence: the old
+        // call returns only when that work is done.
+        val busy = CompletableDeferred<Unit>()
+        val tts = object : FakeTts() {
+            override suspend fun speak(text: String, locale: String?) {
+                if (text == "Old.") {
+                    spoken.add(text)
+                    busy.await()
+                } else {
+                    super.speak(text, locale)
+                }
+            }
+        }
+        val r = SessionRig(this, handsFree = false, tts = tts)
+        r.session.talkPressed()
+        r.stt.hear("hi")
+        r.settle()
+        r.reply.add("Old. ")
+        r.settle()
+        r.session.interrupt()
+        r.stt.hear("again")
+        r.settle()
+        r.reply.add("New. ")
+        r.settle()
+        assertEquals(listOf("Old.", "New."), tts.spoken)
+
+        // The old call returning must not disturb the new turn.
+        busy.complete(Unit)
+        r.settle()
+        r.reply.add("More.")
+        r.reply.close()
+        r.settle()
+        assertEquals(listOf("Old.", "New."), tts.spoken)
+        tts.finishSentence()
+        r.settle()
+        assertEquals(listOf("Old.", "New.", "More."), tts.spoken)
+        tts.finishSentence()
+        r.settle()
+        assertEquals(VoicePhase.idle, r.state.phase)
     }
 
     @Test

@@ -187,9 +187,9 @@ class ModelEnginesTest {
         val done = launch { r.tts.speak("One.") }
         r.tts.prefetch("Two.")
         // "One." is ready after a second, but "Two." is not: hold "One." back.
-        advanceTimeBy(1_100)
+        advanceTimeBy(3_400)
         assertTrue(r.player.plays.isEmpty())
-        advanceTimeBy(1_500)
+        advanceTimeBy(200)
         assertEquals(1, r.player.plays.size)
         r.player.finish()
         done.join()
@@ -219,9 +219,10 @@ class ModelEnginesTest {
     @Test
     fun aSlowVoiceMidSpeechDoesNotWaitAgain() = runTest {
         val r = slowRig(this, secondsPerSentence = 1.0, next = "Three.", nextSeconds = 5.0)
-        r.tts.prefetch("Two.")
         val first = launch { r.tts.speak("One.") }
-        advanceTimeBy(1_100)
+        runCurrent()
+        r.tts.prefetch("Two.")
+        advanceTimeBy(2_100)
         assertEquals(1, r.player.plays.size)
         r.player.finish()
         first.join()
@@ -275,5 +276,97 @@ class ModelEnginesTest {
         assertEquals(listOf("Two.", "Three.", "Two."), r.synth.texts)
         r.player.finish()
         again.join()
+    }
+
+    @Test
+    fun aSlowVoiceThatFallsBehindMidReplyDoesNotWaitForYetAnotherSentence() = runTest {
+        val r = slowRig(this, secondsPerSentence = 1.0, next = "Three.", nextSeconds = 5.0)
+        val first = launch { r.tts.speak("One.") }
+        advanceTimeBy(1_100)
+        r.player.finish()
+        first.join()
+
+        // "Two." was not ready in time, so there is already a pause. It plays
+        // as soon as it is made, without waiting for "Three." as well.
+        val second = launch { r.tts.speak("Two.") }
+        runCurrent()
+        r.tts.prefetch("Three.")
+        advanceTimeBy(1_100)
+        assertEquals(2, r.player.plays.size)
+        r.tts.stop()
+        second.join()
+    }
+
+    @Test
+    fun theReplyAfterAStopStartsFromSilence() = runTest {
+        val r = slowRig(this, secondsPerSentence = 1.0, next = "Three.", nextSeconds = 2.0)
+        val first = launch { r.tts.speak("One.") }
+        advanceTimeBy(1_100)
+        r.tts.stop()
+        first.join()
+
+        val second = launch { r.tts.speak("Two.") }
+        runCurrent()
+        r.tts.prefetch("Three.")
+        advanceTimeBy(1_100)
+        assertEquals(1, r.player.plays.size)
+        advanceTimeBy(2_000)
+        assertEquals(2, r.player.plays.size)
+        r.tts.stop()
+        second.join()
+    }
+
+    @Test
+    fun timeSpentWaitingForEarlierSentencesDoesNotCountAgainstTheVoice() = runTest {
+        val r = slowRig(this, secondsPerSentence = 0.4)
+        r.tts.prefetch("One.")
+        r.tts.prefetch("Two.")
+        r.tts.prefetch("Three.")
+        advanceTimeBy(1_300)
+        assertEquals(0.4, r.tts.pace!!, 0.01)
+    }
+
+    @Test
+    fun stopDropsSentencesStillWaitingToBeMade() = runTest {
+        val r = slowRig(this, secondsPerSentence = 1.0)
+        r.tts.prefetch("Two.")
+        r.tts.prefetch("Three.")
+        runCurrent()
+        r.tts.stop()
+
+        val next = launch { r.tts.speak("New reply.") }
+        advanceTimeBy(1_100)
+        assertEquals(listOf("Two.", "New reply."), r.synth.texts)
+        assertEquals(1, r.player.plays.size)
+        r.tts.stop()
+        next.join()
+    }
+
+    @Test
+    fun theSentenceBeingSpokenIsMadeFirstWhileTheVoiceIsStillLoading() = runTest {
+        val r = Rig(this)
+        val load = CompletableDeferred<Unit>()
+        r.synth.loadHold = load
+        val done = launch { r.tts.speak("One.") }
+        runCurrent()
+        r.tts.prefetch("Two.")
+        r.tts.prefetch("Three.")
+        runCurrent()
+        assertTrue(r.synth.texts.isEmpty())
+
+        load.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("One.", "Two.", "Three."), r.synth.texts)
+        r.tts.stop()
+        done.join()
+    }
+
+    @Test
+    fun aPrefetchLoadsAVoiceThatHasNotSpokenYet() = runTest {
+        val r = Rig(this)
+        r.tts.prefetch("One.")
+        runCurrent()
+        assertEquals(1, r.synth.loadCount)
+        assertEquals(listOf("One."), r.synth.texts)
     }
 }
