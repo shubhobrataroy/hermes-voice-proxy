@@ -23,14 +23,44 @@ class DashboardProfileDiscoveryTest {
                     respond("{}", HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "session=synthetic; Path=/"))
                 } else {
                     assertEquals("session=synthetic", request.headers[HttpHeaders.Cookie])
-                    respond("""{"profiles":[{"name":"default"},{"name":"coding","display_name":"Coding"},{"name":"../bad"}]}""")
+                    respond("""{"profiles":[{"name":"default","model":null},{"name":"coding","display_name":"Coding","description":"Reviews code","model":"provider/model","skill_count":12},{"name":"../bad"}]}""")
                 }
             }) { install(HttpCookies); followRedirects = false }
         }
         val profiles = discovery.list("http://example.test:9119", "user", "synthetic")
-        assertEquals(listOf("coding"), profiles.map { it.route })
-        assertEquals("Coding", profiles.single().label)
+        assertEquals(listOf("", "coding"), profiles.map { it.route })
+        assertEquals("default", profiles.first().id)
+        assertEquals(null, profiles.first().model)
+        val coding = profiles.last()
+        assertEquals("Coding", coding.label)
+        assertEquals("Reviews code", coding.description)
+        assertEquals("provider/model", coding.model)
+        assertEquals(12, coding.skillCount)
         assertEquals(listOf("/auth/password-login", "/api/profiles"), paths)
+    }
+
+    @Test
+    fun detailsUsesTheSameLoginAndScopesBothReadsToTheProfile() = runTest {
+        val discovery = DashboardProfileDiscovery {
+            HttpClient(MockEngine { request ->
+                when (request.url.encodedPath) {
+                    "/auth/password-login" -> respond("{}", HttpStatusCode.OK, headersOf(HttpHeaders.SetCookie, "session=synthetic; Path=/"))
+                    "/api/profiles/coding/soul" -> {
+                        assertEquals("session=synthetic", request.headers[HttpHeaders.Cookie])
+                        respond("""{"content":"# SOUL.md\n\nReviews code.","exists":true}""")
+                    }
+                    "/api/skills" -> {
+                        assertEquals("session=synthetic", request.headers[HttpHeaders.Cookie])
+                        assertEquals("coding", request.url.parameters["profile"])
+                        respond("""[{"name":"git"},{"name":"terminal"}]""")
+                    }
+                    else -> error("Unexpected path ${request.url.encodedPath}")
+                }
+            }) { install(HttpCookies); followRedirects = false }
+        }
+        val details = discovery.details("http://example.test:9119", "user", "synthetic", HermesProfile(route = "coding"))
+        assertEquals("Reviews code.", details.personaSummary)
+        assertEquals(listOf("git", "terminal"), details.skills)
     }
 
     @Test

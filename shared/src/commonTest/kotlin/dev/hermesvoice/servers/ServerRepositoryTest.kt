@@ -37,6 +37,37 @@ class ServerRepositoryTest {
     }
 
     @Test
+    fun dashboardRefreshUpdatesMetadataAndPreservesLocalProfilePreferences() = runTest {
+        val r = repo()
+        r.load(null) { null }
+        val server = r.save(null, "Home", "http://home", "root-key")
+        val coding = HermesProfile(route = "coding", label = "Coding", dashboardLabel = "Coding", skillCount = 2)
+        r.addDiscoveredProfiles(server.id, listOf(coding))
+        r.saveProfile(server.id, "coding", "Coding", "coding-key")
+        r.setProfileVoice(server.id, "coding", "")
+        r.setConfirmVoiceProfileSwitch(false)
+        r.setActive(server.id, "coding")
+        val lastUsed = r.state.value.active!!.profile("coding")!!.lastUsed
+        r.addDiscoveredProfiles(server.id, listOf(
+            coding.copy(label = "Coder", dashboardLabel = "Coder", model = "provider/model", skillCount = 8),
+            HermesProfile(description = "Server default", dashboardLabel = "Default"),
+        ))
+
+        val reloaded = repo().also { it.load(null) { null } }
+        val current = reloaded.state.value.active!!.profile("coding")!!
+        assertEquals("Coder", current.label)
+        assertEquals("provider/model", current.model)
+        assertEquals(8, current.skillCount)
+        assertEquals("", current.voiceModelId)
+        assertNull(current.resolvedVoiceModelId("app-default"))
+        assertTrue(lastUsed != null)
+        assertEquals(lastUsed, current.lastUsed)
+        assertEquals("coding-key", reloaded.key(server.id, "coding"))
+        assertEquals("Server default", reloaded.state.value.active!!.profile("")!!.description)
+        assertFalse(reloaded.state.value.confirmVoiceProfileSwitch)
+    }
+
+    @Test
     fun profileKeysAndSelectionsAreScopedToServerAndRoute() = runTest {
         val r = repo()
         r.load(null) { null }

@@ -72,8 +72,20 @@ class ServerRepository(
 
     suspend fun addDiscoveredProfiles(id: String, profiles: List<HermesProfile>) {
         update(id) { server ->
-            val existing = server.profiles.map { it.route }.toSet()
-            server.copy(profiles = server.profiles + profiles.filter { it.route !in existing }.distinctBy { it.route })
+            val found = profiles.associateBy { it.route }
+            val updated = server.profiles.map { saved ->
+                val remote = found[saved.route] ?: return@map saved
+                val defaultLabel = saved.route.ifEmpty { "Default" }
+                val label = if (saved.label == defaultLabel || saved.label == saved.dashboardLabel) remote.label else saved.label
+                saved.copy(
+                    label = label,
+                    description = remote.description,
+                    model = remote.model,
+                    skillCount = remote.skillCount,
+                    dashboardLabel = remote.dashboardLabel,
+                )
+            }
+            server.copy(profiles = updated + found.values.filter { server.profile(it.route) == null })
         }
     }
 
@@ -82,7 +94,10 @@ class ServerRepository(
         val server = requireNotNull(_state.value.byId(id))
         val old = server.profile(route)
         val key = apiKey.trim()
-        val profile = (old ?: HermesProfile(route = route)).copy(label = label.trim().ifEmpty { route }, hasApiKey = key.isNotEmpty())
+        val profile = (old ?: HermesProfile(route = route)).copy(
+            label = label.trim().ifEmpty { route.ifEmpty { "Default" } },
+            hasApiKey = key.isNotEmpty(),
+        )
         keys.write(keySlot(id, route), key.ifEmpty { null })
         update(id) { it.copy(hasApiKey = if (route.isEmpty()) key.isNotEmpty() else it.hasApiKey, profiles = it.profiles.map { p -> if (p.route == route) profile else p }.let { profiles -> if (old == null) profiles + profile else profiles }) }
         return profile
@@ -152,9 +167,25 @@ class ServerRepository(
 
     suspend fun setActive(id: String?, route: String = "") {
         val list = _state.value
-        if (id != null && list.byId(id)?.profile(route) == null) return
-        if (list.activeId == id && list.activeRoute == route) return
-        commit(list.copy(activeId = id, servers = list.servers.map { if (it.id == id) it.copy(lastProfileRoute = route) else it }))
+        val target = list.byId(id.orEmpty())?.profile(route)
+        if (id != null && target == null) return
+        if (list.activeId == id && list.activeRoute == route && (target == null || target.lastUsed != null)) return
+        val now = clock.now().toEpochMilliseconds()
+        commit(list.copy(activeId = id, servers = list.servers.map { server ->
+            if (server.id != id) server else server.copy(
+                lastProfileRoute = route,
+                profiles = server.profiles.map { if (it.route == route) it.copy(lastUsed = now) else it },
+            )
+        }))
+    }
+
+    suspend fun setProfileVoice(id: String, route: String, modelId: String?) = update(id) { server ->
+        server.copy(profiles = server.profiles.map { if (it.route == route) it.copy(voiceModelId = modelId) else it })
+    }
+
+    suspend fun setConfirmVoiceProfileSwitch(confirm: Boolean) {
+        val list = _state.value
+        if (list.confirmVoiceProfileSwitch != confirm) commit(list.copy(confirmVoiceProfileSwitch = confirm))
     }
 
     suspend fun setAutoSwitch(on: Boolean) {

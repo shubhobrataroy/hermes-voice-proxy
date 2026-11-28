@@ -34,6 +34,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+private data class DashboardLogin(val username: String, val password: String)
+
 enum class ProfileRefreshResult { refreshed, signInRequired, unavailable }
 
 /** How a saved server looked at its last check. */
@@ -74,6 +76,8 @@ class ServersController(
     private val prepareSwitch: suspend (ServerProfile, String) -> (() -> Boolean) = { _, _ -> { true } },
     private val initiallyBound: Pair<String, String>? = null,
     private val dashboard: DashboardProfileDiscovery? = null,
+    private val clearHistory: suspend (ServerProfile, String, Boolean) -> Unit = { _, _, _ -> },
+    private val stopVoice: suspend () -> Unit = {},
 ) {
     val list: StateFlow<ServerList> get() = repository.state
 
@@ -101,18 +105,10 @@ class ServersController(
     suspend fun findProfiles(id: String): ProfileRefreshResult {
         val server = repository.state.value.byId(id) ?: return ProfileRefreshResult.unavailable
         if (server.dashboardUrl.isEmpty()) return ProfileRefreshResult.signInRequired
-        val login = try {
-            Json.parseToJsonElement(repository.dashboardLogin(id) ?: return ProfileRefreshResult.signInRequired) as JsonObject
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            return ProfileRefreshResult.signInRequired
-        }
-        val username = (login["username"] as? JsonPrimitive)?.content ?: return ProfileRefreshResult.signInRequired
-        val password = (login["password"] as? JsonPrimitive)?.content ?: return ProfileRefreshResult.signInRequired
+        val login = dashboardLogin(id) ?: return ProfileRefreshResult.signInRequired
         val discovery = dashboard ?: return ProfileRefreshResult.unavailable
         return try {
-            val profiles = discovery.list(server.dashboardUrl, username, password)
+            val profiles = discovery.list(server.dashboardUrl, login.username, login.password)
             if (repository.state.value.byId(id)?.baseUrl != server.baseUrl) return ProfileRefreshResult.unavailable
             repository.addDiscoveredProfiles(id, profiles)
             ProfileRefreshResult.refreshed
@@ -122,6 +118,35 @@ class ServersController(
             ProfileRefreshResult.signInRequired
         } catch (_: Exception) {
             ProfileRefreshResult.unavailable
+        }
+    }
+
+    suspend fun profileDetails(id: String, route: String): HermesProfile? {
+        val server = list.value.byId(id) ?: return null
+        val profile = server.profile(route) ?: return null
+        val discovery = dashboard ?: return null
+        if (server.dashboardUrl.isEmpty()) return null
+        return try {
+            val login = dashboardLogin(id) ?: return null
+            discovery.details(server.dashboardUrl, login.username, login.password, profile)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private suspend fun dashboardLogin(id: String): DashboardLogin? {
+        return try {
+            val saved = repository.dashboardLogin(id) ?: return null
+            val json = Json.parseToJsonElement(saved) as? JsonObject ?: return null
+            val username = (json["username"] as? JsonPrimitive)?.content ?: return null
+            val password = (json["password"] as? JsonPrimitive)?.content ?: return null
+            DashboardLogin(username, password)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -156,12 +181,13 @@ class ServersController(
             connection.activeEndpoint.collect { endpoint ->
                 if (endpoint == null) return@collect
                 // Connected from first-run Connect, a restore or a switch: keep the list in step.
-                val boundServer = bound?.first?.let { repository.state.value.byId(it) }
-                val id = if (boundServer != null && profileUrl(boundServer.baseUrl, bound!!.second) == endpoint.baseUrl) {
-                    boundServer.id
-                } else repository.adopt(endpoint.baseUrl, endpoint.apiKey)
+                val matchingBinding = bound?.takeIf { (id, route) ->
+                    val server = repository.state.value.byId(id)
+                    server != null && profileUrl(server.baseUrl, route) == endpoint.baseUrl
+                }
+                val id = matchingBinding?.first ?: repository.adopt(endpoint.baseUrl, endpoint.apiKey)
                 val active = repository.state.value.byId(id)
-                val route = active?.lastProfileRoute ?: ""
+                val route = matchingBinding?.second ?: active?.lastProfileRoute.orEmpty()
                 if (active != null && bound != (id to route) && beginSwitch()) {
                     try {
                         if (prepareSwitch(active, route)()) bound = id to route
@@ -234,7 +260,7 @@ class ServersController(
         return switchTo(id, repository.state.value.byId(id)?.lastProfileRoute ?: "")
     }
 
-    suspend fun selectProfile(id: String, route: String): Boolean = switchTo(id, route)
+    suspend fun selectProfile(id: String, route: String, endVoice: Boolean = false): Boolean = switchTo(id, route, endVoice)
 
     /** First-run Connect uses the same gate and binds history before publishing the endpoint. */
     suspend fun connect(url: String, key: String): Boolean = switchLock.withLock {
@@ -250,11 +276,12 @@ class ServersController(
         } finally { endSwitch() }
     }
 
-    private suspend fun switchTo(id: String, route: String = ""): Boolean = switchLock.withLock {
-        if (switchBlocked.value || !beginSwitch()) return@withLock false
+    private suspend fun switchTo(id: String, route: String = "", endVoice: Boolean = false): Boolean = switchLock.withLock {
+        val server = repository.state.value.byId(id) ?: return@withLock false
+        if (server.profile(route) == null) return@withLock false
+        if (endVoice) stopVoice() else if (switchBlocked.value) return@withLock false
+        if (!beginSwitch()) return@withLock false
         try {
-            val server = repository.state.value.byId(id) ?: return@withLock false
-            if (server.profile(route) == null) return@withLock false
             val activate = prepareSwitch(server, route)
             val connected = connection.switchTo(profileUrl(server.baseUrl, route), repository.key(id, route).orEmpty()) {
                 activate().also { if (it) bound = id to route }
@@ -287,6 +314,33 @@ class ServersController(
     }
 
     suspend fun storedProfileKey(serverId: String, route: String): String? = repository.key(serverId, route)
+
+    suspend fun setProfileVoice(id: String, route: String, modelId: String?): Boolean = switchLock.withLock {
+        if (list.value.byId(id)?.profile(route) == null || switchBlocked.value || !beginSwitch()) return@withLock false
+        try {
+            repository.setProfileVoice(id, route, modelId)
+            true
+        } finally {
+            endSwitch()
+        }
+    }
+
+    suspend fun clearProfileHistory(id: String, route: String): Boolean = switchLock.withLock {
+        val server = list.value.byId(id) ?: return@withLock false
+        if (server.profile(route) == null || switchBlocked.value || !beginSwitch()) return@withLock false
+        try {
+            clearHistory(server, route, bound == (id to route))
+            true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        } finally {
+            endSwitch()
+        }
+    }
+
+    suspend fun setConfirmVoiceProfileSwitch(confirm: Boolean) = repository.setConfirmVoiceProfileSwitch(confirm)
 
     suspend fun setAutoSwitch(on: Boolean) = repository.setAutoSwitch(on)
 
