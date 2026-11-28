@@ -6,6 +6,7 @@ import dev.hermesvoice.hermes.HermesEndpoint
 import dev.hermesvoice.hermes.normalizeServerUrl
 import dev.hermesvoice.settings.ApiKeyStore
 import dev.hermesvoice.settings.SettingsController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
