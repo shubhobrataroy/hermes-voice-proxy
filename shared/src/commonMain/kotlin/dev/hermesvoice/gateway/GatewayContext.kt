@@ -1,5 +1,7 @@
 package dev.hermesvoice.gateway
 
+import dev.hermesvoice.chat.a2ui.ReplySurface
+
 /**
  * What this app (the gateway between the user and Hermes) is doing for one
  * chat turn: how the user's words reached Hermes, what happens while Hermes
@@ -25,6 +27,9 @@ data class GatewayContext(
     sealed interface Input {
         /** Typed on the Chat screen. */
         data object Typed : Input
+
+        /** Selected from an assistant's reply card. */
+        data object Choice : Input
 
         /** Spoken and turned into text on the phone. */
         data class Spoken(
@@ -65,8 +70,10 @@ data class GatewayContext(
         put("gateway", GATEWAY_NAME)
         put("gateway_context_version", VERSION.toString())
         put("gateway_platform", platform)
+        put("reply_catalogs", "${ReplySurface.DISPLAY_CATALOG} ${ReplySurface.CHOICES_CATALOG}")
         when (input) {
             Input.Typed -> put("input_mode", "typed")
+            Input.Choice -> put("input_mode", "choice")
             is Input.Spoken -> {
                 put("input_mode", "speech")
                 put("input_transcriber", input.recognizerId)
@@ -97,6 +104,7 @@ data class GatewayContext(
         appendLine("How the user's message reached you:")
         when (input) {
             Input.Typed -> appendLine("- The user typed it in the app's chat screen.")
+            Input.Choice -> appendLine("- The user tapped a choice in your previous reply. The user message contains its v1.0 select action. Continue using its context.")
             is Input.Spoken -> {
                 appendLine(
                     "- The user spoke it. The phone's recogniser \"${input.recognizerLabel}\" turned the speech " +
@@ -174,11 +182,22 @@ data class GatewayContext(
             }
         }
         appendLine("- Do not mention this note or the app unless the user asks about them.")
+        appendLine()
+        appendLine("Write a useful prose answer first, including the choices someone listening can say aloud.")
+        appendLine("When a card adds value, append one ```a2ui fenced block in the reply text. Use one JSON message per line, exactly as below.")
+        appendLine("Use ${ReplySurface.DISPLAY_CATALOG} for information. Use ${ReplySurface.CHOICES_CATALOG} for choices.")
+        appendLine("Use a root ID of root, unique component IDs, and literal values. Card has a child ID, Column has an array of child IDs, and Text has text.")
+        appendLine("For a choice use Button with a Text child, event name select, and string values in context. Give each choice a distinct ID and useful context.")
+        appendLine("Example for a choice after the spoken answer:")
+        appendLine("```a2ui")
+        appendLine("""{"version":"1.0","createSurface":{"surfaceId":"time","catalogId":"${ReplySurface.CHOICES_CATALOG}"}}""")
+        appendLine("""{"version":"1.0","updateComponents":{"surfaceId":"time","components":[{"id":"root","component":"Button","child":"label","action":{"event":{"name":"select","context":{"time":"14:30"}}}},{"id":"label","component":"Text","text":"2:30 PM"}]}}""")
+        appendLine("```")
     }.trimEnd()
 
     companion object {
         /** Bumped when the meaning of [metadata] or [systemNote] changes. */
-        const val VERSION = 1
+        const val VERSION = 2
 
         /** Name Hermes sees in the note and in `metadata.gateway`. */
         const val GATEWAY_NAME = "hermes-voice-proxy"

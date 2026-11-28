@@ -85,4 +85,36 @@ class VoiceChoicesTest {
             assertEquals(result.best?.candidate?.voice?.id, plan.voiceId)
         }
     }
+
+    @Test
+    fun anInstalledVoiceStillCountsTheModelItNeeds() {
+        val en = choices(statuses = mapOf(ModelIds.lfm3OmniVoice to ModelStatus(phase = ModelPhase.installed))).single()
+        val lfm3 = (en.others + en.chosen).single { it.id == ModelIds.lfm3OmniVoice }
+        assertFalse(lfm3.installed)
+        assertTrue(lfm3.toDownload > 0)
+    }
+
+    @Test
+    fun aHandPickReplacesTheVoiceAMatchBrings() {
+        val lfm3 = candidates(defaultModelCatalog).single { it.voice?.id == ModelIds.lfm3OmniVoice }
+        val own = FinderAnswers()
+        assertEquals(ModelIds.lfm3OmniVoice, voiceIdToUse(own, voicePlans(own, lfm3, choices(own))))
+        val piper = FinderAnswers(voicePicks = mapOf("en" to ModelIds.piperLessac))
+        assertEquals(ModelIds.piperLessac, voiceIdToUse(piper, voicePlans(piper, lfm3, choices(piper))))
+    }
+
+    @Test
+    fun pickingThePhoneVoiceByHandMeansNoDownloadedVoice() {
+        val answers = FinderAnswers(
+            languages = listOf("en", "bn"),
+            voicePicks = mapOf("en" to voicePickKey(choices().single().others.last())),
+        )
+        assertNull(voiceIdToUse(answers, voicePlans(answers, null, choices(answers))))
+    }
+
+    @Test
+    fun aLanguageWithOnlyThePhoneVoiceDoesNotDecide() {
+        val answers = FinderAnswers(languages = listOf("bn", "en"))
+        assertEquals(ModelIds.piperLessac, voiceIdToUse(answers, voicePlans(answers, null, choices(answers))))
+    }
 }

@@ -220,6 +220,32 @@ class FinderFlowTest {
     }
 
     @Test
+    fun aRouteChangeIsAppliedWhenTheModelsAreAlreadyInUse() = runComposeUiTest {
+        val flow = showFinder(
+            statuses = mapOf(
+                ModelIds.gemmaE2b to ModelStatus(phase = ModelPhase.installed),
+                ModelIds.piperLessac to ModelStatus(phase = ModelPhase.installed),
+            ),
+        )
+        openFinder()
+        tap("finder-next")
+        tap("lang-bn")
+        tap("finder-next-voice")
+        tap("finder-show-matches")
+        tap("finder-choose")
+        waitUntil { flow.settings.state.value.ttsModelId == ModelIds.piperLessac }
+        openFinder()
+        onNodeWithContentDescription("Offline only").performScrollTo().performClick()
+        waitForIdle()
+        tap("finder-next")
+        tap("finder-next-voice")
+        tap("finder-show-matches")
+        onNodeWithTag("finder-choose").assertTextContains("Use Gemma 4 E2B")
+        tap("finder-choose")
+        waitUntil { flow.settings.state.value.voiceRoute == VoiceRoutePreference.onDevice }
+    }
+
+    @Test
     fun aVoicePickedByHandIsUsedAndTheResultsCanChangeIt() = runComposeUiTest {
         val flow = showFinder(statuses = mapOf(ModelIds.gemmaE2b to ModelStatus(phase = ModelPhase.installed)))
         openFinder()

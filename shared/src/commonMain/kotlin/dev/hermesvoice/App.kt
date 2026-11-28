@@ -168,12 +168,20 @@ private fun VoiceTab(graph: AppGraph) {
 private fun ChatTab(graph: AppGraph) {
     val session by graph.voice.state.collectAsStateWithLifecycle()
     val navigator = LocalAppNavigator.current
+    val endpoint by graph.connection.activeEndpoint.collectAsStateWithLifecycle()
     ChatScreen(
         conversation = graph.conversation,
         onPlayAgain = { text -> graph.scope.launch { graph.voice.speakOnce(text) } },
         speaking = session.phase == VoicePhase.speaking,
         onStopSpeaking = { graph.scope.launch { graph.voice.end() } },
         onOpenVoice = navigator.openVoice,
+        choicesAvailable = session.phase == VoicePhase.idle,
+        activeEndpoint = endpoint?.baseUrl,
+        onChoice = { messageId, componentId ->
+            if (graph.voice.state.value.phase == VoicePhase.idle) {
+                graph.conversation.selectReplyChoice(messageId, componentId)
+            }
+        },
     )
 }
 
@@ -181,13 +189,16 @@ private fun ChatTab(graph: AppGraph) {
 private fun VoicePickerRoute(graph: AppGraph, back: () -> Unit, openSettings: () -> Unit) {
     val session by graph.voice.state.collectAsStateWithLifecycle()
     val connection by graph.connection.state.collectAsStateWithLifecycle()
+    val endpoint by graph.connection.activeEndpoint.collectAsStateWithLifecycle()
+    val capabilities by graph.connection.activeCapabilities.collectAsStateWithLifecycle()
     val navigator = LocalAppNavigator.current
     VoicePickerScreen(
         manager = graph.models,
         settings = graph.settings,
         server = ServerVoiceInfo(
-            host = connection.hostLabel.ifEmpty { null },
-            hasVoice = connection.capabilities?.hasNativeVoice == true,
+            // The saved address shows even when the server never answered.
+            host = connection.hostLabel.takeIf { endpoint != null && it.isNotEmpty() },
+            hasVoice = capabilities?.hasNativeVoice == true,
         ),
         onBack = back,
         onOpenModels = {

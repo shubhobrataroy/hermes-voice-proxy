@@ -124,6 +124,7 @@ fun VoicePickerScreen(
     val current by settings.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var previewing by remember { mutableStateOf(false) }
+    var previewRun by remember { mutableStateOf(0) }
     // A preview ends when Hermes stops speaking.
     LaunchedEffect(speaking) { if (!speaking) previewing = false }
 
@@ -133,7 +134,6 @@ fun VoicePickerScreen(
         installed(id) && manager.spec(id)?.requires.orEmpty().all { installed(it) }
     }
     val inUseName = inUse?.let { manager.spec(it)?.name } ?: PHONE_VOICE
-    val serverSpeaks = server.hasVoice && current.voiceRoute != VoiceRoutePreference.onDevice
 
     fun use(id: String?) {
         previewing = false
@@ -146,7 +146,12 @@ fun VoicePickerScreen(
             scope.launch { stopPreview() }
         } else {
             previewing = true
-            scope.launch { speakPreview() }
+            val run = ++previewRun
+            scope.launch {
+                // Speech that fails or ends at once may never show as [speaking].
+                speakPreview()
+                if (run == previewRun) previewing = false
+            }
         }
     }
 
@@ -178,7 +183,7 @@ fun VoicePickerScreen(
         ) {
             AutomaticCard(
                 route = current.voiceRoute,
-                now = if (serverSpeaks) "Server voice" else inUseName,
+                now = inUseName,
                 onChange = onChangeRoute,
             )
             Spacer(Modifier.height(SECTION_GAP))
@@ -379,7 +384,7 @@ private fun ServerVoiceCard(server: ServerVoiceInfo) {
         Text(
             when {
                 server.host == null -> "Connect to a server to see whether it has a voice."
-                server.hasVoice -> "This server can speak. Automatic uses it; this build still speaks on the phone."
+                server.hasVoice -> "This server can speak, but this build can't use its voice yet. For voice turns, choose Always on-device."
                 else -> "No voice on this server, so your phone speaks."
             },
             style = AppText.caption,
