@@ -175,6 +175,14 @@ class ConversationController(
         running?.join()
     }
 
+    /** Called with sends reserved. No destination means the currently bound conversation. */
+    internal suspend fun clearProfileHistory(destination: ConversationStore?) {
+        check(switching && !_state.value.busy)
+        val empty = ConversationState()
+        saveLock.withLock { (destination ?: store).save(empty) }
+        if (destination == null) activate(store, empty)
+    }
+
     /**
      * Re-sends the last user message when its reply failed or was cancelled.
      * Returns the new reply flow, or an empty flow when nothing applies.
