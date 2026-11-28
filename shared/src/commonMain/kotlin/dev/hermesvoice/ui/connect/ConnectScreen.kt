@@ -63,6 +63,7 @@ import dev.hermesvoice.connection.ConnectionStatus
 import dev.hermesvoice.connection.ServerConnectionState
 import dev.hermesvoice.connection.ServerTester
 import dev.hermesvoice.hermes.normalizeServerUrl
+import dev.hermesvoice.hermes.parseServerUrl
 import dev.hermesvoice.ui.components.AppCard
 import dev.hermesvoice.ui.components.AppIconView
 import dev.hermesvoice.ui.components.AppIcons
@@ -96,21 +97,27 @@ fun ConnectScreen(
     onConnected: () -> Unit,
     modifier: Modifier = Modifier,
     onChooseModels: () -> Unit = {},
+    connect: suspend (String, String) -> Boolean = { url, key -> connection.connect(url, key) },
 ) {
     val conn by connection.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
 
     var url by rememberSaveable { mutableStateOf(connection.state.value.serverUrl ?: "") }
-    var key by rememberSaveable { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
 
     // Key used by the last test (or loaded from storage); null = unknown.
-    var testedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var testedKey by remember { mutableStateOf<String?>(null) }
     var testedWithKey by rememberSaveable { mutableStateOf(false) }
 
+    var inputRevision by remember { mutableStateOf(0) }
     LaunchedEffect(connection) {
+        val initialRevision = inputRevision
+        val initialBinding = parseServerUrl(connection.state.value.serverUrl.orEmpty())
         val stored = connection.storedApiKey()
-        if (stored == null || key.isNotEmpty()) return@LaunchedEffect
+        if (stored == null || initialBinding == null || key.isNotEmpty() || inputRevision != initialRevision ||
+            parseServerUrl(url) != initialBinding
+        ) return@LaunchedEffect
         key = stored
         testedKey = stored
         testedWithKey = true
@@ -119,7 +126,7 @@ fun ConnectScreen(
     val checking = conn.status == ConnectionStatus.checking
     val canStart = conn.status == ConnectionStatus.connected &&
         normalizeServerUrl(url).let { it != null && it == conn.serverUrl } &&
-        key.trim() == (testedKey ?: "")
+        testedKey != null && key.trim() == testedKey
 
     fun test() {
         focus.clearFocus()
@@ -128,7 +135,7 @@ fun ConnectScreen(
         testedWithKey = trimmed.isNotEmpty()
         val typedUrl = url
         // The probe outlives this screen: leaving mid-test must not strand the state at "checking".
-        scope.launch { withContext(NonCancellable) { connection.connect(url = typedUrl, apiKey = trimmed) } }
+        scope.launch { withContext(NonCancellable) { connect(typedUrl, trimmed) } }
     }
 
     Column(
@@ -150,18 +157,29 @@ fun ConnectScreen(
                     Field(
                         label = "Server address",
                         value = url,
-                        onValueChange = { url = it },
+                        onValueChange = {
+                            inputRevision++
+                            if (bindingChanged(url, it)) {
+                                key = ""
+                                testedKey = null
+                                testedWithKey = false
+                            }
+                            url = it
+                        },
                         hint = "http://192.168.1.10:8642",
                         semanticLabel = "Server address",
                         tag = "connect-url",
                         keyboardType = KeyboardType.Uri,
                         obscure = false,
                     )
+                    parseServerUrl(url)?.route?.takeIf { it.isNotEmpty() }?.let { route ->
+                        Text("Profile route: $route", style = AppText.caption, modifier = Modifier.testTag("connect-profile-route"))
+                    }
                     Field(
                         label = "API key",
                         optional = true,
                         value = key,
-                        onValueChange = { key = it },
+                        onValueChange = { inputRevision++; key = it },
                         hint = "Paste key",
                         semanticLabel = "API key, optional",
                         tag = "connect-key",
@@ -216,15 +234,19 @@ fun ServerEditorScreen(
 
     var name by rememberSaveable { mutableStateOf(initialName) }
     var url by rememberSaveable { mutableStateOf(initialUrl) }
-    var key by rememberSaveable { mutableStateOf("") }
+    var key by remember { mutableStateOf("") }
     var testedWithKey by rememberSaveable { mutableStateOf(false) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
+    var inputRevision by remember { mutableStateOf(0) }
     LaunchedEffect(tester) {
         tester.reset()
+        val initialRevision = inputRevision
         val stored = loadKey()
-        if (stored != null && key.isEmpty()) key = stored
+        if (stored != null && key.isEmpty() && inputRevision == initialRevision &&
+            parseServerUrl(url) == parseServerUrl(initialUrl)
+        ) key = stored
     }
 
     val checking = conn.status == ConnectionStatus.checking
@@ -296,6 +318,11 @@ fun ServerEditorScreen(
                         label = "Server address",
                         value = url,
                         onValueChange = {
+                            inputRevision++
+                            if (bindingChanged(url, it)) {
+                                key = ""
+                                testedWithKey = false
+                            }
                             url = it
                             error = null
                         },
@@ -305,11 +332,14 @@ fun ServerEditorScreen(
                         keyboardType = KeyboardType.Uri,
                         obscure = false,
                     )
+                    parseServerUrl(url)?.route?.takeIf { it.isNotEmpty() }?.let { route ->
+                        Text("Profile route: $route", style = AppText.caption, modifier = Modifier.testTag("connect-profile-route"))
+                    }
                     Field(
                         label = "API key",
                         optional = true,
                         value = key,
-                        onValueChange = { key = it },
+                        onValueChange = { inputRevision++; key = it },
                         hint = "Paste key",
                         semanticLabel = "API key, optional",
                         tag = "connect-key",
@@ -579,4 +609,11 @@ private fun Outcome(conn: ServerConnectionState, onChooseModels: (() -> Unit)?) 
             }
         }
     }
+}
+
+/** Invalid intermediate input invalidates a credential as well as a changed parsed binding. */
+private fun bindingChanged(old: String, new: String): Boolean {
+    val previous = parseServerUrl(old)
+    val next = parseServerUrl(new)
+    return previous != next || (previous == null && old != new)
 }

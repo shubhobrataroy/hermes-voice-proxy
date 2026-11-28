@@ -127,8 +127,9 @@ class Lfm3Bridge(
         text: String,
         system: String = Lfm3Engine.TTS_SYSTEM,
         silent: Boolean = false,
+        onPlaybackStarted: (() -> Unit)? = null,
     ): Lfm3SpeechStats = withContext(io) {
-        Lfm3Service.speak(text, system, workDir, silent).toSpeechStats()
+        Lfm3Service.speak(text, system, workDir, silent, onPlaybackStarted).toSpeechStats()
     }
 
     /** Starts making [text] now so that a later [speak] of the same text starts sooner. Returns at once. */

@@ -31,8 +31,11 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
     private var languageSet: Set<String> = emptySet()
 
     private var language: String? = null
-    private var speaking: CompletableDeferred<Unit>? = null
-    private var speakingId: String? = null
+    private class Utterance(val id: String, val onStart: (() -> Unit)?) {
+        val done = CompletableDeferred<Unit>()
+    }
+
+    private var speaking: Utterance? = null
 
     /**
      * The languages the phone has a voice for. Empty until the engine has answered (and when it
@@ -102,6 +105,10 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
     private val listener = object : UtteranceProgressListener() {
         override fun onStart(utteranceId: String?) {
             println("HermesVoice: android_tts playback_started")
+            val notify = synchronized(lock) {
+                speaking?.takeIf { it.id == utteranceId }?.onStart
+            }
+            notify?.invoke()
         }
 
         override fun onDone(utteranceId: String?) = complete(utteranceId)
@@ -120,7 +127,12 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
         }
     }
 
-    override suspend fun speak(text: String, locale: String?) {
+    override suspend fun speak(text: String, locale: String?) = speakUtterance(text, locale, null)
+
+    override suspend fun speakPreview(text: String, onPlaybackStarted: () -> Unit) =
+        speakUtterance(text, null, onPlaybackStarted)
+
+    private suspend fun speakUtterance(text: String, locale: String?, onPlaybackStarted: (() -> Unit)?) {
         if (text.trim().isEmpty()) return
         prepare()
         val tts = synchronized(lock) { engine } ?: return
@@ -137,14 +149,10 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
                 // Keep the current voice.
             }
         }
-        val utterance = UUID.randomUUID().toString()
-        val done = CompletableDeferred<Unit>()
-        synchronized(lock) {
-            speaking = done
-            speakingId = utterance
-        }
+        val utterance = Utterance(UUID.randomUUID().toString(), onPlaybackStarted)
+        synchronized(lock) { speaking = utterance }
         try {
-            val result = tts.speak(text, QUEUE_FLUSH, null, utterance)
+            val result = tts.speak(text, QUEUE_FLUSH, null, utterance.id)
             if (result != SUCCESS) {
                 completeWithError(
                     null,
@@ -155,7 +163,7 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
             completeWithError(null, SpeechEngineException("Speech output failed: $e"))
         }
         try {
-            done.await()
+            utterance.done.await()
         } catch (e: CancellationException) {
             try {
                 tts.stop()
@@ -167,26 +175,17 @@ class AndroidTextToSpeech(private val context: Context) : TextToSpeech, VoiceLan
     }
 
     /** Releases the pending speak(); a null [utteranceId] means whatever is pending. */
+    private fun takePending(utteranceId: String?): Utterance? = synchronized(lock) {
+        if (utteranceId != null && utteranceId != speaking?.id) return@synchronized null
+        speaking.also { speaking = null }
+    }
+
     private fun complete(utteranceId: String?) {
-        val pending = synchronized(lock) {
-            if (utteranceId != null && utteranceId != speakingId) return
-            speaking.also {
-                speaking = null
-                speakingId = null
-            }
-        }
-        pending?.complete(Unit)
+        takePending(utteranceId)?.done?.complete(Unit)
     }
 
     private fun completeWithError(utteranceId: String?, e: SpeechEngineException) {
-        val pending = synchronized(lock) {
-            if (utteranceId != null && utteranceId != speakingId) return
-            speaking.also {
-                speaking = null
-                speakingId = null
-            }
-        }
-        pending?.completeExceptionally(e)
+        takePending(utteranceId)?.done?.completeExceptionally(e)
     }
 
     override suspend fun stop() {

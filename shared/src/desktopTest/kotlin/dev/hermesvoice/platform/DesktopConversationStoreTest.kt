@@ -16,6 +16,27 @@ import kotlinx.coroutines.test.runTest
 
 class DesktopConversationStoreTest {
     @Test
+    fun scopedFilesReadOnlyTheirOwnLegacySnapshot() = runTest {
+        val directory = Files.createTempDirectory("hermes-profile-conversation-test")
+        try {
+            val legacy = MapSettings()
+            val defaultKey = PrefsConversationStore.scopedKey("id", "http://home", "")
+            val codingKey = PrefsConversationStore.scopedKey("id", "http://home", "coding")
+            PrefsConversationStore(legacy, defaultKey).save(ConversationState(sessionId = "default"))
+            PrefsConversationStore(legacy, codingKey).save(ConversationState(sessionId = "coding"))
+            val defaultStore = desktopConversationStore(legacy, directory.resolve("default.json"), defaultKey)
+            val codingStore = desktopConversationStore(legacy, directory.resolve("coding.json"), codingKey)
+            assertEquals("default", defaultStore.load()?.sessionId)
+            assertEquals("coding", codingStore.load()?.sessionId)
+            codingStore.save(ConversationState())
+            assertNull(codingStore.load()?.sessionId)
+            assertEquals("default", defaultStore.load()?.sessionId)
+        } finally {
+            directory.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun migratesLegacyAndPersistsSmallAndLargeConversations() = runTest {
         val directory = Files.createTempDirectory("hermes-conversation-test")
         try {

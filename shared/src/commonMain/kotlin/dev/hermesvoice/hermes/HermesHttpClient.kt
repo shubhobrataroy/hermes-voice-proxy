@@ -49,22 +49,33 @@ import kotlinx.serialization.json.put
 fun hermesApiFactory(
     httpClient: (HttpClientConfig<*>.() -> Unit) -> HttpClient,
 ): HermesApiFactory = { endpoint ->
-    HermesHttpClient(endpoint, httpClient { install(HttpTimeout) }, ownsClient = true)
+    HermesHttpClient(endpoint, httpClient { followRedirects = false; install(HttpTimeout) }, ownsClient = true)
 }
 
 /**
- * Turns what a user typed into a base URL (`scheme://host[:port]`), or null.
- *
- * Trims, assumes `http://` when no scheme was typed, drops any path
- * (`/v1`, trailing slashes), query and fragment.
+ * Normalizes a root or `/p/<profile>` URL, rejecting unsupported paths,
+ * queries and fragments. Assumes `http://` when no scheme was typed.
  */
-fun normalizeServerUrl(input: String): String? {
+data class ParsedServerUrl(val baseUrl: String, val route: String) {
+    val url: String get() = baseUrl + if (route.isEmpty()) "" else "/p/$route"
+}
+
+fun normalizeServerUrl(input: String): String? = parseServerUrl(input)?.url
+
+fun parseServerUrl(input: String): ParsedServerUrl? {
     var s = input.trim()
     if (s.isEmpty() || s.any { it.isWhitespace() }) return null
     if (!s.contains("://")) s = "http://$s"
     val schemeEnd = s.indexOf("://")
     val scheme = s.substring(0, schemeEnd).lowercase()
     if (scheme != "http" && scheme != "https") return null
+    val suffix = s.substring(schemeEnd + 3).dropWhile { it != '/' && it != '?' && it != '#' }
+    if ('?' in suffix || '#' in suffix) return null
+    val path = suffix.trimEnd('/')
+    val route = if (path.isEmpty()) "" else {
+        if (!path.startsWith("/p/")) return null
+        path.removePrefix("/p/").takeIf(::isValidProfileRoute) ?: return null
+    }
     var authority = s.substring(schemeEnd + 3)
     val authorityEnd = authority.indexOfFirst { it == '/' || it == '?' || it == '#' }
     if (authorityEnd >= 0) authority = authority.substring(0, authorityEnd)
@@ -96,7 +107,7 @@ fun normalizeServerUrl(input: String): String? {
         port = portText.toInt()
         if (port <= 0 || port > 65535) return null
     }
-    return "$scheme://${host.lowercase()}" + (if (port != null) ":$port" else "")
+    return ParsedServerUrl("$scheme://${host.lowercase()}" + (if (port != null) ":$port" else ""), route)
 }
 
 /**
@@ -108,6 +119,18 @@ fun normalizeServerUrl(input: String): String? {
  * the client was created just for this instance (see [hermesApiFactory]);
  * the default `false` leaves a shared client open.
  */
+/** Root is the empty route; named routes are a single safe canonical segment. */
+fun isValidProfileRoute(route: String): Boolean =
+    route.length in 1..64 && (route[0] in 'a'..'z' || route[0] in '0'..'9') &&
+        route.all { it in 'a'..'z' || it in '0'..'9' || it == '-' || it == '_' } && route != "default"
+
+fun profileUrl(baseUrl: String, route: String): String {
+    require(route.isEmpty() || isValidProfileRoute(route))
+    val base = parseServerUrl(baseUrl) ?: error("Invalid server URL")
+    require(base.route.isEmpty())
+    return ParsedServerUrl(base.baseUrl, route).url
+}
+
 class HermesHttpClient(
     override val endpoint: HermesEndpoint,
     private val http: HttpClient,
@@ -127,7 +150,7 @@ class HermesHttpClient(
         return types.joinToString(" -> ")
     }
 
-    private fun endpointUrl(path: String) = URLBuilder(endpoint.baseUrl).apply { encodedPath = path }.build()
+    private fun endpointUrl(path: String) = URLBuilder(endpoint.baseUrl).apply { encodedPath = encodedPath.trimEnd('/') + path }.build()
 
     private fun io.ktor.http.HeadersBuilder.standard(auth: Boolean, sse: Boolean) {
         append(HttpHeaders.Accept, if (sse) "text/event-stream" else "application/json")
@@ -164,7 +187,7 @@ class HermesHttpClient(
     }
 
     override suspend fun health() {
-        val body = get("/health", auth = false)
+        val body = get("/health", auth = endpoint.baseUrl.substringAfter("://").contains("/p/"))
         val j = decodeObject(body)
         val status = j["status"]
         if (status != null && status !is JsonNull && !(status is JsonPrimitive && status.isString && status.content == "ok")) {

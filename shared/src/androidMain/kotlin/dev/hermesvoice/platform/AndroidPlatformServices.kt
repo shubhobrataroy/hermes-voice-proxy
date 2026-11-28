@@ -48,11 +48,11 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
         migrateFlutterPreferences(app, prefs)
     }
 
-    override val conversationStore = PrefsConversationStore(
-        read = { withContext(Dispatchers.IO) { prefs.getString(PrefsConversationStore.KEY, null) } },
+    override fun conversationStore(key: String) = PrefsConversationStore(
+        read = { withContext(Dispatchers.IO) { prefs.getString(key, null) } },
         write = { value ->
             withContext(Dispatchers.IO) {
-                check(prefs.edit().putString(PrefsConversationStore.KEY, value).commit()) {
+                check(prefs.edit().putString(key, value).commit()) {
                     "Could not save conversation"
                 }
             }

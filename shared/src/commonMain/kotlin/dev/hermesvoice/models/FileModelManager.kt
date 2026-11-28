@@ -73,6 +73,8 @@ private const val CHUNK_BYTES = 64 * 1024
  * @param attempts consecutive transient failures tolerated per file.
  * @param retryDelay base of the back-off: the n-th failure in a row waits
  *   `retryDelay * n`.
+ * @param retired ids of models no longer offered; [init] deletes their
+ *   folders under [root].
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class FileModelManager(
@@ -82,6 +84,7 @@ class FileModelManager(
     private val extractor: ArchiveExtractor,
     private val freeSpace: () -> Long?,
     catalog: List<ModelSpec> = defaultModelCatalog,
+    private val retired: Set<String> = retiredModelIds,
     private val scope: CoroutineScope,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val attempts: Int = 4,
@@ -119,11 +122,25 @@ class FileModelManager(
     // ------------------------------------------------------------------ init
 
     override suspend fun init() = withContext(serial) {
+        removeRetired()
         for (s in catalog) {
             if (jobs.containsKey(s.id)) continue
             latest[s.id] = statusFromDisk(s)
         }
         emit()
+    }
+
+    private fun removeRetired() {
+        val known = catalog.map { it.id }.toSet()
+        for (id in retired) {
+            if (id in known || !safeRelativePath(id)) continue
+            val dir = root / id
+            try {
+                if (fileSystem.exists(dir)) fileSystem.deleteRecursively(dir)
+            } catch (_: IOException) {
+                // Left for the next start; it never blocks the others.
+            }
+        }
     }
 
     private fun statusFromDisk(s: ModelSpec): ModelStatus {
