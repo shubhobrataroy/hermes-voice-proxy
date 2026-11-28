@@ -54,12 +54,12 @@ internal fun ProfilesRoute(
     var refreshing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var editor by remember { mutableStateOf<ProfileEditor?>(null) }
-    var showDashboardLogin by remember { mutableStateOf(false) }
+    var dashboardPrompt by remember(serverId) { mutableStateOf<ProfileRefreshResult?>(null) }
     var confirmSwitch by remember { mutableStateOf<HermesProfile?>(null) }
     val profile = detailRoute?.let { server?.profile(it) }
 
     LaunchedEffect(serverId, detailRoute) {
-        if (detailRoute == null && controller.list.value.byId(serverId)?.dashboardUrl.orEmpty().isNotEmpty()) {
+        if (detailRoute == null) {
             refreshing = true
             try {
                 controller.refreshProfiles(serverId)
@@ -128,9 +128,10 @@ internal fun ProfilesRoute(
         error = null
         scope.launch {
             try {
-                when (controller.findProfiles(serverId)) {
+                when (val result = controller.findProfiles(serverId)) {
                     ProfileRefreshResult.refreshed -> Unit
-                    ProfileRefreshResult.signInRequired -> showDashboardLogin = true
+                    ProfileRefreshResult.signInRequired,
+                    ProfileRefreshResult.dashboardAddressRequired -> dashboardPrompt = result
                     ProfileRefreshResult.unavailable -> error = "Could not reach the dashboard. Check the address and try again."
                 }
             } finally {
@@ -239,11 +240,14 @@ internal fun ProfilesRoute(
             },
         )
     }
-    if (showDashboardLogin) {
+    dashboardPrompt?.let { prompt ->
         DashboardLoginDialog(
             server = server,
             discover = { url, username, password -> controller.discoverProfiles(server.id, url, username, password) },
-            onDismiss = { showDashboardLogin = false },
+            onDismiss = { dashboardPrompt = null },
+            useSavedLogin = if (prompt == ProfileRefreshResult.dashboardAddressRequired) {
+                { url -> controller.discoverWithSavedLogin(server.id, url) }
+            } else null,
         )
     }
     confirmSwitch?.let { target ->

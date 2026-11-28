@@ -6,7 +6,13 @@ flowchart TD
     Picker --> Manage["ProfilesRoute: manage"]:::new
     Servers["Servers profile button"] --> Manage
     Manage --> Details["ProfileDetailContent"]:::new
-    Manage -->|Refresh| Roster["DashboardProfileDiscovery: GET /api/profiles"]:::new
+    Manage -->|Refresh| Login["Read the saved dashboard login and address"]
+    Login -->|Both available| Roster["DashboardProfileDiscovery: GET /api/profiles"]:::new
+    Login -->|Only address missing| Address["Confirm the dashboard address and reuse the saved login"]
+    Login -->|Login missing or rejected| SignIn["Enter dashboard credentials"]
+    Address --> Roster
+    SignIn --> Roster
+    Roster -->|Verified| Remember["Store the verified address with the saved login"]
     Roster --> Saved["ServerRepository: merge profile metadata"]
     Details -->|Open| Info["DashboardProfileDiscovery: read profile SOUL and skills"]:::new
     Details -->|Change voice| Saved

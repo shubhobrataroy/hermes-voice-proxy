@@ -56,6 +56,31 @@ class ServersScreenTest {
         waitForIdle()
         onNodeWithText("Could not sign in or read profiles. Check the dashboard address and login.").assertExists()
     }
+
+    @Test
+    fun recoveringTheSavedLoginOnlyRequiresTheDashboardAddress() = runComposeUiTest {
+        val server = ServerProfile("home", "Home", "http://home:8642")
+        var confirmedAddress: String? = null
+        setContent {
+            DashboardLoginDialog(
+                server = server,
+                discover = { _, _, _ -> error("Expected the saved login") },
+                onDismiss = {},
+                useSavedLogin = { confirmedAddress = it; false },
+            )
+        }
+        onNodeWithTag("dashboard-user").assertDoesNotExist()
+        onNodeWithTag("dashboard-password").assertDoesNotExist()
+        onNodeWithText("Use saved login").assertIsNotEnabled()
+        onNodeWithTag("dashboard-url").performTextInput("https://dashboard.example.test")
+        onNodeWithText("Use saved login").performClick()
+        runOnIdle { assertEquals("https://dashboard.example.test", confirmedAddress) }
+        onNodeWithText("Could not use the saved login at this address.").assertExists()
+        onNodeWithText("Use a different login").performClick()
+        onNodeWithTag("dashboard-user").assertExists()
+        onNodeWithTag("dashboard-password").assertExists()
+    }
+
     private val home = ServerProfile("home", "Home lab", "http://192.168.1.10:8642")
     private val office = ServerProfile("office", "Office", "http://10.0.0.42:8642")
     private val cloud = ServerProfile("cloud", "Cloud", "https://hermes.example.com", hasApiKey = true)

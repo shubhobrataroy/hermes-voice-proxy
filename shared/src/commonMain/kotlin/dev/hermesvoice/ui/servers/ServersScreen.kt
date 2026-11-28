@@ -829,8 +829,18 @@ private fun RenameDialog(server: ServerProfile, onDone: () -> Unit, onRename: (S
 
 
 @Composable
-internal fun DashboardLoginDialog(server: ServerProfile, discover: suspend (String, String, String) -> Boolean, onDismiss: () -> Unit) {
-    var url by remember(server.id) { mutableStateOf(server.dashboardUrl.ifBlank { URLBuilder(server.baseUrl).apply { port = 9119 }.buildString().trimEnd('/') }) }
+internal fun DashboardLoginDialog(
+    server: ServerProfile,
+    discover: suspend (String, String, String) -> Boolean,
+    onDismiss: () -> Unit,
+    useSavedLogin: (suspend (String) -> Boolean)? = null,
+) {
+    var usingSavedLogin by remember(server.id) { mutableStateOf(useSavedLogin != null) }
+    var url by remember(server.id) {
+        mutableStateOf(if (usingSavedLogin) "" else server.dashboardUrl.ifBlank {
+            URLBuilder(server.baseUrl).apply { port = 9119 }.buildString().trimEnd('/')
+        })
+    }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -838,26 +848,43 @@ internal fun DashboardLoginDialog(server: ServerProfile, discover: suspend (Stri
     val scope = rememberCoroutineScope()
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text("Find Hermes profiles") },
+        title = { Text(if (usingSavedLogin) "Confirm dashboard address" else "Find Hermes profiles") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (usingSavedLogin) Text("Enter the dashboard address to use your saved login.")
                 Text("Dashboard address", style = AppText.caption)
                 ProfileField(url, { url = it }, "dashboard-url", "Dashboard address")
-                Text("Username", style = AppText.caption)
-                ProfileField(username, { username = it }, "dashboard-user", "Username")
-                Text("Password", style = AppText.caption)
-                ProfileField(password, { password = it }, "dashboard-password", "Password", secret = true)
-                if (error) Text("Could not sign in or read profiles. Check the dashboard address and login.", color = AppColors.danger)
+                if (usingSavedLogin) {
+                    TextButton(enabled = !busy, onClick = {
+                        usingSavedLogin = false
+                        error = false
+                    }) { Text("Use a different login") }
+                } else {
+                    Text("Username", style = AppText.caption)
+                    ProfileField(username, { username = it }, "dashboard-user", "Username")
+                    Text("Password", style = AppText.caption)
+                    ProfileField(password, { password = it }, "dashboard-password", "Password", secret = true)
+                }
+                if (error) Text(
+                    if (usingSavedLogin) "Could not use the saved login at this address."
+                    else "Could not sign in or read profiles. Check the dashboard address and login.",
+                    color = AppColors.danger,
+                )
             }
         },
         confirmButton = {
-            TextButton(enabled = !busy && url.isNotBlank() && username.isNotBlank() && password.isNotEmpty(), onClick = {
+            TextButton(enabled = !busy && url.isNotBlank() && (usingSavedLogin || username.isNotBlank() && password.isNotEmpty()), onClick = {
                 busy = true
+                error = false
                 scope.launch {
-                    try { if (discover(url, username, password)) onDismiss() else error = true }
-                    finally { busy = false }
+                    try {
+                        val found = if (usingSavedLogin) useSavedLogin?.invoke(url) == true else discover(url, username, password)
+                        if (found) onDismiss() else error = true
+                    } finally {
+                        busy = false
+                    }
                 }
-            }) { Text(if (busy) "Finding…" else "Sign in and find") }
+            }) { Text(if (busy) "Finding…" else if (usingSavedLogin) "Use saved login" else "Sign in and find") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
     )
