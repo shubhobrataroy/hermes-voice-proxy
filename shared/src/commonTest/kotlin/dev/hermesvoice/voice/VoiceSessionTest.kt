@@ -601,6 +601,24 @@ class VoiceSessionTest {
     }
 
     @Test
+    fun switchingReplayTransfersPlaybackUntilStopped() = runTest {
+        val r = SessionRig(this)
+        backgroundScope.launch { r.session.speakOnce("First. More.", messageId = "first") }
+        r.settle()
+        assertEquals("first", r.state.replayingMessageId)
+
+        backgroundScope.launch { r.session.speakOnce("Second.", messageId = "second") }
+        r.settle()
+        assertEquals("second", r.state.replayingMessageId)
+        assertEquals(listOf("First.", "Second."), r.tts.spoken)
+
+        r.session.end()
+        r.settle()
+        assertNull(r.state.replayingMessageId)
+        assertEquals(VoicePhase.idle, r.state.phase)
+    }
+
+    @Test
     fun staleRecogniserResultsAfterEndAreIgnored() = runTest {
         val r = SessionRig(this)
         r.session.talkPressed()
