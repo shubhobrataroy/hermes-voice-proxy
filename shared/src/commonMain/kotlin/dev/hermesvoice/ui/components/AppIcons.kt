@@ -184,6 +184,22 @@ object AppIcons {
 
     fun send(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("send", strokeWidth, "M21 3L10 14", "M21 3l-7 18-4-7-7-4z")
+
+    /** A shield with a tick: stays on this phone. */
+    fun shieldCheck(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("shieldCheck", strokeWidth, "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z", "M8.5 12l2.5 2.5 4.5-5")
+
+    /** Wi-Fi struck through: works offline. */
+    fun wifiOff(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("wifiOff", strokeWidth, "M3 3l18 18M8.5 16a5 5 0 0 1 7 0M5 12.5a10 10 0 0 1 4-2.3M14.5 10.2a10 10 0 0 1 4.5 2.3M12 19.5h.01")
+
+    /** A bell: notifications. */
+    fun bell(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("bell", strokeWidth, "M6 16V11a6 6 0 0 1 12 0v5l2 2H4z", "M10 20a2 2 0 0 0 4 0")
+
+    /** Three ragged lines: type an address. */
+    fun lines(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("lines", strokeWidth, "M4 7h16M4 12h10M4 17h7")
 }
 
 private fun icon(

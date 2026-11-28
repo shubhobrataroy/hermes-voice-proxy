@@ -20,6 +20,7 @@ import dev.hermesvoice.models.finder.FinderAnswers
 import dev.hermesvoice.models.finder.FinderMatch
 import dev.hermesvoice.models.finder.findModels
 import dev.hermesvoice.models.finder.languageNote
+import dev.hermesvoice.models.finder.modelsToFetch
 import dev.hermesvoice.models.finder.voiceChoices
 import dev.hermesvoice.models.finder.voiceIdToUse
 import dev.hermesvoice.models.finder.voicePlans
@@ -54,8 +55,15 @@ class FinderDeps(
     val runsModels: Boolean,
     /** Transcribes the sample recording with an installed recogniser (spec, its folder). */
     val recogniserTest: suspend (ModelSpec, String) -> Unit,
-    /** Runs work that must outlive the screen (downloads, settings writes, the test). */
+    /** Runs work that must outlive the screen (settings writes, the test). */
     val launch: (suspend () -> Unit) -> Unit,
+    /**
+     * Starts downloading these models (in order); [fromOnboarding] when the finder was opened
+     * from onboarding. Defaults to the manager in [launch].
+     */
+    val download: (ids: List<String>, fromOnboarding: Boolean) -> Unit = { ids, _ ->
+        launch { ids.forEach { manager.download(it) } }
+    },
 )
 
 /** A free-space figure at or above 1 PiB is a sentinel for "unknown". */
@@ -89,12 +97,8 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
     }
 
     /** Parts still to download for [match] and its voice (with any model the voice needs). */
-    fun toFetch(match: FinderMatch?): List<ModelSpec> {
-        val voice = voiceToUse(match)
-        val wanted = (match?.candidate?.parts.orEmpty() + listOfNotNull(voice) +
-            voice?.requires.orEmpty().mapNotNull { deps.manager.spec(it) }).distinctBy { it.id }
-        return wanted.filter { statuses[it.id]?.phase != ModelPhase.installed }
-    }
+    fun toFetch(match: FinderMatch?): List<ModelSpec> =
+        modelsToFetch(match?.candidate, voiceToUse(match), deps.manager::spec, statuses)
 
     fun apply(match: FinderMatch?) {
         val voice = voiceToUse(match)
@@ -107,7 +111,7 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
                 )
             }
         }
-        toFetch(match).forEach { part -> deps.launch { deps.manager.download(part.id) } }
+        deps.download(toFetch(match).map { it.id }, key.fromOnboarding)
         nav.done()
     }
 
