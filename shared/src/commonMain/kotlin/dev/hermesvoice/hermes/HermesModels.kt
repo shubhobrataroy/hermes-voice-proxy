@@ -7,7 +7,7 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /** Where the server is and how to authenticate. */
 data class HermesEndpoint(
-    /** e.g. `http://192.168.20.166:8642` (no trailing slash, no path). */
+    /** Root URL or a canonical `/p/<profile>` URL, with no trailing slash. */
     val baseUrl: String,
     /** Bearer key; null or empty means "send no Authorization header". */
     val apiKey: String? = null,
