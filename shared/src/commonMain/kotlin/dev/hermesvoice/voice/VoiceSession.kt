@@ -64,7 +64,21 @@ class VoiceSession(
     /** The on-device model writing the spoken script for a finished reply. */
     private var scriptJob: Job? = null
     private val speakQueue = ArrayDeque<String>()
-    private var speakLoopRunning = false
+
+    /**
+     * The epoch [speakLoop] is running for, or null. A loop left over from an
+     * interrupted turn may still be waiting for its voice to return; it does
+     * not count as running for the next turn.
+     */
+    private var loopEpoch: Int? = null
+
+    /**
+     * The epoch whose sentence [speakLoop] is speaking, or null. Sentences
+     * queued meanwhile are prefetched at once (as many as the voice works
+     * ahead on), so a voice that synthesizes before it plays (Kokoro, Piper)
+     * makes them while this one is heard.
+     */
+    private var playingEpoch: Int? = null
     private var replyDone = false
     private var silentRetries = 0
 
@@ -399,7 +413,7 @@ class VoiceSession(
             replyDone = true
             stopHolding()
             enqueue(script.flush() + listOfNotNull(script.notice()), mine)
-            if (!speakLoopRunning && speakQueue.isEmpty()) finishTurn(mine)
+            if (loopEpoch != mine && speakQueue.isEmpty()) finishTurn(mine)
         }
     }
 
@@ -434,7 +448,7 @@ class VoiceSession(
             scriptJob = null
             replyDone = true
             stopHolding()
-            if (!speakLoopRunning && speakQueue.isEmpty()) finishTurn(mine)
+            if (loopEpoch != mine && speakQueue.isEmpty()) finishTurn(mine)
         }
 
         val sentences = voicer.script(userText = userText, reply = _state.value.lastReplyText)
@@ -460,12 +474,24 @@ class VoiceSession(
 
     private fun enqueue(sentences: List<String>, mine: Int) {
         if (sentences.isEmpty()) return
+        val before = speakQueue.size
         speakQueue.addAll(sentences)
-        if (!speakLoopRunning) launchNow { speakLoop(mine) }
+        if (loopEpoch != mine) {
+            launchNow { speakLoop(mine) }
+            return
+        }
+        // The loop is already speaking: start preparing the new sentences the
+        // voice can work ahead on, instead of waiting for the current one to end.
+        val voice = tts
+        if (playingEpoch == mine && voice is PrefetchingTextToSpeech) {
+            for (i in before until minOf(speakQueue.size, voice.lookAhead)) {
+                voice.prefetch(speakQueue[i])
+            }
+        }
     }
 
     private suspend fun speakLoop(mine: Int) {
-        speakLoopRunning = true
+        loopEpoch = mine
         try {
             val stopped = holdingStopped
             if (stopped != null) {
@@ -482,22 +508,27 @@ class VoiceSession(
                     runCatching { speak(sentence, kind = "reply", locale = locale) }
                 }
                 val voice = tts
-                if (voice is PrefetchingTextToSpeech && speakQueue.isNotEmpty()) {
-                    voice.prefetch(speakQueue.first())
+                if (voice is PrefetchingTextToSpeech) {
+                    for (next in speakQueue.take(voice.lookAhead)) voice.prefetch(next)
                 }
-                speaking.await().getOrThrow()
+                playingEpoch = mine
+                try {
+                    speaking.await().getOrThrow()
+                } finally {
+                    if (playingEpoch == mine) playingEpoch = null
+                }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (mine == epoch) {
-                speakLoopRunning = false
+                loopEpoch = null
                 cancelReply()
                 fail(e)
             }
             return
         } finally {
-            speakLoopRunning = false
+            if (loopEpoch == mine) loopEpoch = null
         }
         if (mine != epoch) return
         if (replyDone) {
