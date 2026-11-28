@@ -6,6 +6,7 @@ plugins {
 // `-PsideBySide` builds an app with its own id and name ("Hermes Voice KMP"), so it can be
 // installed next to an existing build without touching that one's data.
 val sideBySide = providers.gradleProperty("sideBySide").isPresent
+val betaBuild = providers.gradleProperty("betaBuild").orNull?.toInt()
 
 android {
     // Same application id as the Flutter build, so an update keeps the downloaded models.
@@ -17,8 +18,8 @@ android {
         // The Transcription SDK library (Gemma on LiteRT-LM) needs Android 12.
         minSdk = libs.versions.androidMinSdk.get().toInt()
         targetSdk = libs.versions.androidTargetSdk.get().toInt()
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = betaBuild ?: 2
+        versionName = if (betaBuild != null) "0.0.1" else "2.0.0"
         if (sideBySide) applicationIdSuffix = ".kmp"
         manifestPlaceholders["appLabel"] = if (sideBySide) "Hermes Voice KMP" else "Hermes Voice"
     }
@@ -42,8 +43,14 @@ android {
 
     buildTypes {
         release {
-            // Signed with the debug keys for now, so a release build can be installed directly.
-            signingConfig = signingConfigs.getByName("debug")
+            if (betaBuild != null) {
+                applicationIdSuffix = ".beta"
+                manifestPlaceholders["appLabel"] = "Hermes Voice Beta"
+                // The release job signs this APK with the persistent beta key after tests pass.
+                signingConfig = null
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+            }
         }
     }
 }
