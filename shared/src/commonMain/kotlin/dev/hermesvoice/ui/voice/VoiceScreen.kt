@@ -8,9 +8,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
@@ -108,35 +112,72 @@ fun VoiceScreen(
     profileName: String? = null,
     serverName: String? = null,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        Header(
-            connection = connection,
-            profileLabel = profileLabel,
-            profileName = profileName,
-            serverName = serverName,
-            onOpenConnection = actions.onOpenConnection,
-            onOpenProfiles = actions.onOpenProfiles,
-            onOpenTranscript = actions.onOpenTranscript,
-            modifier = Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp),
-        )
-        RouteCard(
-            route = route,
-            phase = session.phase,
-            modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp),
-        )
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            Middle(
-                session = session,
-                modifier = Modifier.padding(horizontal = 20.dp).scaleDownToFit(),
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val header: @Composable (Modifier) -> Unit = { m ->
+            Header(
+                connection = connection,
+                profileLabel = profileLabel,
+                profileName = profileName,
+                serverName = serverName,
+                onOpenConnection = actions.onOpenConnection,
+                onOpenProfiles = actions.onOpenProfiles,
+                onOpenTranscript = actions.onOpenTranscript,
+                modifier = m,
             )
         }
-        Controls(
-            session = session,
-            actions = actions,
-            modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 6.dp),
-        )
+        if (maxHeight < WIDE_MAX_HEIGHT && maxWidth >= WIDE_MIN_WIDTH) {
+            // A phone on its side: stacked, the orb and status would be scaled down to a
+            // speck between the cards and the controls. Side by side they keep their size.
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Middle(
+                        session = session,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).scaleDownToFit(),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        header(Modifier.padding(top = 12.dp, end = 20.dp))
+                        RouteCard(
+                            route = route,
+                            phase = session.phase,
+                            modifier = Modifier.padding(top = 10.dp, end = 20.dp),
+                        )
+                    }
+                    Controls(
+                        session = session,
+                        actions = actions,
+                        modifier = Modifier.padding(top = 6.dp, end = 20.dp, bottom = 6.dp),
+                    )
+                }
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                header(Modifier.padding(start = 20.dp, top = 16.dp, end = 20.dp))
+                RouteCard(
+                    route = route,
+                    phase = session.phase,
+                    modifier = Modifier.padding(start = 20.dp, top = 12.dp, end = 20.dp),
+                )
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Middle(
+                        session = session,
+                        modifier = Modifier.padding(horizontal = 20.dp).scaleDownToFit(),
+                    )
+                }
+                Controls(
+                    session = session,
+                    actions = actions,
+                    modifier = Modifier.padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 6.dp),
+                )
+            }
+        }
     }
 }
+
+/** Below this height (and at least [WIDE_MIN_WIDTH] wide) the screen lays out side by side. */
+private val WIDE_MAX_HEIGHT = 480.dp
+private val WIDE_MIN_WIDTH = 560.dp
 
 /**
  * Lays the content out at the full available width with unlimited height, then scales it
@@ -301,7 +342,7 @@ private fun Middle(session: VoiceSessionState, modifier: Modifier = Modifier) {
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 style = AppText.h1,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag("voice-status"),
             )
             Spacer(Modifier.size(6.dp))
             if (thinking) {

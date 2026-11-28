@@ -85,6 +85,28 @@ private fun ComposeUiTest.assertNoText(text: String, substring: Boolean = false)
 
 @OptIn(ExperimentalTestApi::class)
 class VoiceScreenTest {
+    /** A phone on its side (about 800x330 once the bottom bar is taken off). */
+    @Test
+    fun statusStaysReadableWhenThePhoneIsOnItsSide() = runComposeUiTest {
+        val recorder = Recorder()
+        setContent {
+            AppTheme {
+                Box(Modifier.size(800.dp, 330.dp)) {
+                    VoiceScreen(VoiceSessionState(), ActiveVoiceRoute.onDevice, connectedHost, recorder.actions)
+                }
+            }
+        }
+        waitForIdle()
+        val status = onNodeWithTag("voice-status", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val talk = onNodeWithTag("voice-talk", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        // Stacked, the status was scaled down to a few pixels between the cards and the controls.
+        assertTrue(status.height >= 24f * density.density, "status is ${status.height}px tall")
+        // Side by side: the status sits left of the controls, and the talk button is still on screen.
+        assertTrue(status.right <= talk.left + 1f, "status ${status.right} overlaps talk ${talk.left}")
+        onNodeWithTag("voice-talk").assertIsDisplayed().performClick()
+        assertEquals(1, recorder.talk)
+    }
+
     @Test
     fun longServerNameDoesNotHideProfileOrConnectionStatus() = runComposeUiTest {
         val recorder = Recorder()
