@@ -18,6 +18,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 
@@ -241,10 +242,16 @@ class FakeSynth : Synthesizer {
     var hold: CompletableDeferred<Unit>? = null
     val texts: MutableList<String> = mutableListOf()
 
+    /** When set, [load] waits for this. */
+    var loadHold: CompletableDeferred<Unit>? = null
+
     override suspend fun load() {
         loadCount++
+        loadHold?.await()
         loadError?.let { throw it }
     }
+
+    private val worker = kotlinx.coroutines.sync.Mutex()
 
     /** Virtual milliseconds each text takes to make (0: instant). */
     var delayMs: (String) -> Long = { 0L }
@@ -257,7 +264,8 @@ class FakeSynth : Synthesizer {
         synthError?.let { throw it }
         hold?.await()
         val wait = delayMs(text)
-        if (wait > 0) kotlinx.coroutines.delay(wait)
+        // Like the real backend, one clip is made at a time.
+        if (wait > 0) worker.withLock { kotlinx.coroutines.delay(wait) }
         return SynthesizedAudio(FloatArray(samples), 22050)
     }
 }

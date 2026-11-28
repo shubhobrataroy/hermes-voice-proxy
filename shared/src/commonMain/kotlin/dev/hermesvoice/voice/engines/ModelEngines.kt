@@ -109,6 +109,12 @@ class NeuralTextToSpeech(
     /** Bumped by [stop]; a sentence synthesized for an older value is dropped. */
     private var generation = 0
 
+    /**
+     * One sentence is made at a time, in the order asked for, so that [pace]
+     * times the synthesis alone and not the wait for earlier sentences.
+     */
+    private val synthesizing = Mutex()
+
     /** Sentences being made ahead, in the order they will be spoken. */
     private val prefetched = LinkedHashMap<String, Deferred<Result<SynthesizedAudio>>>()
 
@@ -119,7 +125,7 @@ class NeuralTextToSpeech(
     var pace: Double? = null
         private set
 
-    /** When the last sentence finished playing; null while one plays or before any. */
+    /** When the last sentence finished playing; null before any and after [stop]. */
     private var quietSince: TimeMark? = null
     private var playing = false
 
@@ -142,6 +148,9 @@ class NeuralTextToSpeech(
     override suspend fun speak(text: String, locale: String?) {
         if (text.isBlank()) return
         val mine = generation
+        // Judged now: the time spent making this sentence is not a silence the
+        // listener was already in when it was asked for.
+        val fromSilence = !playing && quietSince.let { it == null || it.elapsedNow() >= resumeWithin }
         prepare()
         val audio: SynthesizedAudio
         try {
@@ -153,7 +162,7 @@ class NeuralTextToSpeech(
             throw SpeechEngineException("Speech output failed: ${describe(e)}")
         }
         if (mine != generation || audio.samples.isEmpty()) return
-        headStart()
+        if (fromSilence) headStart()
         if (mine != generation) return
         playing = true
         try {
@@ -163,8 +172,11 @@ class NeuralTextToSpeech(
         } catch (e: Throwable) {
             throw SpeechEngineException("Speech output failed: ${describe(e)}")
         } finally {
-            playing = false
-            quietSince = timeSource.markNow()
+            // A sentence cut off by [stop] does not carry on into the next one.
+            if (mine == generation) {
+                playing = false
+                quietSince = timeSource.markNow()
+            }
         }
     }
 
@@ -174,6 +186,9 @@ class NeuralTextToSpeech(
         // Errors are surfaced when (and if) the sentence is actually spoken.
         prefetched[text] = scope.async {
             try {
+                // Loading first keeps this behind the sentence being spoken
+                // while the voice is still loading, and out of the timing.
+                prepare()
                 Result.success(synthesize(text))
             } catch (e: CancellationException) {
                 throw e
@@ -194,31 +209,30 @@ class NeuralTextToSpeech(
             val (key, job) = it.next()
             it.remove()
             if (key == text) return job
+            job.cancel()
         }
         return null
     }
 
     /**
      * Waits for the next sentence before a slow voice starts talking from
-     * silence. Nothing happens for a fast voice, mid-reply, or when no next
-     * sentence is known yet.
+     * silence. Nothing happens for a fast voice, or when no next sentence is
+     * known yet.
      */
     private suspend fun headStart() {
         val current = pace ?: return
-        if (current < slowPace || playing) return
-        val quiet = quietSince
-        if (quiet != null && quiet.elapsedNow() < resumeWithin) return
+        if (current < slowPace) return
         val next = prefetched.values.firstOrNull() ?: return
         val stop = stopped
         withTimeoutOrNull(maxHeadStart) {
             select {
-                next.onAwait { }
+                next.onJoin { }
                 stop.onAwait { }
             }
         }
     }
 
-    private suspend fun synthesize(text: String): SynthesizedAudio {
+    private suspend fun synthesize(text: String): SynthesizedAudio = synthesizing.withLock {
         val started = timeSource.markNow()
         val audio = synthesizer.synthesize(text)
         if (audio.sampleRate > 0 && audio.samples.isNotEmpty()) {
@@ -227,14 +241,18 @@ class NeuralTextToSpeech(
             val sample = took / spoken
             pace = pace?.let { it * 0.6 + sample * 0.4 } ?: sample
         }
-        return audio
+        audio
     }
 
     override suspend fun stop() {
         generation++
-        prefetched.clear()
         stopped.complete(Unit)
         stopped = CompletableDeferred()
+        // Sentences still waiting to be made would only delay the next reply.
+        prefetched.values.forEach { it.cancel() }
+        prefetched.clear()
+        playing = false
+        quietSince = null
         try {
             player.stop()
         } catch (e: CancellationException) {
