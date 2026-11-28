@@ -20,6 +20,9 @@ import dev.hermesvoice.platform.PlatformServices
 import dev.hermesvoice.servers.PrefsServerStore
 import dev.hermesvoice.servers.ServerRepository
 import dev.hermesvoice.servers.ServersController
+import dev.hermesvoice.servers.DashboardProfileDiscovery
+import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.client.plugins.HttpTimeout
 import dev.hermesvoice.settings.PrefsSettingsStore
 import dev.hermesvoice.settings.ServerMode
 import dev.hermesvoice.settings.SettingsController
@@ -30,6 +33,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,6 +69,8 @@ class AppGraph internal constructor(
     val onboarding: OnboardingController,
     /** Downloads that keep going in the background (WorkManager on Android). */
     val downloads: ModelDownloadScheduler,
+    /** Older history whose server could not be established; it is never sent to Hermes. */
+    val legacyConversation: ConversationState?,
 )
 
 /** Builds the [AppGraph] on first use and hands the same one to every later caller. */
@@ -80,9 +87,33 @@ class AppGraphLoader(private val platform: PlatformServices) {
 
         platform.prepare()
         val settingsStore = PrefsSettingsStore(platform.settings)
-        val conversationStore = platform.conversationStore
         val initialSettings = settingsStore.load()
+        val serverStore = PrefsServerStore(platform.settings)
+        val hadSavedServers = serverStore.load() != null
+        val serverRepository = ServerRepository(serverStore, platform.serverKeyStore)
+        serverRepository.load(initialSettings.serverUrl) { platform.apiKeyStore.read() }
+        val initialServer = serverRepository.state.value.active
+        fun storeFor(id: String, baseUrl: String, route: String) =
+            platform.conversationStore(PrefsConversationStore.scopedKey(id, baseUrl, route))
+        val conversationStore = initialServer?.let { storeFor(it.id, it.baseUrl, it.lastProfileRoute) }
+            ?: platform.conversationStore("conversation_unbound_v2")
+        // Only a single identifiable legacy server can own the old unscoped thread.
+        // The legacy record is retained even after import and never sent to other profiles.
+        if (!platform.settings.getBoolean("conversation_v2_legacy_decided", false)) {
+            val identifiable = !hadSavedServers && initialServer != null && initialServer.lastProfileRoute.isEmpty() &&
+                serverRepository.state.value.servers.size == 1 && initialSettings.serverUrl == initialServer.baseUrl
+            if (identifiable) {
+                if (conversationStore.load() == null) {
+                    platform.conversationStore.load()?.let { conversationStore.save(it) }
+                }
+                platform.settings.putBoolean("conversation_v2_legacy_imported", true)
+            }
+            platform.settings.putBoolean("conversation_v2_legacy_decided", true)
+        }
         val initialConversation = conversationStore.load() ?: ConversationState()
+        val legacyConversation = if (!platform.settings.getBoolean("conversation_v2_legacy_imported", false)) {
+            platform.conversationStore.load()
+        } else null
 
         val settings = SettingsController(initialSettings, settingsStore)
         val apiFactory = hermesApiFactory(platform::httpClient)
@@ -116,6 +147,9 @@ class AppGraphLoader(private val platform: PlatformServices) {
         models.init()
 
         engines = VoiceEngines(platform, models, scope)
+        fun activeProfileVoice() = serverRepository.state.value.let { list ->
+            list.active?.profile(list.activeRoute)?.voiceModelId
+        }
         voice = VoiceSessionController(
             settings = settings,
             connection = connection,
@@ -128,11 +162,11 @@ class AppGraphLoader(private val platform: PlatformServices) {
             scope = scope,
             log = { println("HermesVoice: $it") },
             platformName = platform.platformName,
+            canStartTurn = { !conversation.switching },
+            profileVoice = ::activeProfileVoice,
+            profileVoiceChanges = serverRepository.state.map { activeProfileVoice() }.distinctUntilChanged(),
         )
 
-        val serverRepository = ServerRepository(PrefsServerStore(platform.settings), platform.serverKeyStore)
-        // The first run after the update moves the one saved server into the list.
-        serverRepository.load(initialSettings.serverUrl) { platform.apiKeyStore.read() }
         val servers = ServersController(
             repository = serverRepository,
             connection = connection,
@@ -141,6 +175,37 @@ class AppGraphLoader(private val platform: PlatformServices) {
             busy = combine(voice.state, conversation.state) { v, c -> v.active || c.busy },
             turnFailures = conversation.failures,
             scope = scope,
+            beginSwitch = { !voice.isBusy && conversation.beginSwitch() },
+            endSwitch = conversation::endSwitch,
+            initiallyBound = initialServer?.let { it.id to it.lastProfileRoute },
+            stopVoice = voice::end,
+            clearHistory = { server, route, isBound ->
+                if (isBound) {
+                    conversation.clearProfileHistory(null)
+                    voice.onProfileSwitch()
+                } else {
+                    conversation.clearProfileHistory(storeFor(server.id, server.baseUrl, route))
+                }
+            },
+            dashboard = DashboardProfileDiscovery {
+                platform.httpClient {
+                    followRedirects = false
+                    install(HttpCookies)
+                    install(HttpTimeout) { requestTimeoutMillis = 15_000 }
+                }
+            },
+            prepareSwitch = { server, route ->
+                val store = storeFor(server.id, server.baseUrl, route)
+                val loaded = conversation.loadForSwitch(store)
+                val activate: () -> Boolean = {
+                    if (voice.isBusy || conversation.state.value.busy) false else {
+                        voice.onProfileSwitch()
+                        conversation.activate(store, loaded)
+                        true
+                    }
+                }
+                activate
+            },
         )
         servers.start()
 
@@ -174,6 +239,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
             startConnected = hasServer || initialSettings.phoneOnly || onboarding.state.value.completed,
             onboarding = onboarding,
             downloads = platform.downloadScheduler(models, scope),
+            legacyConversation = legacyConversation,
         )
     }
 }

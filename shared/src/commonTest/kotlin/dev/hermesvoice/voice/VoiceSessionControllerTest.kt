@@ -18,6 +18,9 @@ import dev.hermesvoice.settings.VoiceRoutePreference
 import dev.hermesvoice.testing.FakeConversation
 import dev.hermesvoice.testing.FakeHermesApi
 import dev.hermesvoice.testing.FakeModelManager
+import dev.hermesvoice.models.ModelSpec
+import dev.hermesvoice.testing.catalogWithTestVoice
+import dev.hermesvoice.testing.TEST_VOICE_ID
 import dev.hermesvoice.testing.FakePlatformServices
 import dev.hermesvoice.testing.FakePlayer
 import dev.hermesvoice.testing.FakeTts
@@ -47,12 +50,14 @@ private class ControllerRig(
     initial: AppSettings = AppSettings(),
     installed: List<String> = emptyList(),
     micPermission: Boolean = true,
+    canStartTurn: () -> Boolean = { true },
     sherpa: SherpaBackend = UnsupportedSherpaBackend,
+    catalog: List<ModelSpec> = defaultModelCatalog,
 ) {
     val stt = ScriptedStt()
     val platform = FakePlatformServices(systemSpeechToText = stt, micPermission = micPermission, sherpa = sherpa)
     val manager = FakeModelManager(
-        defaultModelCatalog,
+        catalog,
         initial = installed.associateWith { ModelStatus(phase = ModelPhase.installed) },
     )
     val settings = SettingsController(initial, MemorySettingsStore(initial))
@@ -71,11 +76,41 @@ private class ControllerRig(
         scope = test.backgroundScope,
         timeSource = test.testScheduler.timeSource,
         platformName = "Android",
+        canStartTurn = canStartTurn,
     )
     val state: VoiceSessionState get() = controller.state.value
 }
 
 class VoiceSessionControllerTest {
+    @Test
+    fun switchingDisablesMicrophoneAndReplayUntilTheBindingIsReady() = runTest {
+        var ready = false
+        val r = ControllerRig(this, canStartTurn = { ready })
+        r.controller.talkPressed()
+        r.controller.speakOnce("Previous profile")
+        assertEquals(0, r.platform.micPermissionRequests)
+        assertFalse(r.controller.isBusy)
+        ready = true
+        r.controller.talkPressed()
+        assertTrue(r.controller.isBusy)
+    }
+
+    @Test
+    fun switchingClearsTheOldVoiceTurnAndDropsLateRecognition() = runTest {
+        val r = ControllerRig(this)
+        r.controller.talkPressed()
+        val previous = r.stt.current!!
+        previous.trySend(SttPartial("Old partial"))
+        runCurrent()
+        assertEquals("Old partial", r.state.partialTranscript)
+        r.controller.end()
+        r.controller.onProfileSwitch()
+        previous.trySend(SttFinal("Late result"))
+        runCurrent()
+        assertEquals(VoiceSessionState(), r.state)
+        assertEquals(1, r.stt.listenCount)
+    }
+
     @Test
     fun theSessionIsRebuiltWhenTheSelectedRecognitionModelChanges() = runTest {
         val r = ControllerRig(this, installed = listOf(ModelIds.moonshineTiny))
@@ -107,7 +142,7 @@ class VoiceSessionControllerTest {
         val before = r.stt.cancelCount
 
         // A model nobody chose installing changes nothing.
-        r.manager.setStatus(ModelIds.piperLessac, ModelStatus(phase = ModelPhase.installed))
+        r.manager.setStatus(ModelIds.kokoro, ModelStatus(phase = ModelPhase.installed))
         runCurrent()
         assertEquals(VoicePhase.listening, r.state.phase)
 
@@ -119,12 +154,12 @@ class VoiceSessionControllerTest {
 
     @Test
     fun theSessionIsRebuiltWhenTheChosenVoiceChanges() = runTest {
-        val r = ControllerRig(this, installed = listOf(ModelIds.piperLessac))
+        val r = ControllerRig(this, installed = listOf(ModelIds.kokoro))
         r.controller.talkPressed()
         runCurrent()
         assertEquals(VoicePhase.listening, r.state.phase)
 
-        r.settings.update { it.copy(ttsModelId = ModelIds.piperLessac) }
+        r.settings.update { it.copy(ttsModelId = ModelIds.kokoro) }
         runCurrent()
         assertEquals(VoicePhase.idle, r.state.phase)
     }
@@ -286,18 +321,19 @@ class VoiceSessionControllerTest {
         val backend = OneVoiceBackend()
         val r = ControllerRig(
             this,
-            initial = AppSettings(ttsModelId = ModelIds.piperLessac),
-            installed = listOf(ModelIds.piperLessac, ModelIds.kokoro),
+            initial = AppSettings(ttsModelId = TEST_VOICE_ID),
+            installed = listOf(TEST_VOICE_ID, ModelIds.kokoro),
             sherpa = backend,
+            catalog = catalogWithTestVoice,
         )
-        for (id in listOf(ModelIds.piperLessac, ModelIds.kokoro, ModelIds.piperLessac)) {
+        for (id in listOf(TEST_VOICE_ID, ModelIds.kokoro, TEST_VOICE_ID)) {
             r.controller.preview.play(VoicePick(id))
             runCurrent()
             (r.platform.pcmPlayer as FakePlayer).finish()
             runCurrent()
         }
         assertEquals(
-            listOf(ModelIds.piperLessac, ModelIds.kokoro, ModelIds.piperLessac).map { "/fake/$it" },
+            listOf(TEST_VOICE_ID, ModelIds.kokoro, TEST_VOICE_ID).map { "/fake/$it" },
             backend.spokenWith,
         )
     }
@@ -317,14 +353,16 @@ class VoiceSessionControllerTest {
     fun speakOnceSpeaksThroughTheSystemVoiceAndEndsIdle() = runTest {
         val r = ControllerRig(this)
         val tts = r.platform.systemTextToSpeech as FakeTts
-        val job = backgroundScope.launch { r.controller.speakOnce("Hello there.") }
+        val job = backgroundScope.launch { r.controller.speakOnce("Hello there.", messageId = "reply") }
         runCurrent()
         assertEquals(VoicePhase.speaking, r.state.phase)
+        assertEquals("reply", r.state.replayingMessageId)
         tts.finishSentence()
         runCurrent()
         assertTrue(job.isCompleted)
         assertEquals(listOf("Hello there."), tts.spoken)
         assertEquals(VoicePhase.idle, r.state.phase)
+        assertNull(r.state.replayingMessageId)
     }
 
     @Test

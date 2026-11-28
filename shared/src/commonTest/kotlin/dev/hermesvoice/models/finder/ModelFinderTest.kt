@@ -130,7 +130,7 @@ class ModelFinderTest {
     fun eachLanguageGetsAVoice() {
         val r = find(FinderAnswers(languages = listOf("en", "bn")))
         val en = r.voices.single { it.language == "English" }
-        assertEquals("Piper · Lessac", en.voiceName)
+        assertEquals("Kokoro", en.voiceName)
         assertTrue(en.neural)
         val bn = r.voices.single { it.language == "Bangla" }
         assertEquals("Phone voice", bn.voiceName)
@@ -140,7 +140,7 @@ class ModelFinderTest {
 
     @Test
     fun anInstalledVoiceIsMarkedSo() {
-        val r = find(statuses = mapOf(ModelIds.piperLessac to ModelStatus(phase = ModelPhase.installed)))
+        val r = find(statuses = mapOf(ModelIds.kokoro to ModelStatus(phase = ModelPhase.installed)))
         assertEquals("Installed", r.voices.single().state)
     }
 

@@ -9,6 +9,7 @@ import dev.hermesvoice.voice.SttFinal
 import dev.hermesvoice.voice.TextToSpeech
 import dev.hermesvoice.voice.PrefetchingTextToSpeech
 import dev.hermesvoice.voice.VoiceLanguages
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,12 +28,13 @@ class ScriptedStt : SpeechToText {
     var stopCount = 0
     var cancelCount = 0
     var available = true
+    var pendingPreparation: CompletableDeferred<Boolean>? = null
     var lastLocale: String? = null
 
     override val id: String get() = "fake"
     override val label: String get() = "Fake STT"
 
-    override suspend fun prepare(): Boolean = available
+    override suspend fun prepare(): Boolean = pendingPreparation?.await() ?: available
 
     override fun listen(locale: String?): Flow<SttEvent> {
         listenCount++
