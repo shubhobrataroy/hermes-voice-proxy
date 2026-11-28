@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.hermesvoice.app.AppGraph
 import dev.hermesvoice.app.AppGraphLoader
@@ -159,6 +160,16 @@ private fun AppContent(graph: AppGraph) {
     // Phone-only mode has no server to keep reaching.
     val phoneOnly by graph.settings.state.collectAsStateWithLifecycle()
     if (!phoneOnly.phoneOnly) ServerRecovery(graph)
+    VoiceVisibility(graph)
+}
+
+/** Tells the voice session when the app leaves the screen, so it stops listening. */
+@Composable
+private fun VoiceVisibility(graph: AppGraph) {
+    LifecycleStartEffect(graph) {
+        graph.voice.screenShown()
+        onStopOrDispose { graph.scope.launch { graph.voice.screenHidden() } }
+    }
 }
 
 /** Reconnects to a server that went away and came back, while the app is in the foreground. */

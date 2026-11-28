@@ -30,6 +30,7 @@ import dev.hermesvoice.voice.VoiceEngines
 import dev.hermesvoice.voice.VoiceSessionController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Everything that lives as long as the app: stores, controllers, the model manager and the
@@ -60,26 +62,38 @@ class AppGraph internal constructor(
     val servers: ServersController,
     /** Tests an address for the Connect form opened from Servers, without connecting. */
     val serverTester: ServerTester,
-    /**
-     * True when the app should open on Voice rather than Connect once onboarding is done: a
-     * server was saved by an earlier run, or phone-only mode is on.
-     */
-    val startConnected: Boolean,
     /** The first-run flow: whether it is done and where it resumes. */
     val onboarding: OnboardingController,
     /** Downloads that keep going in the background (WorkManager on Android). */
     val downloads: ModelDownloadScheduler,
     /** Older history whose server could not be established; it is never sent to Hermes. */
     val legacyConversation: ConversationState?,
-)
+) {
+    /**
+     * True when the app should open on Voice rather than Connect once onboarding is done: a
+     * server is saved, phone-only mode is on, or onboarding was finished. Read each time the
+     * screen is built: the graph outlives the screen, and any of these may have changed since
+     * the graph was made.
+     */
+    val startConnected: Boolean
+        get() = servers.list.value.active != null ||
+            !settings.state.value.serverUrl.isNullOrEmpty() ||
+            settings.state.value.phoneOnly ||
+            onboarding.state.value.completed
+}
 
 /** Builds the [AppGraph] on first use and hands the same one to every later caller. */
 class AppGraphLoader(private val platform: PlatformServices) {
     private val mutex = Mutex()
     private var graph: AppGraph? = null
 
+    /**
+     * The graph, building it on the first call. A build that has started always finishes, even
+     * when the caller goes away (the screen is closed while loading): a half-built graph has
+     * controllers already running, and building again would make a second set of them.
+     */
     suspend fun get(): AppGraph = mutex.withLock {
-        graph ?: build().also { graph = it }
+        graph ?: withContext(NonCancellable) { build().also { graph = it } }
     }
 
     private suspend fun build(): AppGraph {
@@ -235,8 +249,6 @@ class AppGraphLoader(private val platform: PlatformServices) {
             voice = voice,
             servers = servers,
             serverTester = ServerTester(probe),
-            // Once onboarding is done the app opens on Voice; Connect is for a set-up without it.
-            startConnected = hasServer || initialSettings.phoneOnly || onboarding.state.value.completed,
             onboarding = onboarding,
             downloads = platform.downloadScheduler(models, scope),
             legacyConversation = legacyConversation,
