@@ -185,6 +185,7 @@ val defaultModelCatalog: List<ModelSpec> = listOf(
         summary = "The same model, speaking. Sound starts while the rest of the " +
             "sentence is still being made.",
         languages = "English",
+        languageCodes = setOf("en"),
         files = listOf(
             ModelFile(
                 url = "$LFM3/speech/LFM3-Omni-2B_depth_frame2_f32.tflite",

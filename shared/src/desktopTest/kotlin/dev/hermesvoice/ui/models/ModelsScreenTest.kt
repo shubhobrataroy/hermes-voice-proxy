@@ -1,5 +1,6 @@
 package dev.hermesvoice.ui.models
 
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -140,7 +141,9 @@ class ModelsScreenTest {
         show()
         onNodeWithText("How Hermes sounds").assertExists()
         onNodeWithText("How Hermes hears you").assertExists()
-        onNodeWithTag("builtin-tts").assertExists()
+        // The voice is chosen on "How Hermes sounds"; here it is shown, and voices are fetched.
+        onNodeWithTag("voice-in-use").assertExists()
+        onNodeWithTag("voice-downloads").assertExists()
         for (m in defaultModelCatalog) {
             assertTextCount(m.name, 1)
         }
@@ -150,8 +153,10 @@ class ModelsScreenTest {
     @Test
     fun downloadCallsTheManager() = runComposeUiTest {
         val h = show(catalog = small)
-        tap("model-download-tts-a")
+        tap("voice-get-tts-a")
         assertEquals(listOf("tts-a"), h.manager.downloads)
+        tap("model-download-stt-a")
+        assertEquals(listOf("tts-a", "stt-a"), h.manager.downloads)
     }
 
     @Test
@@ -214,19 +219,35 @@ class ModelsScreenTest {
     }
 
     @Test
-    fun useWritesTheSettingAndShowsInUse() = runComposeUiTest {
-        val h = show(
-            catalog = small,
-            initial = mapOf("tts-a" to done),
-        )
-        assertTextCount("In use", 2) // both built-in rows
-        tap("model-use-tts-a")
-        assertEquals("tts-a", h.current.ttsModelId)
-        assertEquals("tts-a", h.store.saved.ttsModelId)
-        assertTagGone("model-use-tts-a")
-        onNodeWithTag("model-preview-tts-a").assertExists()
-        // The phone voice row no longer says In use; the card does.
-        assertTextCount("In use", 2)
+    fun voiceInUseCardNamesTheVoiceAndOpensTheChooser() = runComposeUiTest {
+        var opened = 0
+        val manager = FakeModelManager(small, mapOf("tts-a" to done))
+        val settings = SettingsController(AppSettings(ttsModelId = "tts-a"), MemorySettingsStore(AppSettings()))
+        setContent {
+            AppTheme {
+                Box(Modifier.size(360.dp, 640.dp)) {
+                    ModelsScreen(
+                        manager = manager,
+                        settings = settings,
+                        freeSpace = { null },
+                        recogniserTest = { _, _ -> "" },
+                        onOpenVoice = { opened++ },
+                    )
+                }
+            }
+        }
+        waitForIdle()
+        assertHas("voice-in-use", "Voice A")
+        assertHas("voice-in-use", "In use · on this phone")
+        tap("voice-in-use")
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun withNoDownloadedVoiceThePhoneVoiceIsInUse() = runComposeUiTest {
+        show(catalog = small, initialSettings = AppSettings(ttsModelId = "tts-a"))
+        assertHas("voice-in-use", "Phone voice")
+        assertHas("voice-download-tts-a", "English · 21 MB")
     }
 
     @Test
@@ -236,24 +257,12 @@ class ModelsScreenTest {
             initialSettings = AppSettings(ttsModelId = "tts-a"),
             initial = mapOf("tts-a" to done),
         )
-        tap("model-delete-tts-a")
+        tap("voice-delete-tts-a")
         assertTrue(h.manager.deletes.isEmpty())
         onNodeWithTag("confirm-action").performClick()
         waitForIdle()
         assertEquals(listOf("tts-a"), h.manager.deletes)
         assertNull(h.current.ttsModelId)
-    }
-
-    @Test
-    fun previewSpeaksOnce() = runComposeUiTest {
-        val h = show(
-            catalog = small,
-            initialSettings = AppSettings(ttsModelId = "tts-a"),
-            initial = mapOf("tts-a" to done),
-        )
-        tap("model-preview-tts-a")
-        assertEquals(1, h.spoken.size)
-        assertTrue(h.spoken.single().startsWith("Hello."))
     }
 
     @Test
@@ -288,8 +297,6 @@ class ModelsScreenTest {
             initialSettings = AppSettings(ttsModelId = "tts-a", sttModelId = "stt-a"),
             initial = mapOf("tts-a" to done, "stt-a" to done),
         )
-        tap("builtin-tts")
-        assertNull(h.current.ttsModelId)
         tap("builtin-stt")
         assertNull(h.current.sttModelId)
     }
@@ -336,7 +343,6 @@ class ModelsScreenTest {
             onAllNodesWithText("Download 3.2 GB, plus about 5.2 GB written on first use.")
                 .fetchSemanticsNodes().isNotEmpty(),
         )
-        assertTextCount("Recommended", 1)
     }
 
     @Test
@@ -374,8 +380,8 @@ class ModelsScreenTest {
         val h = show(initial = mapOf(voice to done))
         val reason = "Needs LFM3 Omni 2B, which is not downloaded."
         onNodeWithText(reason).performScrollTo().assertExists()
-        onNodeWithTag("model-use-$voice").performScrollTo().assertIsNotEnabled()
-        tap("model-use-$voice")
+        // Downloaded, so the row offers Delete; the voice is chosen elsewhere.
+        onNodeWithTag("voice-delete-$voice").performScrollTo().assertExists()
         assertNull(h.current.ttsModelId)
     }
 
@@ -473,4 +479,15 @@ class ModelsScreenTest {
         tap("model-test-stt-a")
         onNodeWithTag("recogniser-test-result").assertTextEquals("The test failed: no mic")
     }
+}
+
+@OptIn(ExperimentalTestApi::class)
+private fun ComposeUiTest.assertHas(tag: String, text: String) {
+    // The node's own text, or any child's: cards are not merged, rows that are buttons are.
+    val has = androidx.compose.ui.test.hasText(text, substring = true)
+    val found = onAllNodes(
+        androidx.compose.ui.test.hasTestTag(tag) and (has or androidx.compose.ui.test.hasAnyDescendant(has)),
+        useUnmergedTree = true,
+    ).fetchSemanticsNodes()
+    kotlin.test.assertTrue(found.isNotEmpty(), "'$tag' should contain '$text'")
 }
