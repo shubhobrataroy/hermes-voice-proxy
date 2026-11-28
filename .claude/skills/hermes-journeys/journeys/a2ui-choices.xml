@@ -1,0 +1,20 @@
+<journey name="Choose a time in a reply">
+  <description>
+    Use a connected Hermes test session with synthetic availability. Configure the
+    server to answer "Show openings" with the choices catalog, including 10:00 AM
+    and 2:30 PM, and to ask what to schedule after receiving the afternoon action.
+    Have "Show schedule" return the same two times with the display catalog.
+  </description>
+  <actions>
+    <action>Tap the Chat tab</action>
+    <action>Enter "Show openings" in the message field and send it</action>
+    <action>Wait for the reply to finish</action>
+    <action>Verify that the answer shows two time choices, 10:00 AM and 2:30 PM</action>
+    <action>Tap the 2:30 PM choice</action>
+    <action>Wait for the next reply to finish</action>
+    <action>Verify that the user row shows 2:30 PM and Hermes asks what to schedule at that time</action>
+    <action>Enter "Show schedule" in the message field and send it</action>
+    <action>Wait for the reply to finish</action>
+    <action>Verify that the new card displays both times as ordinary text</action>
+  </actions>
+</journey>
