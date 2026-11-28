@@ -32,7 +32,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        app.platform.detach()
+        app.platform.detach(this)
         super.onDestroy()
     }
 }

@@ -149,13 +149,17 @@ class PrefetchTts : TextToSpeech, PrefetchingTextToSpeech {
 class FakeConversation : ConversationActions {
     val sent: MutableList<Pair<String, MessageOrigin>> = mutableListOf()
     var cancels = 0
+
+    /** What [send] streams back; empty unless a test sets it. */
+    var reply: Flow<String> = emptyFlow()
+
     private val feed = MutableSharedFlow<AgentActivity>(extraBufferCapacity = 64)
 
     override val activity: SharedFlow<AgentActivity> get() = feed
 
     override fun send(text: String, origin: MessageOrigin): Flow<String> {
         sent.add(text to origin)
-        return emptyFlow()
+        return reply
     }
 
     override suspend fun cancel() {

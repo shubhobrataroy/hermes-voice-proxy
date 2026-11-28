@@ -23,6 +23,7 @@ import dev.hermesvoice.testing.FakePlayer
 import dev.hermesvoice.testing.FakeTts
 import dev.hermesvoice.testing.MemoryApiKeyStore
 import dev.hermesvoice.testing.MemorySettingsStore
+import dev.hermesvoice.testing.ReplyFeed
 import dev.hermesvoice.testing.ScriptedStt
 import dev.hermesvoice.testing.nativeVoiceCaps
 import dev.hermesvoice.voice.engines.SherpaBackend
@@ -76,6 +77,60 @@ private class ControllerRig(
 }
 
 class VoiceSessionControllerTest {
+    @Test
+    fun listeningStopsWhenTheAppLeavesTheScreen() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(handsFree = true))
+        r.controller.screenShown()
+        r.controller.talkPressed()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+
+        r.controller.screenHidden()
+        runCurrent()
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertEquals(1, r.stt.listenCount)
+        assertFalse(r.platform.keepAwake)
+    }
+
+    @Test
+    fun listeningGoesOnWhileAReplacementScreenIsShown() = runTest {
+        val r = ControllerRig(this)
+        r.controller.screenShown()
+        r.controller.talkPressed()
+        runCurrent()
+
+        // The new screen starts before the old one stops.
+        r.controller.screenShown()
+        r.controller.screenHidden()
+        runCurrent()
+        assertEquals(VoicePhase.listening, r.state.phase)
+    }
+
+    @Test
+    fun handsFreeDoesNotListenAgainWhileTheAppIsHidden() = runTest {
+        val r = ControllerRig(this, initial = AppSettings(handsFree = true))
+        r.controller.screenShown()
+        val reply = ReplyFeed()
+        r.conversation.reply = reply.flow
+        r.controller.talkPressed()
+        runCurrent()
+        r.stt.hear("hello")
+        runCurrent()
+        assertEquals(VoicePhase.thinking, r.state.phase)
+
+        r.controller.screenHidden()
+        runCurrent()
+        assertEquals(VoicePhase.thinking, r.state.phase, "the reply on its way is kept")
+        reply.add("Hi.")
+        reply.close()
+        runCurrent()
+        assertEquals(VoicePhase.speaking, r.state.phase)
+        (r.platform.systemTextToSpeech as FakeTts).finishSentence()
+        runCurrent()
+        assertEquals(VoicePhase.idle, r.state.phase)
+        assertEquals(1, r.stt.listenCount)
+    }
+
     @Test
     fun theSessionIsRebuiltWhenTheSelectedRecognitionModelChanges() = runTest {
         val r = ControllerRig(this, installed = listOf(ModelIds.moonshineTiny))
