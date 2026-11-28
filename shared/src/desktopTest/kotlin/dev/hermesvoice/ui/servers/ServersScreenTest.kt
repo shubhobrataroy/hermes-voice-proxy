@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -26,8 +28,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import dev.hermesvoice.servers.HermesProfile
 import dev.hermesvoice.servers.DiscoveredServer
 import dev.hermesvoice.servers.ServerCapabilities
 import dev.hermesvoice.servers.ServerHealth
@@ -40,6 +44,43 @@ import kotlin.test.assertEquals
 
 @OptIn(ExperimentalTestApi::class)
 class ServersScreenTest {
+    @Test
+    fun dashboardLoginReportsFailureAndRetainsAddress() = runComposeUiTest {
+        val server = ServerProfile("home", "Home", "http://home:8642")
+        setContent {
+            DashboardLoginDialog(server, { _, _, _ -> false }, {})
+        }
+        onNodeWithTag("dashboard-user").performTextInput("synthetic")
+        onNodeWithTag("dashboard-password").performTextInput("wrong")
+        onNodeWithText("Sign in and find").performClick()
+        waitForIdle()
+        onNodeWithText("Could not sign in or read profiles. Check the dashboard address and login.").assertExists()
+    }
+
+    @Test
+    fun recoveringTheSavedLoginOnlyRequiresTheDashboardAddress() = runComposeUiTest {
+        val server = ServerProfile("home", "Home", "http://home:8642")
+        var confirmedAddress: String? = null
+        setContent {
+            DashboardLoginDialog(
+                server = server,
+                discover = { _, _, _ -> error("Expected the saved login") },
+                onDismiss = {},
+                useSavedLogin = { confirmedAddress = it; false },
+            )
+        }
+        onNodeWithTag("dashboard-user").assertDoesNotExist()
+        onNodeWithTag("dashboard-password").assertDoesNotExist()
+        onNodeWithText("Use saved login").assertIsNotEnabled()
+        onNodeWithTag("dashboard-url").performTextInput("https://dashboard.example.test")
+        onNodeWithText("Use saved login").performClick()
+        runOnIdle { assertEquals("https://dashboard.example.test", confirmedAddress) }
+        onNodeWithText("Could not use the saved login at this address.").assertExists()
+        onNodeWithText("Use a different login").performClick()
+        onNodeWithTag("dashboard-user").assertExists()
+        onNodeWithTag("dashboard-password").assertExists()
+    }
+
     private val home = ServerProfile("home", "Home lab", "http://192.168.1.10:8642")
     private val office = ServerProfile("office", "Office", "http://10.0.0.42:8642")
     private val cloud = ServerProfile("cloud", "Cloud", "https://hermes.example.com", hasApiKey = true)
@@ -63,6 +104,7 @@ class ServersScreenTest {
         onRemove = { calls += "remove:$it" },
         onAdd = { calls += "add:${it?.name}" },
         onAutoSwitch = { calls += "auto:$it" },
+        onOpenProfiles = { id -> calls += "profiles:$id" },
     )
 
     private fun ComposeUiTest.pump(
@@ -81,6 +123,36 @@ class ServersScreenTest {
     }
 
     private val isRadio = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+
+    @Test
+    fun connectingDisablesBack() = runComposeUiTest {
+        val server = home.copy(profiles = listOf(HermesProfile(route = "coding", label = "Coding")))
+        setContent {
+            AppTheme {
+                Box(Modifier.size(390.dp, 1400.dp)) {
+                    ServersScreen(
+                        ServerList(listOf(server), activeId = server.id),
+                        health,
+                        emptyList(),
+                        switchBlocked = true,
+                        actions = actions,
+                        connecting = true,
+                    )
+                }
+            }
+        }
+        onNodeWithTag("profile-connecting").assertExists()
+        onNodeWithTag("servers-back").assertIsNotEnabled()
+    }
+
+    @Test
+    fun showsProfileCountAndOpensManagementForTheSelectedServer() = runComposeUiTest {
+        val server = home.copy(profiles = listOf(HermesProfile(), HermesProfile(route = "coding", label = "Coding")))
+        pump(blocked = true, servers = ServerList(listOf(server), activeId = server.id))
+        onNodeWithText("2 profiles").assertExists()
+        onNodeWithTag("server-profiles-home").assertIsEnabled().performClick()
+        assertEquals(listOf("profiles:home"), calls)
+    }
 
     @Test
     fun showsTheServerInUseExpandedWithWhatItCanDo() = runComposeUiTest {
@@ -113,7 +185,7 @@ class ServersScreenTest {
     fun pickingAServerSelectsItAndOneThatNeedsAKeyOpensEdit() = runComposeUiTest {
         pump()
         onNodeWithTag("server-radio-office").performClick()
-        onNodeWithTag("server-radio-cloud").performClick()
+        onNodeWithTag("server-radio-cloud").performScrollTo().performClick()
         waitForIdle()
         assertEquals(listOf("select:office", "edit:cloud"), calls)
     }
@@ -180,7 +252,7 @@ class ServersScreenTest {
         found = listOf(DiscoveredServer("hermes-pi", "http://192.168.1.20:8642"))
         waitForIdle()
         onNodeWithText("Found on this Wi‑Fi").assertExists()
-        onNodeWithContentDescription("Add hermes-pi").performClick()
+        onNodeWithContentDescription("Add hermes-pi").performScrollTo().performClick()
         waitForIdle()
         assertEquals(listOf("add:hermes-pi"), calls)
     }
@@ -195,7 +267,7 @@ class ServersScreenTest {
             }
         }
         waitForIdle()
-        onNodeWithTag("servers-auto-switch").assertIsOff().performClick()
+        onNodeWithTag("servers-auto-switch").performScrollTo().assertIsOff().performClick()
         waitForIdle()
         onNodeWithTag("servers-auto-switch").assertIsOn()
     }

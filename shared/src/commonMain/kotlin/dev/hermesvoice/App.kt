@@ -14,6 +14,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -34,6 +36,7 @@ import dev.hermesvoice.resources.Res
 import dev.hermesvoice.ui.chat.ChatScreen
 import dev.hermesvoice.ui.connect.ConnectScreen
 import dev.hermesvoice.ui.connect.ServerEditorScreen
+import dev.hermesvoice.ui.servers.ProfilesRoute
 import dev.hermesvoice.ui.servers.ServersRoute
 import dev.hermesvoice.ui.finder.FinderDeps
 import dev.hermesvoice.ui.finder.FinderRoute
@@ -82,10 +85,12 @@ private fun AppContent(graph: AppGraph) {
             launch = { work -> graph.scope.launch { work() } },
         )
     }
+    var switchingProfile by remember { mutableStateOf(false) }
     AppNav(
+        canLeaveServers = { !switchingProfile },
         startConnected = graph.startConnected,
         connect = { onConnected, onChooseModels ->
-            ConnectScreen(graph.connection, onConnected, onChooseModels = onChooseModels)
+            ConnectScreen(graph.connection, onConnected, onChooseModels = onChooseModels, connect = graph.servers::connect)
         },
         voice = { VoiceTab(graph) },
         chat = { ChatTab(graph) },
@@ -96,11 +101,25 @@ private fun AppContent(graph: AppGraph) {
             ServersRoute(
                 controller = graph.servers,
                 onBack = navigator.back,
+                onSwitchingChange = { switchingProfile = it },
                 onEdit = { id -> navigator.edit(ServerEditKey(serverId = id)) },
                 onAdd = { found -> navigator.edit(ServerEditKey(url = found?.baseUrl, name = found?.name)) },
+                onOpenProfiles = navigator.openProfiles,
             )
         },
         serverEditor = { key, done -> ServerEditor(graph, key, done) },
+        profiles = { key, back, detail ->
+            ProfilesRoute(graph, key.serverId, back, onDetails = detail, onWorking = { switchingProfile = it })
+        },
+        profileDetail = { key, back ->
+            val navigator = LocalAppNavigator.current
+            ProfilesRoute(
+                graph, key.serverId, back,
+                detailRoute = key.route,
+                onTalk = navigator.openVoice,
+                onWorking = { switchingProfile = it },
+            )
+        },
         voicePicker = { back, openSettings -> VoicePickerRoute(graph, back, openSettings) },
     )
     ServerNotice(graph)
@@ -162,7 +181,9 @@ private fun VoiceTab(graph: AppGraph) {
     val session by graph.voice.state.collectAsStateWithLifecycle()
     val route by graph.voice.activeRoute.collectAsStateWithLifecycle()
     val connection by graph.connection.state.collectAsStateWithLifecycle()
+    val servers by graph.servers.list.collectAsStateWithLifecycle()
     val navigator = LocalAppNavigator.current
+    var showProfiles by remember { mutableStateOf(false) }
     val actions = remember(graph, navigator) {
         VoiceScreenActions(
             onTalk = { graph.scope.launch { graph.voice.talkPressed() } },
@@ -170,15 +191,24 @@ private fun VoiceTab(graph: AppGraph) {
             onEnd = { graph.scope.launch { graph.voice.end() } },
             onOpenConnection = navigator.openServers,
             onOpenTranscript = navigator.openChat,
+            onOpenProfiles = { showProfiles = true },
         )
     }
-    VoiceScreen(session, route, connection, actions)
+    VoiceScreen(
+        session, route, connection, actions,
+        profileLabel = servers.selectionLabel(),
+        profileName = servers.active?.profile(servers.activeRoute)?.label,
+        serverName = servers.active?.name,
+    )
+    if (showProfiles) TabProfiles(graph, onDismiss = { showProfiles = false })
 }
 
 @Composable
 private fun ChatTab(graph: AppGraph) {
     val session by graph.voice.state.collectAsStateWithLifecycle()
+    val servers by graph.servers.list.collectAsStateWithLifecycle()
     val navigator = LocalAppNavigator.current
+    var showProfiles by remember { mutableStateOf(false) }
     val endpoint by graph.connection.activeEndpoint.collectAsStateWithLifecycle()
     ChatScreen(
         conversation = graph.conversation,
@@ -186,6 +216,12 @@ private fun ChatTab(graph: AppGraph) {
         replayingMessageId = session.replayingMessageId,
         onStopSpeaking = { graph.scope.launch { graph.voice.end() } },
         onOpenVoice = navigator.openVoice,
+        profileLabel = servers.selectionLabel() ?: "Choose profile",
+        onOpenProfiles = { if (servers.active == null) navigator.openServers() else showProfiles = true },
+        legacyConversation = graph.legacyConversation,
+        profileServerId = servers.activeId,
+        profileRoute = servers.activeRoute,
+        profileName = servers.active?.profile(servers.activeRoute)?.label,
         choicesAvailable = session.phase == VoicePhase.idle,
         activeEndpoint = endpoint?.baseUrl,
         onChoice = { messageId, componentId ->
@@ -193,6 +229,21 @@ private fun ChatTab(graph: AppGraph) {
                 graph.conversation.selectReplyChoice(messageId, componentId)
             }
         },
+    )
+    if (showProfiles) TabProfiles(graph, onDismiss = { showProfiles = false })
+}
+
+@Composable
+private fun TabProfiles(graph: AppGraph, onDismiss: () -> Unit) {
+    val serverId = remember { graph.servers.list.value.activeId } ?: return
+    val navigator = LocalAppNavigator.current
+    ProfilesRoute(
+        graph,
+        serverId,
+        onBack = onDismiss,
+        onManage = { onDismiss(); navigator.openProfiles(serverId) },
+        onServers = { onDismiss(); navigator.openServers() },
+        switcher = true,
     )
 }
 
@@ -261,4 +312,10 @@ private fun SettingsTab(graph: AppGraph, onChangeServer: () -> Unit, onOpenModel
         activeServerName = servers.active?.name,
         voiceName = effectiveVoiceName(graph.models.catalog, statuses, current.ttsModelId),
     )
+}
+
+private fun dev.hermesvoice.servers.ServerList.selectionLabel(): String? {
+    val server = active ?: return null
+    val profile = server.profiles.firstOrNull { it.route == activeRoute } ?: return server.name
+    return "${server.name} · ${profile.label}"
 }

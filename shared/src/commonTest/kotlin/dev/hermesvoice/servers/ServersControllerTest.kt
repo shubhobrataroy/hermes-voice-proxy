@@ -16,6 +16,7 @@ import dev.hermesvoice.testing.MemoryApiKeyStore
 import dev.hermesvoice.testing.MemorySettingsStore
 import dev.hermesvoice.testing.nativeVoiceCaps
 import kotlin.test.Test
+import kotlin.test.assertNotNull
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -31,6 +32,11 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.cookies.HttpCookies
+import io.ktor.http.HttpStatusCode
 
 private class FakeDiscovery : ServerDiscovery {
     val announced = MutableStateFlow<List<DiscoveredServer>>(emptyList())
@@ -47,6 +53,111 @@ private class FakeDiscovery : ServerDiscovery {
 }
 
 class ServersControllerTest {
+    @Test
+    fun findProfilesUsesSavedLoginAndDistinguishesAuthenticationFromNetworkFailure() = runTest {
+        var status = HttpStatusCode.OK
+        var requests = 0
+        val dashboard = DashboardProfileDiscovery {
+            HttpClient(MockEngine { request ->
+                requests++
+                if (request.url.encodedPath == "/auth/password-login") respond("{}", status)
+                else respond("""{"profiles":[{"name":"coding"}]}""")
+            }) { install(HttpCookies) }
+        }
+        val controller = make(dashboard = dashboard)
+        val server = repo.save(null, "Home", "http://home:8642", "key")
+        assertEquals(ProfileRefreshResult.signInRequired, controller.findProfiles(server.id))
+        assertEquals(0, requests)
+        repo.saveDashboard(server.id, "http://home:9119", """{"username":"user","password":"synthetic"}""")
+        assertEquals(ProfileRefreshResult.refreshed, controller.findProfiles(server.id))
+        assertNotNull(repo.state.value.byId(server.id)?.profile("coding"))
+        status = HttpStatusCode.Unauthorized
+        assertEquals(ProfileRefreshResult.signInRequired, controller.findProfiles(server.id))
+        status = HttpStatusCode.ServiceUnavailable
+        assertEquals(ProfileRefreshResult.unavailable, controller.findProfiles(server.id))
+    }
+
+    @Test
+    fun savedLoginWithNoAddressCanBeRecoveredWithJustTheDashboardAddress() = runTest {
+        val requests = mutableListOf<String>()
+        val dashboard = DashboardProfileDiscovery {
+            HttpClient(MockEngine { request ->
+                requests += request.url.toString()
+                if (request.url.encodedPath == "/auth/password-login") respond("{}")
+                else respond("""{"profiles":[{"name":"coding"}]}""")
+            }) { install(HttpCookies) }
+        }
+        val controller = make(dashboard = dashboard)
+        val server = repo.save(null, "Home", "http://home:8642", "key")
+        val loginSlot = "${server.id}/dashboard"
+        val dashboardUrl = "https://dashboard.example.test"
+        keys.write(loginSlot, """{"username":"synthetic","password":"synthetic"}""")
+
+        assertEquals(ProfileRefreshResult.dashboardAddressRequired, controller.findProfiles(server.id))
+        assertTrue(requests.isEmpty())
+        assertTrue(controller.discoverWithSavedLogin(server.id, "$dashboardUrl/"))
+        assertEquals(listOf("$dashboardUrl/auth/password-login", "$dashboardUrl/api/profiles"), requests)
+        assertEquals(dashboardUrl, repo.state.value.byId(server.id)?.dashboardUrl)
+        assertNotNull(repo.state.value.byId(server.id)?.profile("coding"))
+
+        // The saved origin can restore the server record, but a different one needs a fresh login.
+        val savedLogin = keys.read(loginSlot)
+        assertNotNull(savedLogin)
+        repo.saveDashboard(server.id, "", savedLogin)
+        requests.clear()
+        assertFalse(controller.discoverWithSavedLogin(server.id, "https://different.example.test"))
+        assertTrue(requests.isEmpty())
+        assertEquals(ProfileRefreshResult.refreshed, controller.findProfiles(server.id))
+        assertEquals(dashboardUrl, repo.state.value.byId(server.id)?.dashboardUrl)
+        assertEquals(listOf("$dashboardUrl/auth/password-login", "$dashboardUrl/api/profiles"), requests)
+    }
+
+    @Test
+    fun discoveredProfilesSwitchUsingTheirOwnStoredKeyOrWithoutOne() = runTest {
+        val c = make()
+        val server = repo.save(null, "Home", "http://home:8642", "root-key")
+        repo.addDiscoveredProfiles(server.id, listOf(HermesProfile(route = "coding"), HermesProfile(route = "open")))
+        keys.write("${server.id}/profile/coding", "coding-key")
+        val coding = "${server.baseUrl}/p/coding"
+        val open = "${server.baseUrl}/p/open"
+        online(coding)
+        online(open)
+        assertFalse(repo.state.value.byId(server.id)!!.profile("coding")!!.hasApiKey)
+        assertTrue(c.selectProfile(server.id, "coding"))
+        assertEquals(HermesEndpoint(coding, "coding-key"), connection.activeEndpoint.value)
+        assertTrue(c.selectProfile(server.id, "open"))
+        assertEquals(HermesEndpoint(open, null), connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun pastedNamedProfileDoesNotReplaceRootCredential() = runTest {
+        online("http://a:1")
+        online("http://a:1/p/coding")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "root-key")
+        assertNull(c.save(a.id, "A", "http://a:1/p/coding", "named-key"))
+        runCurrent()
+        assertEquals("root-key", repo.key(a.id))
+        assertEquals("named-key", repo.key(a.id, "coding"))
+        assertEquals(HermesEndpoint("http://a:1/p/coding", "named-key"), connection.activeEndpoint.value)
+    }
+    @Test
+    fun automaticFallbackUsesRememberedNamedProfileAndItsKey() = runTest {
+        online("http://a:1")
+        online("http://b:1/p/coding")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "ka")
+        val b = repo.save(null, "B", "http://b:1", "root")
+        repo.saveProfile(b.id, "coding", "Coding", "named")
+        repo.setActive(b.id, "coding")
+        assertTrue(c.select(a.id))
+        repo.setAutoSwitch(true)
+        failures.emit(HermesUnreachable())
+        runCurrent()
+        assertEquals(HermesEndpoint("http://b:1/p/coding", "named"), connection.activeEndpoint.value)
+        assertEquals("coding", repo.state.value.activeRoute)
+        assertTrue(made.none { it.endpoint.baseUrl == "http://b:1" })
+    }
     /** How each address answers; anything not listed is unreachable. */
     private val behaviour = mutableMapOf<String, (HermesEndpoint) -> FakeHermesApi>()
     private val made = mutableListOf<FakeHermesApi>()
@@ -65,7 +176,7 @@ class ServersControllerTest {
         behaviour[url] = { FakeHermesApi(it, caps = caps) }
     }
 
-    private suspend fun TestScope.make(scope: CoroutineScope = backgroundScope): ServersController {
+    private suspend fun TestScope.make(scope: CoroutineScope = backgroundScope, dashboard: DashboardProfileDiscovery? = null): ServersController {
         repo = ServerRepository(PrefsServerStore(MapSettings()), keys, newId = { "id${++ids}" })
         repo.load(null) { null }
         connection = ConnectionController(
@@ -83,6 +194,7 @@ class ServersControllerTest {
             scope = scope,
             healthTimeout = 4.seconds,
             log = {},
+            dashboard = dashboard,
         )
         c.start()
         runCurrent()
@@ -245,6 +357,25 @@ class ServersControllerTest {
         repo.setActive(b.id)
         assertTrue(c.restore())
         assertEquals(HermesEndpoint("http://b:1", "kb"), connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun recoveryUsesTheSelectedProfileAndItsCredential() = runTest {
+        val controller = make()
+        val root = "http://home:8642"
+        val named = "$root/p/coding"
+        val server = repo.save(null, "Home", root, "root-key")
+        repo.saveProfile(server.id, "coding", "Coding", "coding-key")
+        repo.setActive(server.id, "coding")
+        assertFalse(controller.restore())
+        assertEquals(named, connection.state.value.serverUrl)
+
+        online(named)
+        assertEquals(ServerStatus.online, controller.check(server.id).status)
+        runCurrent()
+        assertEquals(HermesEndpoint(named, "coding-key"), connection.activeEndpoint.value)
+        assertEquals("coding", repo.state.value.activeRoute)
+        assertTrue(made.all { it.endpoint.baseUrl == named })
     }
 
     @Test

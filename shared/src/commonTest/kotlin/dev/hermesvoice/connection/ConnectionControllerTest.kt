@@ -25,6 +25,19 @@ import kotlinx.coroutines.test.runTest
 
 class ConnectionControllerTest {
     @Test
+    fun storageFailureDoesNotActivateTheTargetConversation() = runTest {
+        val store = MemorySettingsStore()
+        val keyStore = object : ApiKeyStore {
+            override suspend fun read(): String? = null
+            override suspend fun write(key: String?) { error("storage unavailable") }
+        }
+        val controller = ConnectionController(SettingsController(AppSettings(), store), keyStore) { FakeHermesApi(it) }
+        var activated = false
+        assertFalse(controller.switchTo("http://example.invalid", "synthetic") { activated = true; true })
+        assertFalse(activated)
+        assertNull(controller.activeEndpoint.value)
+    }
+    @Test
     fun failedKeyPersistenceReportsFailureWithoutSavingUrl() = runTest {
         val store = MemorySettingsStore()
         val keyStore = object : ApiKeyStore {
@@ -134,7 +147,7 @@ class ConnectionControllerTest {
     }
 
     @Test
-    fun failureKeepsADifferentWorkingServerAndClearsTheSameOne() = runTest {
+    fun failureKeepsTheWorkingConnection() = runTest {
         var fail = false
         val c = make { FakeHermesApi(it, healthError = if (fail) HermesUnreachable() else null) }
         c.connect(url = "http://a:1", apiKey = "")
@@ -142,8 +155,20 @@ class ConnectionControllerTest {
         c.connect(url = "http://b:2", apiKey = "")
         assertEquals("http://a:1", c.activeEndpoint.value!!.baseUrl)
         c.connect(url = "http://a:1", apiKey = "")
-        assertNull(c.activeEndpoint.value)
-        assertNull(c.activeCapabilities.value)
+        assertEquals("http://a:1", c.activeEndpoint.value!!.baseUrl)
+        assertTrue(c.activeCapabilities.value != null)
+    }
+
+    @Test
+    fun failedProfileSwitchKeepsActiveConnectionAndItsState() = runTest {
+        var fail = false
+        val c = make { FakeHermesApi(it, healthError = if (fail) HermesUnauthorized() else null) }
+        assertTrue(c.connect("http://a:1", "root"))
+        val before = c.state.value
+        fail = true
+        assertFalse(c.switchTo("http://a:1/p/coding", "bad"))
+        assertEquals(before, c.state.value)
+        assertEquals("http://a:1", c.activeEndpoint.value!!.baseUrl)
     }
 
     @Test
@@ -200,11 +225,11 @@ class ConnectionControllerTest {
     }
 
     @Test
-    fun normalizeAddsSchemeTrimsAndStripsPaths() {
+    fun normalizeAddsSchemeAndRejectsUnsupportedPaths() {
         assertEquals("http://192.168.1.5:8642", normalizeServerUrl("  192.168.1.5:8642 "))
         assertEquals("http://localhost:8642", normalizeServerUrl("localhost:8642/"))
-        assertEquals("http://host:8642", normalizeServerUrl("http://host:8642/v1"))
-        assertEquals("https://example.com", normalizeServerUrl("https://example.com/v1/"))
+        assertNull(normalizeServerUrl("http://host:8642/v1"))
+        assertEquals("https://example.com/p/coding", normalizeServerUrl("https://example.com/p/coding/"))
         assertEquals("http://host:1", normalizeServerUrl("HTTP://Host:1//"))
         assertEquals("http://myhost", normalizeServerUrl("myhost"))
     }
