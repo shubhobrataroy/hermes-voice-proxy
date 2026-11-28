@@ -179,3 +179,7 @@ LFM3 on a debug build can be driven over adb; see the comment at the top of `and
 ## Contributing
 
 Pull requests follow [CONTRIBUTING.md](CONTRIBUTING.md): screenshots for every UI change, a diagram for every logic change. Agent notes are in [AGENTS.md](AGENTS.md); project skills (raising a PR, running on Android with the `android` CLI, device journeys, the on-device models, and Google's official Android skills) are in `.claude/skills/`.
+
+## Licence
+
+Source-available, not open source; see [LICENSE](LICENSE). Anyone may fork and modify the code. Selling it or a fork commercially is allowed only if the full source, including the changes, is published under the same licence. The two owners, Shubhobrata Roy and Rahatul Aseaikin Shovo, are exempt and may sell closed-source versions. Downloaded models and third-party libraries keep their own licences (see [Model and library licences](#model-and-library-licences)).
