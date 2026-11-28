@@ -3,6 +3,9 @@ package dev.hermesvoice.platform
 import com.russhwolf.settings.Settings
 import dev.hermesvoice.chat.ConversationStore
 import dev.hermesvoice.chat.PrefsConversationStore
+import dev.hermesvoice.models.InProcessDownloadScheduler
+import dev.hermesvoice.models.ModelDownloadScheduler
+import dev.hermesvoice.models.ModelManager
 import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.servers.NoServerDiscovery
@@ -18,6 +21,7 @@ import dev.hermesvoice.voice.engines.PcmPlayer
 import dev.hermesvoice.voice.engines.SherpaBackend
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
+import kotlinx.coroutines.CoroutineScope
 import okio.FileSystem
 import okio.Path
 
@@ -93,4 +97,20 @@ interface PlatformServices {
 
     /** What the app can read about this device, for "Find the right model". */
     val deviceProfile: DeviceProfile get() = DeviceProfile()
+
+    /** Runtime permissions the first-run flow asks for. [NoAppPermissions] hides every card. */
+    val permissions: AppPermissions get() = NoAppPermissions
+
+    /** The app's own language (the language pill on Welcome). */
+    val appLocale: AppLocale
+
+    /**
+     * The name of the Wi‑Fi network the device is on, or null when the platform does not say
+     * (Android only tells apps with location access, which this app does not ask for).
+     */
+    fun wifiNetworkName(): String? = null
+
+    /** Runs model downloads for [manager]; by default in the app process on [scope]. */
+    fun downloadScheduler(manager: ModelManager, scope: CoroutineScope): ModelDownloadScheduler =
+        InProcessDownloadScheduler(manager, scope)
 }

@@ -9,6 +9,8 @@ import dev.hermesvoice.audio.AudioTrackPcmPlayer
 import dev.hermesvoice.gemma.GemmaEngine
 import dev.hermesvoice.lfm3.Lfm3Bridge
 import dev.hermesvoice.mcp.AndroidPhoneTools
+import dev.hermesvoice.models.ModelDownloadScheduler
+import dev.hermesvoice.models.ModelManager
 import dev.hermesvoice.models.finder.DeviceProfile
 import dev.hermesvoice.phonetools.PhoneTools
 import dev.hermesvoice.servers.ServerDiscovery
@@ -24,6 +26,7 @@ import dev.hermesvoice.voice.engines.SherpaBackend
 import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,6 +97,17 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     override val phoneTools: PhoneTools = androidPhoneTools
     override val platformName: String = "Android"
 
+    private val androidPermissions = AndroidAppPermissions(app, prefs)
+    override val permissions: AppPermissions = androidPermissions
+
+    override val appLocale: AppLocale by lazy { AndroidAppLocale() }
+
+    override fun wifiNetworkName(): String? = wifiNetworkName(app)
+
+    // Downloads go on in the background and after a restart (WorkManager).
+    override fun downloadScheduler(manager: ModelManager, scope: CoroutineScope): ModelDownloadScheduler =
+        WorkManagerDownloadScheduler(app)
+
     private var micPermission: MicPermissionRequester? = null
     private var keepAwake: KeepAwake? = null
     private var wantAwake = false
@@ -101,6 +115,7 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     /** Call from `Activity.onCreate`, before the activity is started. */
     fun attach(activity: ComponentActivity) {
         micPermission = MicPermissionRequester(activity)
+        androidPermissions.attach(activity)
         keepAwake = KeepAwake(activity).also { it.set(wantAwake) }
         androidPhoneTools.attach(activity)
     }
@@ -108,6 +123,7 @@ class AndroidPlatformServices(context: Context) : PlatformServices {
     /** Call from `Activity.onDestroy`. */
     fun detach() {
         micPermission = null
+        androidPermissions.detach()
         keepAwake = null
         androidPhoneTools.detach()
     }

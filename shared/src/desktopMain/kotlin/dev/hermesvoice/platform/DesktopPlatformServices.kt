@@ -94,6 +94,14 @@ class DesktopPlatformServices : PlatformServices {
 
     override suspend fun requestMicPermission(): Boolean = false
 
+    // The JVM default locale is what Compose resources read; a change shows on the next launch.
+    override val appLocale: AppLocale by lazy {
+        val system = java.util.Locale.getDefault()
+        StoredAppLocale(settings) { tag ->
+            java.util.Locale.setDefault(tag?.let(java.util.Locale::forLanguageTag) ?: system)
+        }
+    }
+
     override fun setKeepAwake(on: Boolean) {}
 }
 

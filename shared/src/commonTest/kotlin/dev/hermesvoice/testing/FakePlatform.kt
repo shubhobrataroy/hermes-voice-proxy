@@ -2,7 +2,11 @@ package dev.hermesvoice.testing
 
 import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.Settings
+import dev.hermesvoice.platform.AppLocale
+import dev.hermesvoice.platform.AppPermissions
 import dev.hermesvoice.platform.ArchiveExtractor
+import dev.hermesvoice.platform.NoAppPermissions
+import dev.hermesvoice.platform.StoredAppLocale
 import dev.hermesvoice.platform.PlatformServices
 import dev.hermesvoice.servers.InMemoryServerKeyStore
 import dev.hermesvoice.servers.ServerKeyStore
@@ -44,6 +48,7 @@ class FakePlatformServices(
     override val runsModels: Boolean = true,
     /** What [requestMicPermission] answers; change it between calls. */
     var micPermission: Boolean = true,
+    override val permissions: AppPermissions = NoAppPermissions,
 ) : PlatformServices {
     override val settings: Settings = MapSettings()
     override val apiKeyStore: ApiKeyStore = MemoryApiKeyStore()
@@ -51,6 +56,12 @@ class FakePlatformServices(
     override val fileSystem: FileSystem = FakeFileSystem()
     override val modelsRoot: Path = "/models".toPath()
     override val archiveExtractor: ArchiveExtractor = FakeArchiveExtractor(fileSystem)
+    override val appLocale: AppLocale by lazy { StoredAppLocale(settings) }
+
+    /** What [wifiNetworkName] answers. */
+    var wifiName: String? = null
+
+    override fun wifiNetworkName(): String? = wifiName
 
     /** Each [requestMicPermission] call, counted. */
     var micPermissionRequests: Int = 0
