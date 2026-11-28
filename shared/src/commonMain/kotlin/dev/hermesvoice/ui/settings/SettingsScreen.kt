@@ -121,7 +121,7 @@ private val rowMinHeight = 50.dp
  * null). [modelName] resolves a catalogue id to its display name for the "Voice models" row;
  * ids it does not know show the phone's built-in names. [onChangeServer] opens Servers, whose
  * row shows [activeServerName] (the server in use);
- * [onOpenModels] opens the Models tab. [phoneTools] is the phone's MCP server for Hermes; the
+ * [onOpenModels] opens the Models tab and [onOpenVoice] opens "How Hermes sounds". [phoneTools] is the phone's MCP server for Hermes; the
  * "Hermes on this phone" section is left out where there is none.
  */
 @Composable
@@ -133,6 +133,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     modelName: (String) -> String? = { null },
     onOpenModels: () -> Unit = {},
+    onOpenVoice: () -> Unit = {},
     phoneTools: PhoneTools? = null,
     activeServerName: String? = null,
 ) {
@@ -226,8 +227,15 @@ fun SettingsScreen(
                 )
                 GroupDivider()
                 NavRow(
+                    title = "Voice",
+                    value = current.ttsModelId?.let(modelName) ?: "Phone voice",
+                    tag = "row-voice",
+                    onTap = onOpenVoice,
+                )
+                GroupDivider()
+                NavRow(
                     title = "Voice models",
-                    value = speechSummary(current, modelName),
+                    value = recogniserSummary(current, modelName),
                     tag = "row-model",
                     onTap = onOpenModels,
                 )
@@ -255,13 +263,9 @@ fun SettingsScreen(
     }
 }
 
-/** "Voice name · recogniser name", using the phone's built-ins when unset. */
-private fun speechSummary(settings: AppSettings, modelName: (String) -> String?): String {
-    fun name(id: String?, fallback: String): String = if (id == null) fallback else modelName(id) ?: fallback
-    val voice = name(settings.ttsModelId, "Phone voice")
-    val listen = name(settings.sttModelId, "Phone recogniser")
-    return "$voice · $listen"
-}
+/** The recogniser's name, or the phone's built-in one when unset. The voice has its own row. */
+private fun recogniserSummary(settings: AppSettings, modelName: (String) -> String?): String =
+    settings.sttModelId?.let(modelName) ?: "Phone recogniser"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

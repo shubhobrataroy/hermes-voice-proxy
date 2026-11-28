@@ -68,7 +68,7 @@ class McpService : Service() {
         Notices.ensureChannels(this)
         val port = McpPrefs.port(this)
         val notification = Notification.Builder(this, Notices.CHANNEL_SERVER)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setSmallIcon(dev.hermesvoice.shared.R.drawable.ic_stat_hermes)
             .setContentTitle("Hermes can set alarms and reminders")
             .setContentText("Listening on port $port")
             .setContentIntent(Notices.openApp(this))
