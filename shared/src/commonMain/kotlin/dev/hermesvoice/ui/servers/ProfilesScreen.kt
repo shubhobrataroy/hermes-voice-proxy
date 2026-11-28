@@ -74,6 +74,8 @@ internal fun ProfilePickerContent(
     onManage: () -> Unit,
     working: Boolean = false,
 ) {
+    val host = hostLabelOf(server.baseUrl)
+    val serverLabel = if (server.name == host) host else "${server.name} · $host"
     Column(
         Modifier.fillMaxWidth().testTag("profile-switcher").padding(horizontal = AppSpacing.screen).padding(bottom = 20.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -81,7 +83,7 @@ internal fun ProfilePickerContent(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Talk to…", style = AppText.screenTitle, modifier = Modifier.semantics { heading() })
-                Text("${server.name} · ${hostLabelOf(server.baseUrl)}", style = AppText.caption)
+                Text(serverLabel, style = AppText.caption)
             }
             TextButton(onClick = onServers, enabled = !working) { Text("Servers") }
         }
