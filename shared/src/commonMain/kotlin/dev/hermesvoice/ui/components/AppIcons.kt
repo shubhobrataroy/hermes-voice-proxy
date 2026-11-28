@@ -147,6 +147,14 @@ object AppIcons {
     fun speaker(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("speaker", strokeWidth, "M4 9v6h4l5 4V5L8 9z", "M16.5 9a4 4 0 0 1 0 6")
 
+    /** A speaker with two waves: speaking out loud, as drawn in the voice route. */
+    fun speakerLoud(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("speakerLoud", strokeWidth, "M4 9v6h4l5 4V5L8 9z", "M16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11")
+
+    /** Two stacked rack units: the Hermes server. */
+    fun server(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("server", strokeWidth, "M4 5h16v5H4zM4 14h16v5H4z", "M8 7.5h.01M8 16.5h.01")
+
     /** A stopwatch: timing a test. */
     fun timer(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("timer", strokeWidth, "M20 13a8 8 0 1 1-16 0a8 8 0 1 1 16 0z", "M12 9v4l2 2M10 2h4")

@@ -157,8 +157,9 @@ class VoiceSessionController(
      */
     fun gatewayContext(origin: MessageOrigin): GatewayContext {
         val s = settings.state.value
-        if (origin == MessageOrigin.typed) {
-            return GatewayContext(platformName, GatewayContext.Input.Typed, GatewayContext.Output.Screen)
+        if (origin != MessageOrigin.spoken) {
+            val input = if (origin == MessageOrigin.choice) GatewayContext.Input.Choice else GatewayContext.Input.Typed
+            return GatewayContext(platformName, input, GatewayContext.Output.Screen)
         }
         val b = built
         return GatewayContext(

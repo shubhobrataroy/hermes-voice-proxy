@@ -67,7 +67,7 @@ class AppGraphLoader(private val platform: PlatformServices) {
 
         platform.prepare()
         val settingsStore = PrefsSettingsStore(platform.settings)
-        val conversationStore = PrefsConversationStore(platform.settings)
+        val conversationStore = platform.conversationStore
         val initialSettings = settingsStore.load()
         val initialConversation = conversationStore.load() ?: ConversationState()
 

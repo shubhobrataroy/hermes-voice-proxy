@@ -20,6 +20,9 @@ import dev.hermesvoice.models.finder.FinderAnswers
 import dev.hermesvoice.models.finder.FinderMatch
 import dev.hermesvoice.models.finder.findModels
 import dev.hermesvoice.models.finder.languageNote
+import dev.hermesvoice.models.finder.voiceChoices
+import dev.hermesvoice.models.finder.voiceIdToUse
+import dev.hermesvoice.models.finder.voicePlans
 import dev.hermesvoice.nav.FinderKey
 import dev.hermesvoice.nav.FinderNavigator
 import dev.hermesvoice.nav.FinderStep
@@ -68,26 +71,48 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
     val result = remember(answers, statuses, free) {
         findModels(answers, deps.device, deps.manager.catalog, statuses, free, deps.runsModels, ::formatBytes)
     }
-    var confirm by remember { mutableStateOf<FinderMatch?>(null) }
+    val voices = remember(answers, statuses) {
+        voiceChoices(answers, deps.manager.catalog, statuses, deps.runsModels, ::formatBytes)
+    }
+    val preferServer = answers.preferServerVoice ?: (current.voiceRoute == VoiceRoutePreference.automatic)
+    var confirm by remember { mutableStateOf<PendingUse?>(null) }
+
+    /** The voice to set and fetch with [match], or null for the phone's own voice. */
+    fun voiceToUse(match: FinderMatch?): ModelSpec? =
+        voiceIdToUse(answers, voicePlans(answers, match?.candidate, voices))?.let { deps.manager.spec(it) }
+
+    fun routeToUse(now: VoiceRoutePreference) = when {
+        answers.offlineOnly -> VoiceRoutePreference.onDevice
+        answers.preferServerVoice == true -> VoiceRoutePreference.automatic
+        answers.preferServerVoice == false -> VoiceRoutePreference.onDevice
+        else -> now
+    }
+
+    /** Parts still to download for [match] and its voice (with any model the voice needs). */
+    fun toFetch(match: FinderMatch?): List<ModelSpec> {
+        val voice = voiceToUse(match)
+        val wanted = (match?.candidate?.parts.orEmpty() + listOfNotNull(voice) +
+            voice?.requires.orEmpty().mapNotNull { deps.manager.spec(it) }).distinctBy { it.id }
+        return wanted.filter { statuses[it.id]?.phase != ModelPhase.installed }
+    }
 
     fun apply(match: FinderMatch?) {
+        val voice = voiceToUse(match)
         deps.launch {
             deps.settings.update {
                 it.copy(
                     sttModelId = match?.candidate?.id,
-                    ttsModelId = match?.candidate?.voice?.id ?: it.ttsModelId,
-                    voiceRoute = if (answers.offlineOnly) VoiceRoutePreference.onDevice else it.voiceRoute,
+                    ttsModelId = voice?.id,
+                    voiceRoute = routeToUse(it.voiceRoute),
                 )
             }
         }
-        match?.candidate?.parts
-            ?.filter { statuses[it.id]?.phase != ModelPhase.installed }
-            ?.forEach { part -> deps.launch { deps.manager.download(part.id) } }
+        toFetch(match).forEach { part -> deps.launch { deps.manager.download(part.id) } }
         nav.done()
     }
 
     fun choose(match: FinderMatch?) {
-        if (match != null && match.toDownload > BIG_DOWNLOAD_BYTES) confirm = match else apply(match)
+        if (toFetch(match).sumOf { it.downloadBytes } > BIG_DOWNLOAD_BYTES) confirm = PendingUse(match) else apply(match)
     }
 
     when (key.step) {
@@ -106,24 +131,38 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
             languageNote = languageNote(answers.languages, deps.manager.catalog),
             onBack = nav.back,
             onSkip = { nav.go(FinderStep.results, null) },
+            onNext = { nav.go(FinderStep.voice, null) },
+        )
+        FinderStep.voice -> FinderVoiceScreen(
+            answers = answers,
+            onAnswers = { session.answers = it },
+            choices = voices,
+            preferServer = preferServer,
+            onBack = nav.back,
+            onSkip = { nav.go(FinderStep.results, null) },
             onNext = { nav.go(FinderStep.results, null) },
         )
         FinderStep.results -> {
             val best = result.best
-            val inUse = best != null && best.installed && current.sttModelId == best.candidate.id
+            // The match and the voice chosen for it: what pressing the button fetches.
+            val fetchBytes = toFetch(best).sumOf { it.downloadBytes }
+            val inUse = best != null && fetchBytes == 0L && current.sttModelId == best.candidate.id &&
+                voiceToUse(best)?.id == current.ttsModelId && routeToUse(current.voiceRoute) == current.voiceRoute
             FinderResultsScreen(
                 result = result,
                 offlineOnly = answers.offlineOnly,
                 chooseLabel = when {
+                    best == null && fetchBytes > 0 -> "Download ${formatBytes(fetchBytes)} and use"
                     best == null -> if (current.sttModelId == null) "Keep the phone's recogniser" else "Use the phone's recogniser"
                     inUse -> "Already in use · back to models"
-                    best.installed -> "Use ${best.candidate.name}"
-                    else -> "Download ${formatBytes(best.toDownload)} and use"
+                    fetchBytes == 0L -> "Use ${best.candidate.name}"
+                    else -> "Download ${formatBytes(fetchBytes)} and use"
                 },
                 onBack = nav.back,
                 onEdit = { nav.backTo(FinderStep.device) },
                 onCompare = { id -> nav.go(FinderStep.compare, id) },
                 onChoose = { if (inUse) nav.done() else choose(best) },
+                onChangeVoices = { nav.backTo(FinderStep.voice) },
             )
         }
         FinderStep.compare -> {
@@ -147,14 +186,16 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
         }
     }
 
-    confirm?.let { m ->
+    confirm?.let { pending ->
+        val m = pending.match
+        val name = m?.candidate?.name ?: voiceToUse(null)?.name.orEmpty()
         AlertDialog(
             onDismissRequest = { confirm = null },
             containerColor = AppColors.surface,
-            title = { Text("Download ${m.candidate.name}?", style = AppText.title) },
+            title = { Text("Download $name?", style = AppText.title) },
             text = {
                 Text(
-                    "This is a ${formatBytes(m.toDownload)} download. Use Wi-Fi. It keeps going on the " +
+                    "This is a ${formatBytes(toFetch(m).sumOf { it.downloadBytes })} download. Use Wi-Fi. It keeps going on the " +
                         "Models tab, and the model is used as soon as it is ready.",
                     style = AppText.bodyMuted,
                 )
@@ -172,6 +213,9 @@ fun FinderRoute(key: FinderKey, nav: FinderNavigator, session: FinderSession, de
         )
     }
 }
+
+/** A choice waiting for the big-download confirmation; [match] is null when only a voice is fetched. */
+private class PendingUse(val match: FinderMatch?)
 
 /** Times the sample recording on each installed model; a model not on the phone says so. */
 private fun runSpeedTest(matches: List<FinderMatch>, session: FinderSession, deps: FinderDeps) {
