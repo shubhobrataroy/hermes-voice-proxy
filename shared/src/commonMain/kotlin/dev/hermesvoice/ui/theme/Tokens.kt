@@ -119,6 +119,9 @@ object AppBrushes {
     /** Periwinkle to lilac, left to right. */
     val accent: Brush = Brush.horizontalGradient(listOf(AppColors.gradientStart, AppColors.gradientEnd))
 
+    /** Periwinkle to lilac from the top left corner: small tiles such as the Automatic voice. */
+    val accentDiagonal: Brush = Brush.linearGradient(listOf(AppColors.gradientStart, AppColors.gradientEnd))
+
     /** The page wash: lilac at the top, mint at the bottom. */
     val backdrop: Brush = Brush.verticalGradient(
         0f to AppColors.washTop,
