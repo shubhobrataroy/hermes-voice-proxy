@@ -1,0 +1,308 @@
+package dev.hermesvoice.servers
+
+import com.russhwolf.settings.MapSettings
+import dev.hermesvoice.connection.ConnectionController
+import dev.hermesvoice.connection.ServerProbe
+import dev.hermesvoice.hermes.HermesApiFactory
+import dev.hermesvoice.hermes.HermesEndpoint
+import dev.hermesvoice.hermes.HermesHttpError
+import dev.hermesvoice.hermes.HermesUnauthorized
+import dev.hermesvoice.hermes.HermesUnreachable
+import dev.hermesvoice.settings.AppSettings
+import dev.hermesvoice.settings.SettingsController
+import dev.hermesvoice.testing.FakeHermesApi
+import dev.hermesvoice.testing.MemoryApiKeyStore
+import dev.hermesvoice.testing.MemorySettingsStore
+import dev.hermesvoice.testing.nativeVoiceCaps
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+private class FakeDiscovery : ServerDiscovery {
+    val announced = MutableStateFlow<List<DiscoveredServer>>(emptyList())
+    override val found: StateFlow<List<DiscoveredServer>> = announced
+    var running = false
+
+    override fun start() {
+        running = true
+    }
+
+    override fun stop() {
+        running = false
+    }
+}
+
+class ServersControllerTest {
+    /** How each address answers; anything not listed is unreachable. */
+    private val behaviour = mutableMapOf<String, (HermesEndpoint) -> FakeHermesApi>()
+    private val made = mutableListOf<FakeHermesApi>()
+    private val factory: HermesApiFactory = { e ->
+        (behaviour[e.baseUrl] ?: { FakeHermesApi(it, healthError = HermesUnreachable()) })(e).also { made += it }
+    }
+    private val busy = MutableStateFlow(false)
+    private val failures = MutableSharedFlow<Throwable>(extraBufferCapacity = 8)
+    private val discovery = FakeDiscovery()
+    private val keys = InMemoryServerKeyStore()
+    private var ids = 0
+    private lateinit var repo: ServerRepository
+    private lateinit var connection: ConnectionController
+
+    private fun online(url: String, caps: dev.hermesvoice.hermes.HermesCapabilities = nativeVoiceCaps) {
+        behaviour[url] = { FakeHermesApi(it, caps = caps) }
+    }
+
+    private suspend fun TestScope.make(scope: CoroutineScope = backgroundScope): ServersController {
+        repo = ServerRepository(PrefsServerStore(MapSettings()), keys, newId = { "id${++ids}" })
+        repo.load(null) { null }
+        connection = ConnectionController(
+            SettingsController(AppSettings(), MemorySettingsStore()),
+            MemoryApiKeyStore(),
+            factory,
+        )
+        val c = ServersController(
+            repository = repo,
+            connection = connection,
+            probe = ServerProbe(factory, log = {}),
+            discovery = discovery,
+            busy = busy,
+            turnFailures = failures,
+            scope = scope,
+            healthTimeout = 4.seconds,
+            log = {},
+        )
+        c.start()
+        runCurrent()
+        return c
+    }
+
+    @Test
+    fun healthCheckSortsServersIntoOnlineNeedsKeyAndOffline() = runTest {
+        online("http://a:1")
+        behaviour["http://b:1"] = { FakeHermesApi(it, authError = HermesUnauthorized()) }
+        behaviour["http://d:1"] = { FakeHermesApi(it, healthError = HermesHttpError(500)) }
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "")
+        val b = repo.save(null, "B", "http://b:1", "")
+        val gone = repo.save(null, "C", "http://c:1", "")
+        val broken = repo.save(null, "D", "http://d:1", "")
+        c.checkAll()
+        val h = c.health.value
+        assertEquals(ServerStatus.online, h[a.id]!!.status)
+        assertTrue(h[a.id]!!.capabilities!!.serverVoice)
+        assertTrue(h[a.id]!!.pingMs != null)
+        assertEquals(ServerStatus.needsKey, h[b.id]!!.status)
+        assertEquals(ServerStatus.offline, h[gone.id]!!.status)
+        assertEquals(ServerStatus.offline, h[broken.id]!!.status)
+        assertTrue(repo.state.value.byId(a.id)!!.lastSeen != null)
+    }
+
+    @Test
+    fun checksRunInParallelAndTimeOut() = runTest {
+        val never = CompletableDeferred<Unit>()
+        behaviour["http://slow1:1"] = { FakeHermesApi(it, gate = never) }
+        behaviour["http://slow2:1"] = { FakeHermesApi(it, gate = never) }
+        val c = make()
+        val s1 = repo.save(null, "S1", "http://slow1:1", "")
+        val s2 = repo.save(null, "S2", "http://slow2:1", "")
+        val started = testScheduler.currentTime
+        c.checkAll()
+        // Both waited out one timeout together, not one after the other.
+        assertEquals(4_000, testScheduler.currentTime - started)
+        assertEquals(ServerStatus.offline, c.health.value[s1.id]!!.status)
+        assertEquals(ServerStatus.offline, c.health.value[s2.id]!!.status)
+    }
+
+    @Test
+    fun theStoredKeyIsSentWithTheCheck() = runTest {
+        behaviour["http://k:1"] = { e ->
+            FakeHermesApi(e, authError = if (e.apiKey == "right") null else HermesUnauthorized())
+        }
+        val c = make()
+        val k = repo.save(null, "K", "http://k:1", "right")
+        assertEquals(ServerStatus.online, c.check(k.id).status)
+    }
+
+    @Test
+    fun selectingRebindsTheConnectionToThatServerAndKey() = runTest {
+        online("http://a:1")
+        online("http://b:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "ka")
+        val b = repo.save(null, "B", "http://b:1", "kb")
+        assertTrue(c.select(a.id))
+        assertEquals(HermesEndpoint("http://a:1", "ka"), connection.activeEndpoint.value)
+        assertTrue(c.select(b.id))
+        runCurrent()
+        assertEquals(b.id, repo.state.value.activeId)
+        assertEquals(HermesEndpoint("http://b:1", "kb"), connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun noSwitchingWhileATurnRuns() = runTest {
+        online("http://a:1")
+        online("http://b:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "")
+        val b = repo.save(null, "B", "http://b:1", "")
+        c.select(a.id)
+        busy.value = true
+        runCurrent()
+        assertTrue(c.switchBlocked.value)
+        assertFalse(c.select(b.id))
+        assertEquals(a.id, repo.state.value.activeId)
+        assertEquals("http://a:1", connection.activeEndpoint.value!!.baseUrl)
+    }
+
+    @Test
+    fun anOfflineServerCannotBeSelected() = runTest {
+        val c = make()
+        val gone = repo.save(null, "Gone", "http://gone:1", "")
+        c.checkAll()
+        assertFalse(c.select(gone.id))
+    }
+
+    @Test
+    fun autoSwitchMovesToTheNextOnlineServerInListOrderAndSaysSo() = runTest {
+        online("http://a:1")
+        online("http://c:1")
+        val c = make()
+        val a = repo.save(null, "Home lab", "http://a:1", "")
+        repo.save(null, "Old laptop", "http://b:1", "")
+        val third = repo.save(null, "Office", "http://c:1", "")
+        c.select(a.id)
+        c.setAutoSwitch(true)
+        // Home lab drops.
+        behaviour.remove("http://a:1")
+        failures.emit(HermesUnreachable())
+        runCurrent()
+        assertEquals(third.id, repo.state.value.activeId)
+        assertEquals("http://c:1", connection.activeEndpoint.value!!.baseUrl)
+        assertEquals("Home lab stopped answering. Now using Office.", c.notice.value)
+        advanceTimeBy(ServersController.NOTICE_DURATION + 1.seconds)
+        assertNull(c.notice.value)
+    }
+
+    @Test
+    fun withAutoSwitchOffAFailureOnlyMarksTheServerOffline() = runTest {
+        online("http://a:1")
+        online("http://b:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "")
+        repo.save(null, "B", "http://b:1", "")
+        c.select(a.id)
+        failures.emit(HermesUnreachable())
+        runCurrent()
+        assertEquals(a.id, repo.state.value.activeId)
+        assertEquals(ServerStatus.offline, c.health.value[a.id]!!.status)
+        assertNull(c.notice.value)
+    }
+
+    @Test
+    fun aRejectedKeyIsNotADroppedServer() = runTest {
+        online("http://a:1")
+        online("http://b:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "")
+        repo.save(null, "B", "http://b:1", "")
+        c.select(a.id)
+        c.setAutoSwitch(true)
+        failures.emit(HermesUnauthorized())
+        runCurrent()
+        assertEquals(a.id, repo.state.value.activeId)
+    }
+
+    @Test
+    fun firstRunConnectAddsTheServerToTheList() = runTest {
+        online("http://a:1")
+        make()
+        connection.connect("http://a:1", "key")
+        runCurrent()
+        val only = repo.state.value.servers.single()
+        assertEquals(only.id, repo.state.value.activeId)
+        assertEquals("key", repo.key(only.id))
+    }
+
+    @Test
+    fun restoreConnectsToTheServerInUseWithItsKey() = runTest {
+        online("http://b:1")
+        val c = make()
+        repo.save(null, "A", "http://a:1", "")
+        val b = repo.save(null, "B", "http://b:1", "kb")
+        repo.setActive(b.id)
+        assertTrue(c.restore())
+        assertEquals(HermesEndpoint("http://b:1", "kb"), connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun removingTheServerInUseMovesToTheNextOneOrForgets() = runTest {
+        online("http://a:1")
+        online("http://b:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "")
+        val b = repo.save(null, "B", "http://b:1", "")
+        c.select(a.id)
+        c.remove(a.id)
+        runCurrent()
+        assertEquals(b.id, repo.state.value.activeId)
+        assertEquals("http://b:1", connection.activeEndpoint.value!!.baseUrl)
+        c.remove(b.id)
+        assertTrue(repo.state.value.servers.isEmpty())
+        assertNull(connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun savingFromServersAddsWithoutSwitchingAndRejectsBadAddresses() = runTest {
+        online("http://a:1")
+        online("http://b:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "")
+        c.select(a.id)
+        assertEquals(ServerProbe.INVALID_ADDRESS, c.save(null, "x", "not a url", ""))
+        assertNull(c.save(null, "Office", "b:1", "kb"))
+        runCurrent()
+        assertEquals(listOf("A", "Office"), repo.state.value.servers.map { it.name })
+        assertEquals(a.id, repo.state.value.activeId)
+        val office = repo.state.value.servers.last()
+        assertEquals("kb", c.storedKey(office.id))
+        assertEquals(ServerStatus.online, c.health.value[office.id]!!.status)
+    }
+
+    @Test
+    fun editingTheServerInUseReconnectsWithTheNewKey() = runTest {
+        online("http://a:1")
+        val c = make()
+        val a = repo.save(null, "A", "http://a:1", "old")
+        c.select(a.id)
+        c.save(a.id, "A", "http://a:1", "new")
+        runCurrent()
+        assertEquals(HermesEndpoint("http://a:1", "new"), connection.activeEndpoint.value)
+    }
+
+    @Test
+    fun discoveryLeavesOutSavedServers() = runTest {
+        val c = make()
+        repo.save(null, "Home", "http://192.168.1.10:8642", "")
+        c.startDiscovery()
+        assertTrue(discovery.running)
+        discovery.announced.value = listOf(
+            DiscoveredServer("home", "http://192.168.1.10:8642"),
+            DiscoveredServer("hermes-pi", "http://192.168.1.20:8642"),
+        )
+        runCurrent()
+        assertEquals(listOf("hermes-pi"), c.found.value.map { it.name })
+        c.stopDiscovery()
+        assertFalse(discovery.running)
+    }
+}

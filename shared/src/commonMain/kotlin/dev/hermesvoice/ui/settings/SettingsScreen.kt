@@ -119,7 +119,8 @@ private val rowMinHeight = 50.dp
  *
  * [companionSpec] is the installed model that can word spoken updates and rewrite replies (or
  * null). [modelName] resolves a catalogue id to its display name for the "Voice models" row;
- * ids it does not know show the phone's built-in names. [onChangeServer] opens Connect;
+ * ids it does not know show the phone's built-in names. [onChangeServer] opens Servers, whose
+ * row shows [activeServerName] (the server in use);
  * [onOpenModels] opens the Models tab. [phoneTools] is the phone's MCP server for Hermes; the
  * "Hermes on this phone" section is left out where there is none.
  */
@@ -133,6 +134,7 @@ fun SettingsScreen(
     modelName: (String) -> String? = { null },
     onOpenModels: () -> Unit = {},
     phoneTools: PhoneTools? = null,
+    activeServerName: String? = null,
 ) {
     val current by settings.state.collectAsStateWithLifecycle()
     val conn by connection.state.collectAsStateWithLifecycle()
@@ -215,9 +217,10 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             Group {
                 NavRow(
-                    title = "Hermes server",
-                    value = if (conn.serverUrl == null) "Not connected" else conn.hostLabel,
-                    mono = conn.serverUrl != null,
+                    title = "Servers",
+                    value = activeServerName
+                        ?: if (conn.serverUrl == null) "Not connected" else conn.hostLabel,
+                    mono = activeServerName == null && conn.serverUrl != null,
                     tag = "row-server",
                     onTap = onChangeServer,
                 )

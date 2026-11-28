@@ -151,6 +151,29 @@ object AppIcons {
     fun timer(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("timer", strokeWidth, "M20 13a8 8 0 1 1-16 0a8 8 0 1 1 16 0z", "M12 9v4l2 2M10 2h4")
 
+    /** Two curved arrows: check again. */
+    fun refresh(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("refresh", strokeWidth, "M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4")
+
+    /** A padlock: needs an API key. */
+    fun lock(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("lock", strokeWidth, "M7 11V8a5 5 0 0 1 10 0v3M5 11h14v10H5z")
+
+    /** Three dots in a column: more options. Drawn filled. */
+    fun moreVertical(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon(
+            "moreVertical",
+            strokeWidth,
+            "M13.8 5a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
+            "M13.8 12a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
+            "M13.8 19a1.8 1.8 0 1 1-3.6 0a1.8 1.8 0 1 1 3.6 0z",
+            filled = true,
+        )
+
+    /** Wi-Fi arcs: found on this network. */
+    fun wifi(strokeWidth: Float = AppIconStroke.regular): ImageVector =
+        icon("wifi", strokeWidth, "M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01")
+
     fun send(strokeWidth: Float = AppIconStroke.regular): ImageVector =
         icon("send", strokeWidth, "M21 3L10 14", "M21 3l-7 18-4-7-7-4z")
 }
