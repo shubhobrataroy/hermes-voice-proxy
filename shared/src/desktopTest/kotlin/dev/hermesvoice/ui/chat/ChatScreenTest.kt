@@ -61,7 +61,7 @@ private class Harness(initial: ConversationState = ConversationState()) {
     val played = mutableListOf<String>()
     val choices = mutableListOf<Pair<String, String>>()
     var voiceOpened = 0
-    var speaking by mutableStateOf(false)
+    var replayingMessageId by mutableStateOf<String?>(null)
     var stopSpeakingCalls = 0
 
     fun ComposeUiTest.show() {
@@ -70,14 +70,14 @@ private class Harness(initial: ConversationState = ConversationState()) {
                 Box(Modifier.size(390.dp, 844.dp)) {
                     ChatScreen(
                         conversation = controller,
-                        onPlayAgain = { text ->
-                            played += text
-                            speaking = true
+                        onPlayAgain = { message ->
+                            played += message.text
+                            replayingMessageId = message.id
                         },
-                        speaking = speaking,
+                        replayingMessageId = replayingMessageId,
                         onStopSpeaking = {
                             stopSpeakingCalls++
-                            speaking = false
+                            replayingMessageId = null
                         },
                         onOpenVoice = { voiceOpened++ },
                         onChoice = { messageId, componentId -> choices += messageId to componentId },
@@ -249,24 +249,32 @@ class ChatScreenTest {
     }
 
     @Test
-    fun playAgainTurnsIntoStopWhileSpeaking() = withHarness(
+    fun onlyTheReplayedReplyShowsStop() = withHarness(
         ConversationState(
             messages = listOf(
                 message("u", MessageRole.user, "Hi"),
                 message("a", MessageRole.assistant, "Hello there."),
+                message("b", MessageRole.assistant, "Hello there."),
             ),
         ),
     ) { h ->
-        onNodeWithText("Play again").performClick()
+        onAllNodesWithText("Play again")[0].performClick()
         waitForIdle()
         assertEquals(listOf("Hello there."), h.played)
+        assertEquals("a", h.replayingMessageId)
         assertEquals(1, count("Stop"))
-        assertEquals(0, count("Play again"))
+        assertEquals(1, count("Play again"))
+
+        onNodeWithText("Play again").performClick()
+        waitForIdle()
+        assertEquals("b", h.replayingMessageId)
+        assertEquals(1, count("Stop"))
+        assertEquals(1, count("Play again"))
 
         onNodeWithText("Stop").performClick()
         waitForIdle()
         assertEquals(1, h.stopSpeakingCalls)
-        assertEquals(1, count("Play again"))
+        assertEquals(2, count("Play again"))
     }
 
     @Test

@@ -159,7 +159,7 @@ class VoiceSessionController(
     suspend fun end() = built.session.end()
 
     /** Speak a reply again (Chat screen's "Play again"). */
-    suspend fun speakOnce(text: String) = built.session.speakOnce(text)
+    suspend fun speakOnce(text: String, messageId: String? = null) = built.session.speakOnce(text, messageId)
 
     /** Stops everything and releases the engines. */
     fun dispose() {
