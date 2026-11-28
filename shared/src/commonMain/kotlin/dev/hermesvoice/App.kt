@@ -182,8 +182,8 @@ private fun ChatTab(graph: AppGraph) {
     val endpoint by graph.connection.activeEndpoint.collectAsStateWithLifecycle()
     ChatScreen(
         conversation = graph.conversation,
-        onPlayAgain = { text -> graph.scope.launch { graph.voice.speakOnce(text) } },
-        speaking = session.phase == VoicePhase.speaking,
+        onPlayAgain = { message -> graph.scope.launch { graph.voice.speakOnce(message.text, message.id) } },
+        replayingMessageId = session.replayingMessageId,
         onStopSpeaking = { graph.scope.launch { graph.voice.end() } },
         onOpenVoice = navigator.openVoice,
         choicesAvailable = session.phase == VoicePhase.idle,
