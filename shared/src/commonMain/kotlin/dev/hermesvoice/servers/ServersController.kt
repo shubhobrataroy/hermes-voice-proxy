@@ -156,14 +156,26 @@ class ServersController(
     suspend fun keepReconnecting() {
         while (true) {
             val active = repository.state.value.active
-            if (active != null && connection.state.value.status == ConnectionStatus.failed) check(active.id)
+            if (active != null && connectionFailed(active)) check(active.id)
             delay(retryInterval)
         }
     }
 
     /**
+     * True when the last connection failed and it was a connection to [server].
+     * A failed test of another address (first-run Connect) is left on screen.
+     */
+    private fun connectionFailed(server: ServerProfile): Boolean {
+        val state = connection.state.value
+        return state.status == ConnectionStatus.failed &&
+            state.serverUrl == server.baseUrl &&
+            // An address that does not parse keeps the previous URL in the state.
+            state.error != ServerProbe.INVALID_ADDRESS
+    }
+
+    /**
      * Connects again to [id] if it is still the server in use and the
-     * connection is in the failed state. Runs on [scope], so leaving the screen
+     * connection to it is in the failed state. Runs on [scope], so leaving the screen
      * that asked for the check does not leave the connection half done.
      */
     private fun reconnect(id: String) {
@@ -172,7 +184,7 @@ class ServersController(
             val key = repository.key(id).orEmpty()
             // Read after the key: a switch or another reconnect may have started meanwhile.
             if (repository.state.value.activeId != id) return@launch
-            if (connection.state.value.status != ConnectionStatus.failed) return@launch
+            if (!connectionFailed(active)) return@launch
             log("server in use answers again, reconnecting")
             connection.connect(active.baseUrl, key)
         }

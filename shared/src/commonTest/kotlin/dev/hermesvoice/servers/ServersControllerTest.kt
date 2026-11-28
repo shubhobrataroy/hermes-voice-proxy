@@ -354,6 +354,37 @@ class ServersControllerTest {
     }
 
     @Test
+    fun aFailedTestOfAnotherAddressIsNotReplacedByAReconnect() = runTest {
+        online("http://a:1")
+        val c = make()
+        connection.connect("http://a:1", "ka")
+        runCurrent()
+        // First-run Connect: the user goes on to try an address that does not answer.
+        assertFalse(connection.connect("http://b:1", ""))
+        val retries = backgroundScope.launch { c.keepReconnecting() }
+        advanceTimeBy(ServersController.RETRY_INTERVAL + 1.seconds)
+        c.checkAll()
+        runCurrent()
+        assertEquals(ConnectionStatus.failed, connection.state.value.status)
+        assertEquals("http://b:1", connection.state.value.serverUrl)
+        retries.cancel()
+    }
+
+    @Test
+    fun anInvalidAddressErrorIsNotReplacedByAReconnect() = runTest {
+        online("http://a:1")
+        val c = make()
+        connection.connect("http://a:1", "")
+        runCurrent()
+        assertFalse(connection.connect("not a url", ""))
+        val retries = backgroundScope.launch { c.keepReconnecting() }
+        advanceTimeBy(ServersController.RETRY_INTERVAL + 1.seconds)
+        runCurrent()
+        assertEquals(ServerProbe.INVALID_ADDRESS, connection.state.value.error)
+        retries.cancel()
+    }
+
+    @Test
     fun discoveryLeavesOutSavedServers() = runTest {
         val c = make()
         repo.save(null, "Home", "http://192.168.1.10:8642", "")
